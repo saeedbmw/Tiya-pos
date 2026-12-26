@@ -102,6 +102,9 @@ public sealed class SalesService(PosDatabase database)
         tx.Commit(); return invoice;
     }
 
+    private static string PaymentMethodKey(IReadOnlyList<TiyaPos.PaymentAllocation> payments)
+        => string.Join("+", payments.Select(x => x.Method).OrderBy(x => x, StringComparer.Ordinal));
+
     private static bool ExistingLinesMatch(SqliteConnection db, SqliteTransaction tx, long saleId, IReadOnlyCollection<CartLine> lines)
     {
         using var cmd = db.CreateCommand(); cmd.Transaction = tx;
