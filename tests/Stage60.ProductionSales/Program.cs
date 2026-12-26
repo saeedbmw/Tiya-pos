@@ -401,6 +401,20 @@ Check(recovery.Get("qa-corrupt-timestamp") is not null,
     "recovery timestamp can be read after data repair");
 recovery.Clear("qa-corrupt-timestamp");
 
+// A legacy second-precision timestamp must safely advance to the new millisecond format.
+recovery.Save("qa-legacy-timestamp-upgrade", "sales-cart", recoveryPayload);
+Exec("UPDATE recovery_cache SET updated_at=strftime('%Y-%m-%d %H:%M:%S','now') WHERE cache_key='qa-legacy-timestamp-upgrade'");
+var legacyTimestamp = recovery.Get("qa-legacy-timestamp-upgrade")!;
+Check(legacyTimestamp.UpdatedAtStorage == legacyTimestamp.UpdatedAt.ToString("yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture),
+    "legacy second-precision recovery timestamp remains readable");
+recovery.Save("qa-legacy-timestamp-upgrade", "sales-cart", recoveryPayload);
+var upgradedTimestamp = recovery.Get("qa-legacy-timestamp-upgrade")!;
+Check(upgradedTimestamp.UpdatedAtStorage != legacyTimestamp.UpdatedAtStorage && upgradedTimestamp.UpdatedAtStorage!.Length == 23,
+    "saving a legacy recovery row upgrades it to a distinct millisecond timestamp");
+Check(upgradedTimestamp.UpdatedAt >= legacyTimestamp.UpdatedAt,
+    "legacy recovery timestamp never moves backwards during upgrade");
+recovery.Clear("qa-legacy-timestamp-upgrade");
+
 // Even an identical payload and operation type is stale if a later durable save
 // updated the snapshot timestamp after the UI selected its earlier version.
 recovery.Save("qa-timestamp-cleanup", "sales-cart", recoveryPayload);
