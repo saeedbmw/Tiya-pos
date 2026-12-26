@@ -493,6 +493,19 @@ Check(Scalar("SELECT SUM(l.line_total_toman) FROM sale_lines l JOIN sales s ON s
 Check(Scalar("SELECT COUNT(*) FROM sales WHERE operation_key='duplicate-variant-exact'")==1, "duplicate variant exact-stock sale commits one header");
 Check(Scalar($"SELECT stock_quantity FROM variants WHERE id={id}")==0, "duplicate variant exact-stock sale consumes the full combined quantity");
 
+// Stale UI stock snapshots must neither clamp aggregate quantity nor override actual database stock.
+Exec($"UPDATE variants SET stock_quantity=2 WHERE id={id}");
+var staleZeroA = new CartLine { Variant = new ProductVariant(id,1,"QA","TIYA-DEMO-001",null,null,100,0) };
+var staleZeroB = new CartLine { Variant = new ProductVariant(id,1,"QA","TIYA-DEMO-001",null,null,100,0) };
+var staleInvoice = service.CommitSale(new[]{staleZeroA,staleZeroB},0,duplicatePayments,"duplicate-stale-stock",null,shift,"qa");
+Check(!string.IsNullOrWhiteSpace(staleInvoice), "database stock permits aggregated sale despite stale zero UI snapshot");
+Check(Scalar("SELECT COUNT(*) FROM sale_lines l JOIN sales s ON s.id=l.sale_id WHERE s.operation_key='duplicate-stale-stock'")==1, "stale snapshot aggregate produces one line");
+Check(Scalar("SELECT SUM(l.quantity) FROM sale_lines l JOIN sales s ON s.id=l.sale_id WHERE s.operation_key='duplicate-stale-stock'")==2, "stale snapshot does not clamp aggregate quantity");
+Check(Scalar($"SELECT stock_quantity FROM variants WHERE id={id}")==0, "stale snapshot sale decrements authoritative database stock");
+var staleRetry = service.CommitSale(new[]{staleZeroA,staleZeroB},0,duplicatePayments,"duplicate-stale-stock",null,shift,"qa");
+Check(staleRetry==staleInvoice, "aggregated stale-snapshot retry returns original invoice");
+Check(Scalar($"SELECT stock_quantity FROM variants WHERE id={id}")==0, "aggregated retry does not decrement stock twice");
+
 // Re-initialize the production database as a fresh application start would; durable manual and verified evidence must survive.
 var manualEvidenceBeforeRestart=Scalar("SELECT COUNT(*) FROM manual_card_sale_evidence");
 var verifiedEvidenceBeforeRestart=Scalar("SELECT COUNT(*) FROM verified_card_sale_evidence");
