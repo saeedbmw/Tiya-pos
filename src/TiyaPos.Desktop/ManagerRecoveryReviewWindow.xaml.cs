@@ -136,7 +136,7 @@ public sealed class ManagerRecoveryReviewWindow : Window
         }
         try
         {
-            new RecoveryReviewService(App.Database).RecordReviewNote(App.CurrentUser, _selectedSnapshot.CacheKey, _reviewNote.Text);
+            new RecoveryReviewService(App.Database).RecordReviewNote(App.CurrentUser, _selectedSnapshot, _reviewNote.Text);
             MessageBox.Show("یادداشت مدیر در سابقه حسابرسی ثبت شد. اطلاعات بازیابی و وضعیت فروش تغییری نکرد.");
             _reviewNote.Clear();
         }
