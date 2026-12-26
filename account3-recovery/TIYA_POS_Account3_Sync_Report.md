@@ -328,3 +328,10 @@ Commit: `8b52c75f37b99244eec99d96fd55f622ea22ffc8`
 Before coding the debt adjustment, the accounting rule for a return exceeding the outstanding invoice debt must be explicitly specified (customer credit vs. cash refund). Partial payments and repeated returns must not create negative debt or duplicate refunds. Stage60 source must be changed on a dedicated feature branch with SQLite transaction tests; do not copy Stage56 WIP4 over it and do not change `main`.
 
 This audit does not claim that the Stage50/51/52/53/56 archives have been fully member-diffed. It records the targeted hash comparisons and the confirmed Stage60 accounting gap, while preserving all distinct local archives.
+
+
+## 15. Feature branch prepared — 2026-12-26
+
+Created `feature/stage61-credit-return-ledger` from the exact QA build-fix commit `cfd8d64487c43cb0ab54a407acc5af37f4c7d794`. This branch is isolated from `main` and is the proposed workspace for implementing the missing credit-return ledger behavior after the accounting rule for any return amount exceeding the remaining debt is confirmed. No application source files have been modified on this feature branch yet.
+
+PR #2 remains open, unmerged, and clean/mergeable. It has not been merged as part of this work.
