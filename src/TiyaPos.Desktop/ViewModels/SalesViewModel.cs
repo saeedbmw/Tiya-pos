@@ -182,8 +182,7 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
     private void OpenPaymentDialog()
     {
         if (Cart.Count == 0) { Status = "سبد خرید خالی است."; return; }
-        var settings = new StoreSettingsService(App.Database).Load();
-        var dialog = new PaymentWindow(Total, settings) { Owner = Application.Current.MainWindow };
+        var dialog = new PaymentWindow(Total, App.Database) { Owner = Application.Current.MainWindow };
         if (dialog.ShowDialog() != true) return;
         Checkout(dialog.Allocations);
     }

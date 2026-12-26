@@ -6,12 +6,14 @@ namespace TiyaPos;
 public partial class StoreSettingsWindow : Window
 {
     private readonly StoreSettingsService _service;
+    private readonly PaymentMethodService _paymentMethods;
     private readonly UserSession _user;
     private long _loadedRevision;
+
     public StoreSettingsWindow(StoreSettingsService service, UserSession user)
     {
         InitializeComponent();
-        _service = service; _user = user;
+        _service = service; _paymentMethods = new PaymentMethodService(App.Database); _user = user;
         if (!_user.IsManager) { MessageBox.Show("تنظیمات فقط برای مدیر مجاز است."); Close(); return; }
         LoadSettings();
     }
@@ -22,8 +24,45 @@ public partial class StoreSettingsWindow : Window
         _loadedRevision = s.Revision;
         StoreNameBox.Text = s.StoreName; ReceiptTitleBox.Text = s.ReceiptTitle;
         LowStockBox.Text = s.LowStockThreshold.ToString(System.Globalization.CultureInfo.InvariantCulture);
-        CashCheck.IsChecked = s.CashEnabled; CardCheck.IsChecked = s.CardEnabled; DebtCheck.IsChecked = s.DebtEnabled;
+        PaymentMethodsGrid.ItemsSource = _paymentMethods.GetAll();
         RevisionText.Text = $"نسخه تنظیمات: {s.Revision}  |  ساختار: {s.SchemaVersion}";
+    }
+
+    private PaymentMethod? SelectedMethod => PaymentMethodsGrid.SelectedItem as PaymentMethod;
+
+    private void AddPaymentMethod_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var added = _paymentMethods.AddProviderCreditMethod(NewPaymentMethodBox.Text, _user.Username);
+            NewPaymentMethodBox.Clear(); LoadSettings();
+            PaymentMethodsGrid.SelectedItem = _paymentMethods.GetAll().Single(x => x.MethodId == added.MethodId);
+            StatusText.Text = $"روش «{added.Title}» اضافه شد.";
+        }
+        catch (Exception ex) { StatusText.Text = ex.Message; }
+    }
+
+    private void RenamePaymentMethod_Click(object sender, RoutedEventArgs e)
+    {
+        if (SelectedMethod is not { } selected) { StatusText.Text = "ابتدا یک روش پرداخت را انتخاب کنید."; return; }
+        try { _paymentMethods.Rename(selected.MethodId, RenamePaymentMethodBox.Text, _user.Username); LoadSettings(); StatusText.Text = "عنوان روش پرداخت تغییر کرد؛ سوابق قبلی محفوظ ماندند."; }
+        catch (Exception ex) { StatusText.Text = ex.Message; }
+    }
+
+    private void TogglePaymentMethod_Click(object sender, RoutedEventArgs e)
+    {
+        if (SelectedMethod is not { } selected) { StatusText.Text = "ابتدا یک روش پرداخت را انتخاب کنید."; return; }
+        try { _paymentMethods.SetActive(selected.MethodId, !selected.IsActive, _user.Username); LoadSettings(); StatusText.Text = "وضعیت روش پرداخت تغییر کرد."; }
+        catch (Exception ex) { StatusText.Text = ex.Message; }
+    }
+
+    private void MovePaymentMethodUp_Click(object sender, RoutedEventArgs e) => MoveSelected(-1);
+    private void MovePaymentMethodDown_Click(object sender, RoutedEventArgs e) => MoveSelected(1);
+    private void MoveSelected(int direction)
+    {
+        if (SelectedMethod is not { } selected) { StatusText.Text = "ابتدا یک روش پرداخت را انتخاب کنید."; return; }
+        try { _paymentMethods.Move(selected.MethodId, direction, _user.Username); LoadSettings(); StatusText.Text = "ترتیب نمایش روش‌ها به‌روزرسانی شد."; }
+        catch (Exception ex) { StatusText.Text = ex.Message; }
     }
 
     private void Save_Click(object sender, RoutedEventArgs e)
@@ -31,14 +70,14 @@ public partial class StoreSettingsWindow : Window
         if (!int.TryParse(LowStockBox.Text, out var threshold)) { StatusText.Text = "آستانه موجودی باید عدد صحیح باشد."; return; }
         try
         {
-            var settings = new StoreSettings(StoreNameBox.Text, ReceiptTitleBox.Text, "تومان", threshold,
-                CashCheck.IsChecked == true, CardCheck.IsChecked == true, DebtCheck.IsChecked == true);
+            var settings = new StoreSettings(StoreNameBox.Text, ReceiptTitleBox.Text, "تومان", threshold, true, true, true);
             _service.Save(settings, _user.Username, _loadedRevision);
             StatusText.Text = "تنظیمات با موفقیت ذخیره شد.";
             LoadSettings();
         }
         catch (Exception ex) { StatusText.Text = ex.Message; }
     }
+
     private void Reload_Click(object sender, RoutedEventArgs e) => LoadSettings();
     private void Close_Click(object sender, RoutedEventArgs e) => Close();
 }
