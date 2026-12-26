@@ -18,6 +18,13 @@ public sealed class ManagerRecoveryReviewWindow : Window
         FontFamily = new System.Windows.Media.FontFamily("Consolas")
     };
     private IReadOnlyList<RecoverySnapshot> _snapshots = [];
+    private RecoverySnapshot? _selectedSnapshot;
+    private readonly TextBox _reviewNote = new()
+    {
+        MinHeight = 62, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap,
+        VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+        ToolTip = "یادداشت مدیر؛ بین ۱۰ تا ۱۰۰۰ نویسه"
+    };
 
     public ManagerRecoveryReviewWindow(RecoveryCacheService recovery)
     {
@@ -38,7 +45,7 @@ public sealed class ManagerRecoveryReviewWindow : Window
         header.Children.Add(refresh);
         DockPanel.SetDock(header, Dock.Top); root.Children.Add(header);
 
-        var split = new Grid();
+        var reviewPanel = new Grid { Margin = new Thickness(0,12,0,0) };\n        reviewPanel.ColumnDefinitions.Add(new ColumnDefinition());\n        reviewPanel.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });\n        var saveNote = new Button { Content = "ثبت یادداشت حسابرسی", Padding = new Thickness(16,10,16,10), Margin = new Thickness(12,0,0,0), VerticalAlignment = VerticalAlignment.Stretch };\n        saveNote.Click += (_, _) => SaveReviewNote();\n        Grid.SetColumn(saveNote, 1);\n        reviewPanel.Children.Add(_reviewNote);\n        reviewPanel.Children.Add(saveNote);\n        DockPanel.SetDock(reviewPanel, Dock.Bottom); root.Children.Add(reviewPanel);\n\n        var split = new Grid();
         split.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(0.9, GridUnitType.Star) });
         split.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.5, GridUnitType.Star) });
         Grid.SetColumn(_items, 0); Grid.SetColumn(_details, 1);
@@ -51,7 +58,7 @@ public sealed class ManagerRecoveryReviewWindow : Window
 
     private void LoadItems()
     {
-        _snapshots = _recovery.ListPending()
+        _selectedSnapshot = null;\n        _snapshots = _recovery.ListPending()
             .Where(x => x.OperationType == "sales-cart")
             .ToArray();
         _items.ItemsSource = _snapshots.Select(x =>
@@ -65,7 +72,7 @@ public sealed class ManagerRecoveryReviewWindow : Window
     private void ShowSelected()
     {
         if (_items.SelectedIndex < 0 || _items.SelectedIndex >= _snapshots.Count) return;
-        var snapshot = _snapshots[_items.SelectedIndex];
+        var snapshot = _snapshots[_items.SelectedIndex];\n        _selectedSnapshot = snapshot;
         var output = new StringBuilder();
         output.AppendLine("شناسه ذخیره: " + snapshot.CacheKey);
         output.AppendLine("نوع عملیات: " + snapshot.OperationType);
@@ -98,6 +105,6 @@ public sealed class ManagerRecoveryReviewWindow : Window
         _details.Text = output.ToString();
     }
 
-    private static string Get(JsonElement element, string property) =>
+    private void SaveReviewNote()\n    {\n        if (!App.CurrentUser.IsManager)\n        {\n            MessageBox.Show("ثبت یادداشت تطبیق فقط برای مدیر مجاز است.");\n            return;\n        }\n        if (_selectedSnapshot is null)\n        {\n            MessageBox.Show("ابتدا یک عملیات بازیابی‌نشده را انتخاب کنید.");\n            return;\n        }\n        try\n        {\n            new RecoveryReviewService(App.Database).RecordReviewNote(App.CurrentUser, _selectedSnapshot.CacheKey, _reviewNote.Text);\n            MessageBox.Show("یادداشت مدیر در سابقه حسابرسی ثبت شد. اطلاعات بازیابی و وضعیت فروش تغییری نکرد.");\n            _reviewNote.Clear();\n        }\n        catch (Exception ex)\n        {\n            MessageBox.Show(ex.Message, "ثبت یادداشت ناموفق بود", MessageBoxButton.OK, MessageBoxImage.Warning);\n        }\n    }\n\n    private static string Get(JsonElement element, string property) =>
         element.TryGetProperty(property, out var value) ? value.ToString() : "ثبت نشده";
 }
