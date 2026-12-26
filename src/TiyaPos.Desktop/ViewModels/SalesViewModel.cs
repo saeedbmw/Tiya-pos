@@ -215,6 +215,7 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
 
     private void OpenPaymentDialog()
     {
+        if (Cart.Count == 0) { Status = "سبد بازیابی‌شده کامل نیست؛ برای جلوگیری از ثبت ناقص، فروش مسدود است."; return; }
         // Manager approval reuses the saved payment split and never requests another card swipe.
         if (_manualRecoveryNeedsReview && TryApplyManualPaymentApproval())
         {
