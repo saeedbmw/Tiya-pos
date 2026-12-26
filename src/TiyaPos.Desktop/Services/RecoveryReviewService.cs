@@ -9,12 +9,13 @@ namespace TiyaPos.Services;
 /// </summary>
 public sealed class RecoveryReviewService(PosDatabase database)
 {
-    public void RecordReviewNote(UserSession actor, string cacheKey, string note)
+    public void RecordReviewNote(UserSession actor, RecoverySnapshot expectedSnapshot, string note)
     {
         if (actor is null || !actor.IsManager || string.IsNullOrWhiteSpace(actor.Username))
             throw new UnauthorizedAccessException("ثبت یادداشت تطبیق فقط برای مدیر معتبر مجاز است.");
-        if (string.IsNullOrWhiteSpace(cacheKey))
-            throw new ArgumentException("شناسه عملیات بازیابی الزامی است.", nameof(cacheKey));
+        if (expectedSnapshot is null || string.IsNullOrWhiteSpace(expectedSnapshot.CacheKey))
+            throw new ArgumentException("شناسه و نسخه انتخاب‌شده عملیات بازیابی الزامی است.", nameof(expectedSnapshot));
+        var cacheKey = expectedSnapshot.CacheKey;
 
         var normalizedNote = note?.Trim();
         if (string.IsNullOrWhiteSpace(normalizedNote) || normalizedNote.Length < 10 || normalizedNote.Length > 1000)
@@ -36,6 +37,12 @@ public sealed class RecoveryReviewService(PosDatabase database)
 
         // Recovery review notes are scoped to unfinished sales carts only.
         // Reject other recovery payload types before writing any audit record.
+        var expectedUpdatedAt = expectedSnapshot.UpdatedAt.ToString("yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture);
+        if (!string.Equals(operationType, expectedSnapshot.OperationType, StringComparison.Ordinal)
+            || !string.Equals(payloadJson, expectedSnapshot.PayloadJson, StringComparison.Ordinal)
+            || !string.Equals(updatedAt, expectedUpdatedAt, StringComparison.Ordinal))
+            throw new InvalidOperationException("این عملیات پس از بازشدن فهرست تغییر کرده است؛ فهرست را به‌روزرسانی و دوباره انتخاب کنید.");
+
         if (!string.Equals(operationType, "sales-cart", StringComparison.Ordinal))
             throw new InvalidOperationException("یادداشت تطبیق فقط برای عملیات بازیابی سبد فروش مجاز است.");
 
