@@ -1,4 +1,6 @@
 using Microsoft.Data.Sqlite;
+using TiyaPos;
+using TiyaPos.Models;
 using TiyaPos.Services;
 using Xunit;
 
@@ -60,6 +62,63 @@ public sealed class PaymentMethodRegistryTests
             service.SetActive("store_credit", false, "manager-test");
             Assert.Throws<InvalidOperationException>(() => service.SetActive("cash", false, "manager-test"));
             Assert.Single(service.GetActive());
+        });
+    }
+
+    [Fact]
+    public void Provider_credit_sale_does_not_create_store_customer_debt()
+    {
+        WithDatabase(database =>
+        {
+            long userId, customerId, shiftId;
+            using (var db = database.OpenConnection())
+            {
+                using (var user = db.CreateCommand())
+                {
+                    user.CommandText = "INSERT INTO app_users(username,display_name,password_hash,role,is_active) VALUES('seller-pay','فروشنده','hash','seller',1); SELECT last_insert_rowid();";
+                    userId = Convert.ToInt64(user.ExecuteScalar());
+                }
+                using (var customer = db.CreateCommand())
+                {
+                    customer.CommandText = "INSERT INTO customers(mobile,full_name) VALUES('09120000001','مشتری آزمون'); SELECT last_insert_rowid();";
+                    customerId = Convert.ToInt64(customer.ExecuteScalar());
+                }
+                using (var shift = db.CreateCommand())
+                {
+                    shift.CommandText = "INSERT INTO shift_sessions(user_id,opened_by,opening_cash_toman) VALUES($user,'seller-pay',0); SELECT last_insert_rowid();";
+                    shift.Parameters.AddWithValue("$user", userId); shiftId = Convert.ToInt64(shift.ExecuteScalar());
+                }
+            }
+
+            var method = new PaymentMethodService(database).AddProviderCreditMethod("دیجی‌پی", "manager-test");
+            ProductVariant variant;
+            using (var db = database.OpenConnection())
+            using (var cmd = db.CreateCommand())
+            {
+                cmd.CommandText = "SELECT v.id,v.product_id,p.name,v.barcode,v.size,v.color,v.sale_price_toman,v.stock_quantity FROM variants v JOIN products p ON p.id=v.product_id LIMIT 1";
+                using var r = cmd.ExecuteReader(); Assert.True(r.Read());
+                variant = new ProductVariant(r.GetInt64(0),r.GetInt64(1),r.GetString(2),r.GetString(3),
+                    r.IsDBNull(4)?null:r.GetString(4),r.IsDBNull(5)?null:r.GetString(5),r.GetInt64(6),r.GetInt32(7));
+            }
+            var line = new CartLine { Variant = variant };
+            var invoice = new SalesService(database).CommitSale(
+                new[] { line }, 0,
+                new[] { new PaymentAllocation(method.Title, variant.SalePriceToman, method.MethodId) },
+                "provider-credit-test", customerId, shiftId, "seller-pay");
+            Assert.StartsWith("T", invoice);
+
+            using var verify = database.OpenConnection();
+            using var debt = verify.CreateCommand();
+            debt.CommandText = "SELECT COUNT(*) FROM customer_ledger WHERE customer_id=$customer AND entry_type='debt'";
+            debt.Parameters.AddWithValue("$customer", customerId);
+            Assert.Equal(0L, Convert.ToInt64(debt.ExecuteScalar()));
+            using var payment = verify.CreateCommand();
+            payment.CommandText = "SELECT method_id,status FROM sale_payments WHERE sale_id=(SELECT id FROM sales WHERE invoice_number=$invoice)";
+            payment.Parameters.AddWithValue("$invoice", invoice);
+            using var result = payment.ExecuteReader();
+            Assert.True(result.Read());
+            Assert.Equal(method.MethodId, result.GetString(0));
+            Assert.Equal("ثبت_دستی_در_انتظار_تأیید_ارائه‌دهنده", result.GetString(1));
         });
     }
 

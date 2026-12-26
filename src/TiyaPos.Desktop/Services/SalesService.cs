@@ -14,7 +14,7 @@ public sealed class SalesService(PosDatabase database)
         if (string.IsNullOrWhiteSpace(operationKey) || operationKey.Length > 128) throw new InvalidOperationException("شناسه یکتای عملیات فروش معتبر نیست.");
         if (payments.Count < 1 || payments.Any(x => x.AmountToman < 0)) throw new InvalidOperationException("روش پرداخت یا مبلغ تخصیص‌یافته معتبر نیست.");
         var paymentRegistry = new PaymentMethodService(database);
-        var resolvedPayments = payments.Select(payment => (Payment: payment, Definition: paymentRegistry.ResolveActive(payment))).ToList();
+        var resolvedPayments = payments.Select(payment => (Payment: payment, Definition: paymentRegistry.Resolve(payment))).ToList();
         if (resolvedPayments.GroupBy(x => x.Definition.MethodId, StringComparer.Ordinal).Any(g => g.Count() > 1))
             throw new InvalidOperationException("هر روش پرداخت فقط یک‌بار در یک فاکتور قابل ثبت است.");
         var subtotal = lines.Sum(x => x.LineTotal);
@@ -36,8 +36,7 @@ public sealed class SalesService(PosDatabase database)
             {
                 var priorId = reader.GetInt64(0); var priorInvoice = reader.GetString(1);
                 var sameHeader = reader.GetInt64(2) == subtotal && reader.GetInt64(3) == discountToman &&
-                    reader.GetInt64(4) == total && reader.GetString(5) == string.Join("+", resolvedPayments.Select(x => x.Definition.Title)) &&
-                    reader.GetInt64(6) == resolvedPayments.Where(x => x.Definition.MethodGroup != "store_credit").Sum(x => x.Payment.AmountToman) &&
+                    reader.GetInt64(4) == total && reader.GetInt64(6) == resolvedPayments.Where(x => x.Definition.MethodGroup != "store_credit").Sum(x => x.Payment.AmountToman) &&
                     (reader.IsDBNull(7) ? customerId is null : customerId == reader.GetInt64(7));
                 reader.Close();
                 if (!sameHeader || !ExistingLinesMatch(db, tx, priorId, lines) || !ExistingPaymentsMatch(db, tx, priorId, resolvedPayments))
@@ -132,9 +131,10 @@ public sealed class SalesService(PosDatabase database)
         var actual = new List<(string? MethodId, string Method, long Amount)>();
         using (var r = cmd.ExecuteReader())
             while (r.Read()) actual.Add((r.IsDBNull(0) ? null : r.GetString(0), r.GetString(1), r.GetInt64(2)));
-        var expected = payments.Select(x => (MethodId: (string?)x.Definition.MethodId, Method: x.Definition.Title, Amount: x.Payment.AmountToman)).ToList();
+        var expected = payments.Select(x => (MethodId: (string?)x.Definition.MethodId, Amount: x.Payment.AmountToman)).ToList();
+        var actualKeys = actual.Select(x => (x.MethodId, x.Amount));
         return actual.Count == expected.Count &&
-            actual.OrderBy(x => x.MethodId, StringComparer.Ordinal).SequenceEqual(expected.OrderBy(x => x.MethodId, StringComparer.Ordinal));
+            actualKeys.OrderBy(x => x.MethodId, StringComparer.Ordinal).SequenceEqual(expected.OrderBy(x => x.MethodId, StringComparer.Ordinal));
     }
 
 }

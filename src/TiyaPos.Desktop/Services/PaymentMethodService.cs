@@ -27,7 +27,7 @@ public sealed class PaymentMethodService(PosDatabase database)
 
     public IReadOnlyList<PaymentMethod> GetActive() => GetAll().Where(x => x.IsActive).ToArray();
 
-    public PaymentMethod ResolveActive(PaymentAllocation allocation)
+    public PaymentMethod Resolve(PaymentAllocation allocation)
     {
         using var db = _database.OpenConnection(); using var cmd = db.CreateCommand();
         cmd.CommandText = allocation.MethodId is null
@@ -38,7 +38,6 @@ public sealed class PaymentMethodService(PosDatabase database)
         using var r = cmd.ExecuteReader();
         if (!r.Read()) throw new InvalidOperationException($"روش پرداخت «{allocation.Method}» تعریف نشده است.");
         var method = Read(r);
-        if (!method.IsActive) throw new InvalidOperationException($"روش پرداخت «{method.Title}» غیرفعال است.");
         return method;
     }
 
