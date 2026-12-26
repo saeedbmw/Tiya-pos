@@ -243,6 +243,27 @@ Check(recovery.Get("qa-rollback-review")?.PayloadJson == rollbackReviewSnapshot.
     && recovery.Get("qa-rollback-review")?.UpdatedAt == rollbackReviewSnapshot.UpdatedAt,
     "failed manager review preserves the original recovery snapshot");
 recovery.Clear("qa-rollback-review");
+recovery.Save("qa-verify-rollback-review", "sales-cart", recoveryPayload);
+var verifyRollbackSnapshot = recovery.Get("qa-verify-rollback-review")!;
+Exec("""
+    CREATE TRIGGER qa_remove_snapshot_after_review
+    AFTER INSERT ON audit_log
+    WHEN NEW.action='recovery_review_note' AND NEW.entity_id='qa-verify-rollback-review'
+    BEGIN
+        DELETE FROM recovery_cache WHERE cache_key='qa-verify-rollback-review';
+    END;
+    """);
+RejectType<InvalidOperationException>(
+    () => reviewService.RecordReviewNote(managerSession, verifyRollbackSnapshot, "آزمون بازگشت پس از بررسی نهایی"),
+    "snapshot verification failure aborts manager review transaction");
+Exec("DROP TRIGGER qa_remove_snapshot_after_review");
+Check(Scalar("SELECT COUNT(*) FROM audit_log WHERE action='recovery_review_note' AND entity_id='qa-verify-rollback-review'")==0,
+    "post-insert verification failure rolls back the audit entry");
+Check(recovery.Get("qa-verify-rollback-review")?.PayloadJson == verifyRollbackSnapshot.PayloadJson
+    && recovery.Get("qa-verify-rollback-review")?.UpdatedAt == verifyRollbackSnapshot.UpdatedAt,
+    "post-insert verification failure restores the original recovery snapshot");
+recovery.Clear("qa-verify-rollback-review");
+
 
 
 
