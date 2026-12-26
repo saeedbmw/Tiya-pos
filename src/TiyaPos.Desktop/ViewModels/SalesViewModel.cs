@@ -221,6 +221,15 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
                 }
                 else
                 {
+                    // Persist an in-flight card attempt BEFORE the seller can swipe.
+                    // If the app closes after a successful swipe but before the reference is saved,
+                    // recovery sees the amount-only marker and blocks checkout for manager reconciliation.
+                    _pendingManualAmount = cardAmount;
+                    if (!SaveRecoverySnapshot())
+                    {
+                        _pendingManualAmount = null;
+                        throw new InvalidOperationException("ثبت وضعیت شروع پرداخت کارتخوان در اطلاعات بازیابی ناموفق بود؛ کارت را نکشید و ابتدا مشکل ذخیره‌سازی را برطرف کنید.");
+                    }
                     var panel = new System.Windows.Controls.StackPanel { Margin = new Thickness(20) };
                     panel.Children.Add(new System.Windows.Controls.TextBlock { Text = $"مبلغ {Money(cardAmount)} تومان را دستی روی کارتخوان وارد کنید. فقط پس از مشاهده رسید موفق، شماره پیگیری را وارد کنید. پس از تأیید، شماره پیگیری برای بازیابی در صورت قطع برنامه ذخیره می‌شود.", TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0,0,0,12) });
                     var referenceBox = new System.Windows.Controls.TextBox { MinWidth = 300, Margin = new Thickness(0,0,0,12) };
@@ -231,7 +240,17 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
                     panel.Children.Add(confirm);
                     var dialog = new Window { Title = "پرداخت دستی کارتخوان", Owner = Application.Current.MainWindow, Content = panel, SizeToContent = SizeToContent.WidthAndHeight, WindowStartupLocation = WindowStartupLocation.CenterOwner };
                     confirm.Click += (_, _) => { if (confirmed.IsChecked == true && !string.IsNullOrWhiteSpace(referenceBox.Text)) dialog.DialogResult = true; };
-                    if (dialog.ShowDialog() != true) return;
+                    if (dialog.ShowDialog() != true)
+                    {
+                        // No receipt was attested; clear the durable in-flight marker.
+                        _pendingManualAmount = null;
+                        if (!SaveRecoverySnapshot())
+                        {
+                            _manualRecoveryNeedsReview = true;
+                            throw new InvalidOperationException("لغو پرداخت انجام شد اما پاک‌سازی وضعیت پرداخت در حال انجام ذخیره نشد؛ برای جلوگیری از ثبت اشتباه، فروش تا بررسی مدیر مسدود شد.");
+                        }
+                        return;
+                    }
                     manualReference = referenceBox.Text;
                     _pendingManualReference = manualReference.Trim().ToUpperInvariant();
                     _pendingManualAmount = cardAmount;
