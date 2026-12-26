@@ -239,6 +239,10 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
                         throw new InvalidOperationException("تأیید پرداخت دستی انجام شد، اما ذخیره امن اطلاعات بازیابی ناموفق بود. ثبت فاکتور متوقف شد؛ برنامه را نبندید و برای جلوگیری از مغایرت، این پرداخت را با مدیر تطبیق دهید.");
                 }
             }
+            // Re-check durability on every retry, including when a prior checkpoint failed.
+            // A pending attestation must never reach the sale transaction without a persisted recovery row.
+            if (manualReference is not null && !SaveRecoverySnapshot())
+                throw new InvalidOperationException("اطلاعات بازیابی پرداخت دستی هنوز به‌صورت امن ذخیره نشده است؛ ثبت فاکتور متوقف شد. ابتدا مشکل ذخیره‌سازی را برطرف و پرداخت را با مدیر تطبیق دهید.");
             _activeShiftId = _shiftService.GetOpenShiftId(App.CurrentUser.UserId);
             if (_activeShiftId is null) throw new InvalidOperationException("برای ثبت فروش ابتدا باید شیفت خود را از دکمه «شیفت و صندوق» باز کنید.");
             var paidTotal = Total;
