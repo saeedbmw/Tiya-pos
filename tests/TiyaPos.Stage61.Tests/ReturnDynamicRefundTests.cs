@@ -121,6 +121,120 @@ public sealed class ReturnDynamicRefundTests
         });
     }
 
+
+    [Fact]
+    public void Idempotency_rejects_changed_provider_method_and_reference()
+    {
+        WithScenario((database, actor, saleId, saleLineId, customerId, shiftId) =>
+        {
+            var methods = new PaymentMethodService(database);
+            var first = methods.AddProviderCreditMethod("اعتباری اول", "manager-test");
+            var second = methods.AddProviderCreditMethod("اعتباری دوم", "manager-test");
+            var service = new ReturnsService(database);
+            var key = "return-payload-" + Guid.NewGuid().ToString("N");
+
+            var original = service.Commit(
+                saleId, new[] { (saleLineId, 1, false) },
+                Array.Empty<(long VariantId, int Quantity)>(), "نقدی", key, actor,
+                first.MethodId, first.Title, "REF-ORIGINAL");
+
+            Assert.Throws<InvalidOperationException>(() => service.Commit(
+                saleId, new[] { (saleLineId, 1, false) },
+                Array.Empty<(long VariantId, int Quantity)>(), "نقدی", key, actor,
+                second.MethodId, second.Title, "REF-ORIGINAL"));
+
+            Assert.Throws<InvalidOperationException>(() => service.Commit(
+                saleId, new[] { (saleLineId, 1, false) },
+                Array.Empty<(long VariantId, int Quantity)>(), "نقدی", key, actor,
+                first.MethodId, first.Title, "REF-CHANGED"));
+
+            using var db = database.OpenConnection();
+            using var counts = db.CreateCommand();
+            counts.CommandText = """
+                SELECT
+                  (SELECT COUNT(*) FROM sales_returns),
+                  (SELECT COUNT(*) FROM return_customer_allocations),
+                  (SELECT COUNT(*) FROM return_settlements),
+                  (SELECT COUNT(*) FROM customer_ledger WHERE customer_id=$customer AND entry_type='payment')
+                """;
+            counts.Parameters.AddWithValue("$customer", customerId);
+            using var row = counts.ExecuteReader();
+            Assert.True(row.Read());
+            Assert.Equal(1, row.GetInt32(0));
+            Assert.Equal(1, row.GetInt32(1));
+            Assert.Equal(1, row.GetInt32(2));
+            Assert.Equal(1, row.GetInt32(3));
+            Assert.Equal(original.ReturnId, Convert.ToInt64(
+                new ReturnsService(database).Commit(
+                    saleId, new[] { (saleLineId, 1, false) },
+                    Array.Empty<(long VariantId, int Quantity)>(), "نقدی", key, actor,
+                    first.MethodId, first.Title, "REF-ORIGINAL").ReturnId));
+        });
+    }
+
+    [Fact]
+    public void Inactive_provider_method_is_rejected_without_partial_return_postings()
+    {
+        WithScenario((database, actor, saleId, saleLineId, customerId, shiftId) =>
+        {
+            var methods = new PaymentMethodService(database);
+            var provider = methods.AddProviderCreditMethod("اعتباری غیرفعال", "manager-test");
+            methods.SetActive(provider.MethodId, false, "manager-test");
+
+            var service = new ReturnsService(database);
+            Assert.Throws<InvalidOperationException>(() => service.Commit(
+                saleId, new[] { (saleLineId, 1, false) },
+                Array.Empty<(long VariantId, int Quantity)>(), "نقدی",
+                "return-inactive-" + Guid.NewGuid().ToString("N"), actor,
+                provider.MethodId, provider.Title, "REF-INACTIVE"));
+
+            using var db = database.OpenConnection();
+            using var counts = db.CreateCommand();
+            counts.CommandText = """
+                SELECT
+                  (SELECT COUNT(*) FROM sales_returns),
+                  (SELECT COUNT(*) FROM return_customer_allocations),
+                  (SELECT COUNT(*) FROM return_settlements),
+                  (SELECT COUNT(*) FROM customer_ledger WHERE customer_id=$customer AND entry_type='payment'),
+                  (SELECT COUNT(*) FROM shift_cash_movements WHERE movement_type='cash_out')
+                """;
+            counts.Parameters.AddWithValue("$customer", customerId);
+            using var row = counts.ExecuteReader();
+            Assert.True(row.Read());
+            for (var i = 0; i < 5; i++) Assert.Equal(0, row.GetInt32(i));
+        });
+    }
+
+    [Fact]
+    public void Provider_method_rename_preserves_original_refund_snapshot_for_idempotent_replay()
+    {
+        WithScenario((database, actor, saleId, saleLineId, customerId, shiftId) =>
+        {
+            var methods = new PaymentMethodService(database);
+            var provider = methods.AddProviderCreditMethod("اعتباری با عنوان اولیه", "manager-test");
+            var service = new ReturnsService(database);
+            var key = "return-rename-" + Guid.NewGuid().ToString("N");
+            var original = service.Commit(
+                saleId, new[] { (saleLineId, 1, false) },
+                Array.Empty<(long VariantId, int Quantity)>(), "نقدی", key, actor,
+                provider.MethodId, provider.Title, "REF-RENAME");
+
+            methods.Rename(provider.MethodId, "اعتباری با عنوان جدید", "manager-test");
+
+            var replay = service.Commit(
+                saleId, new[] { (saleLineId, 1, false) },
+                Array.Empty<(long VariantId, int Quantity)>(), "نقدی", key, actor,
+                provider.MethodId, provider.Title, "REF-RENAME");
+            Assert.Equal(original.ReturnId, replay.ReturnId);
+            Assert.Equal(provider.Title, replay.ExcessMethod);
+
+            Assert.Throws<InvalidOperationException>(() => service.Commit(
+                saleId, new[] { (saleLineId, 1, false) },
+                Array.Empty<(long VariantId, int Quantity)>(), "نقدی", key, actor,
+                provider.MethodId, "اعتباری با عنوان جدید", "REF-RENAME"));
+        });
+    }
+
     private static void WithScenario(Action<PosDatabase, UserSession, long, long, long, long> action)
     {
         var path = Path.Combine(Path.GetTempPath(), $"tiya-return-refund-{Guid.NewGuid():N}.db");
