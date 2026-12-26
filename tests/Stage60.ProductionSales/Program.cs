@@ -38,6 +38,10 @@ Reject(()=>SalesRecoveryDiscountPolicy.Restore(1001,1000,true),"paid recovery re
 Check(SalesRecoveryDiscountPolicy.Restore(1500,1000,false)==1000,"unpaid recovery clamps excessive discount");
 Check(SalesRecoveryDiscountPolicy.Restore(-5,1000,false)==0,"unpaid recovery clamps negative discount to zero");
 Reject(()=>SalesRecoveryDiscountPolicy.Restore(0,-1,true),"recovery rejects negative subtotal");
+Check(SalesRecoverySnapshotPolicy.MustPreserveWhenCartIsEmpty(true, false, false), "empty cart preserves pending manual reference");
+Check(SalesRecoverySnapshotPolicy.MustPreserveWhenCartIsEmpty(false, true, false), "empty cart preserves amount-only partial manual payment marker");
+Check(SalesRecoverySnapshotPolicy.MustPreserveWhenCartIsEmpty(false, false, true), "empty cart preserves manual recovery review marker");
+Check(!SalesRecoverySnapshotPolicy.MustPreserveWhenCartIsEmpty(false, false, false), "empty cart clears ordinary recovery without manual payment evidence");
 Exec("INSERT INTO app_users(username,display_name,role) VALUES('qa','QA','seller'); INSERT INTO shift_sessions(user_id,opened_by,opening_cash_toman) SELECT id,'qa',0 FROM app_users WHERE username='qa';");
 var shift=Scalar("SELECT id FROM shift_sessions WHERE opened_by='qa'");
 var id=Scalar("SELECT id FROM variants WHERE barcode='TIYA-DEMO-001'");
