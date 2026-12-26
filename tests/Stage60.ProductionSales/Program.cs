@@ -146,7 +146,7 @@ string WithReceipt(string key, object approval, Action<string> callback)
     catch(System.Reflection.TargetInvocationException ex) { throw ex.InnerException!; }
 }
 var issued=new List<string>();
-Reject(()=>WithReceipt("receipt-null",Approval("receipt-null",100,"sim-receipt-null"),null!),"null receipt callback rejected before commit");
+RejectType<ArgumentNullException>(()=>WithReceipt("receipt-null",Approval("receipt-null",100,"sim-receipt-null"),null!),"null receipt callback rejected before commit");
 Check(Scalar("SELECT COUNT(*) FROM sales WHERE operation_key='receipt-null'")==0 && Scalar("SELECT COUNT(*) FROM verified_card_sale_evidence WHERE operation_key='receipt-null'")==0,"missing receipt callback creates neither sale nor evidence");
 Reject(()=>WithReceipt("receipt-decline",Approval("receipt-decline",99,"sim-receipt-decline"),issued.Add),"invalid approval cannot issue receipt");
 Check(issued.Count==0 && Scalar("SELECT COUNT(*) FROM sales WHERE operation_key='receipt-decline'")==0,"rejected sale has no receipt callback or sale");
