@@ -340,6 +340,11 @@ try
     var secondSale = Scalar(database, "SELECT id FROM sales WHERE id<>$id ORDER BY id LIMIT 1", ("$id", firstSale));
     const string migrationRef = "QA-MIGRATION-CASE-REF";
     Execute(database, "INSERT INTO verified_card_sale_evidence(sale_id,operation_key,provider_transaction_id,amount_toman) VALUES($id,'qa-migration-verified',$ref,1)", ("$id", firstSale), ("$ref", migrationRef));
+    var crossInsertRejected = false;
+    try { Execute(database, "INSERT INTO manual_card_sale_evidence(sale_id,operation_key,bank_reference,amount_toman,recorded_by) VALUES($id,'qa-migration-manual',$ref,1,'qa')", ("$id", secondSale), ("$ref", migrationRef.ToLowerInvariant())); }
+    catch (SqliteException) { crossInsertRejected = true; }
+    Require(crossInsertRejected, "Database accepted cross-table duplicate reference.");
+    Execute(database, "DROP TRIGGER guard_manual_card_reference_cross_insert; DROP TRIGGER guard_manual_card_reference_cross_update; DROP TRIGGER guard_verified_card_reference_cross_insert; DROP TRIGGER guard_verified_card_reference_cross_update");
     Execute(database, "INSERT INTO manual_card_sale_evidence(sale_id,operation_key,bank_reference,amount_toman,recorded_by) VALUES($id,'qa-migration-manual',$ref,1,'qa')", ("$id", secondSale), ("$ref", migrationRef.ToLowerInvariant()));
     var ambiguousMigrationRejected = false;
     try { database.Initialize(); } catch (InvalidOperationException ex) when (ex.Message.Contains("Ambiguous card evidence", StringComparison.Ordinal)) { ambiguousMigrationRejected = true; }
