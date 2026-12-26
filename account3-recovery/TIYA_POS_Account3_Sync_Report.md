@@ -120,15 +120,21 @@ WIP4 is incrementally different from Stage55; this does not prove WIP4 is newer 
 - Full GitHub tree/hash comparison and verified successful CI run: **pending**.
 
 
-## 10. Post-report transfer and read-back verification
+## 10. Post-report documentation imports and verification
 
-The following two documentation files were committed to `import/account3-recovery` after the initial audit text was drafted:
+Two documentation files were added to `import/account3-recovery` and fetched again from GitHub:
 
-| File | Repository path | Commit SHA | Read-back blob SHA |
+| File | Repository path | Current blob SHA | Current file URL |
 |---|---|---|---|
-| `TIYA_POS_Account3_Sync_Report.md` | `account3-recovery/TIYA_POS_Account3_Sync_Report.md` | `830fddb8b98a73185f476559ed7a0268f4be0c0b` (initial report commit; this addendum is a subsequent update) | `02a09280302df35edfaa5d6a1dd3971b431f795f` (before this addendum update) |
-| `TIYA_POS_Project_Handoff_Stage55_to_56.md` | `account3-recovery/handoffs/TIYA_POS_Project_Handoff_Stage55_to_56.md` | `adfde6a98af45b76f9a40820c4b51a45746a6432` | `2e7f73af200ff59d4871db6de0812993f262581c` |
+| This report | `account3-recovery/TIYA_POS_Account3_Sync_Report.md` | `842ea7505c32be4c78e73e8ff60f1053963cc8f5` (before this report update) | https://github.com/saeedbmw/Tiya-pos/blob/import/account3-recovery/account3-recovery/TIYA_POS_Account3_Sync_Report.md |
+| Historical handoff | `account3-recovery/handoffs/TIYA_POS_Project_Handoff_Stage55_to_56.md` | `78b6a29bcca14d2be60487503ef7e144400a2f17` | https://github.com/saeedbmw/Tiya-pos/blob/import/account3-recovery/account3-recovery/handoffs/TIYA_POS_Project_Handoff_Stage55_to_56.md |
 
-Both paths were fetched again from GitHub after creation. The report read-back returned 9,480 characters and the handoff read-back returned 5,125 characters. The invalid DOCX placeholder path was separately read back and returned 404 after cleanup.
+The historical handoff's latest provenance-update commit is `d26a78f134e1eec2fdfb96b0cd9ec373c48a6bc5`. The initial add-file commit SHA was not exposed by the file read-back operation and is not guessed. The report's initial add-file commit SHA is likewise not asserted; this report update will record its own confirmed commit SHA below.
 
-These are documentation imports only. No ZIP/source archive was imported, and no claim is made that Stage51–56 code has been reconciled with the Stage60 repository tree. The report file is now being updated to include this addendum; use the latest commit shown by this update operation as its current version.
+The invalid empty DOCX placeholder was removed from the recovery branch and read-back returned 404 for that path. Its creation/removal history was not rewritten.
+
+These are documentation imports only. No ZIP/source archive was imported, and no claim is made that Stage51–56 code has been reconciled with the Stage60 repository tree.
+
+## 11. Workflow run check
+
+The commit-specific workflow-run queries for the three observed pre-existing commits and the placeholder commit returned zero matching runs for the checked events (`push`, `schedule`, and `workflow_dispatch`). This does not prove that the repository has no workflows or no runs on other commits; it means no successful Windows Release build was verified in this review. The ops branch's read-only monitor workflow exists, but its existence is not a build result.
