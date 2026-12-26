@@ -6,19 +6,19 @@
 
 - شاخه: `qa/stage60-b3-sales-simulation`
 - محدوده فعال: Stage 60 – B3
-- HEAD تأییدشده در آخرین بررسی: `50859f57460bcb49b675abd02b7811432a9673d0`.
+- HEAD تأییدشده در آخرین بررسی: `816eefa411ea5c38878ed3ad052c75ecba0714be`.
 - هر دو workflow مربوط به Stage 60 روی همین HEAD با نتیجه `success` و وضعیت `completed` ثبت شده‌اند.
 - Stage 60 همچنان باز است؛ CI خودکار جای آزمون تعاملی WPF و سخت‌افزار فیزیکی را نمی‌گیرد.
 - Stage 61 تا زمان تکمیل و تأیید Stage 60 شروع نمی‌شود.
 
 ## آخرین اجرای تأییدشده CI
 
-روی HEAD فعلی `50859f57460bcb49b675abd02b7811432a9673d0`، هر دو workflow با نتیجه موفق و وضعیت تکمیل‌شده ثبت شده‌اند:
+روی HEAD فعلی `816eefa411ea5c38878ed3ad052c75ecba0714be`، هر دو workflow با نتیجه موفق و وضعیت تکمیل‌شده ثبت شده‌اند:
 
 | کنترل | شناسه اجرای GitHub Actions | نتیجه |
 |---|---:|---|
-| Production Build، Restore، Build دسکتاپ و Production SQLite integration | [52020162931](https://github.com/saeedbmw/Tiya-pos/actions/runs/52020162931) | موفق |
-| Stage60 B3 Sales Simulation و Hardware Smoke Simulation | [52020162946](https://github.com/saeedbmw/Tiya-pos/actions/runs/52020162946) | موفق |
+| Production Build، Restore، Build دسکتاپ و Production SQLite integration | [52020534451](https://github.com/saeedbmw/Tiya-pos/actions/runs/52020534451) | موفق |
+| Stage60 B3 Sales Simulation و Hardware Smoke Simulation | [52020534448](https://github.com/saeedbmw/Tiya-pos/actions/runs/52020534448) | موفق |
 
 تمام مراحل jobهای هر دو اجرا موفق بودند. این نتایج فقط شواهد خودکار CI هستند؛ Hardware Smoke همچنان شبیه‌سازی است و جای آزمون تعاملی WPF یا دستگاه‌های فیزیکی را نمی‌گیرد.
 
@@ -151,3 +151,17 @@ Stage 60 فقط پس از موفقیت تست‌های خودکار، آزمون
 - هر فاکتور بازیابی‌شده، فروشنده/نقش/زمان/دلیل و منبع بازیابی را با برچسب دائمی ثبت می‌کند. retry همان فاکتور را بازمی‌گرداند و فروش، پرداخت یا کاهش موجودی تکراری ایجاد نمی‌کند.
 
 این تصمیم جایگزین تصمیم قبلی درباره الزام تأیید مدیر برای نهایی‌سازی پرداخت دستی بازیابی‌شده است. مسیر تأیید مدیر می‌تواند برای بررسی تکمیلی باقی بماند، اما پیش‌نیاز ثبت فروش نیست.
+
+
+## آخرین شواهد بازیابی فروشنده و گزارش مالی – HEAD 816eefa
+
+روی HEAD دقیق `816eefa411ea5c38878ed3ad052c75ecba0714be`، هر دو workflow تکمیل و موفق شدند:
+
+- Production Build و Production SQLite integration: [52020534451](https://github.com/saeedbmw/Tiya-pos/actions/runs/52020534451) — موفق.
+- Stage60 B3 Sales Simulation و Hardware Smoke Simulation: [52020534448](https://github.com/saeedbmw/Tiya-pos/actions/runs/52020534448) — موفق.
+- تست‌های منفی بازیابی فروشنده، از جمله رد فروشنده متفاوت، تغییر شماره پیگیری، تخصیص پرداخت، تخفیف و قیمت اقلام، در این HEAD همراه تست‌های جدید گزارش اجرا شدند.
+- فروشنده مجاز به مشاهده گزارش خلاصه مالی نیست؛ تست دسترسی ردشده اضافه شده است.
+- مجموع فروش روزانه مدیر با تعداد فروش‌های ثبت‌شده در پایگاه داده تطبیق داده می‌شود تا فاکتورهای دارای برچسب بازیابی دوباره‌شماری نشوند.
+- تب گزارش فاکتورهای بازیابی‌شده فقط برای مدیر است و فیلترهای روزانه/هفتگی/ماهانه را دنبال می‌کند.
+
+این نتایج CI و SQLite آزمایشی هستند؛ آزمون WPF تعاملی، کارتخوان/provider واقعی و چاپگر فیزیکی همچنان معیارهای باز Stage 60 هستند.
