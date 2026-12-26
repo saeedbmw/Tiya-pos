@@ -1,3 +1,4 @@
+using Microsoft.Data.Sqlite;
 using TiyaPos.Models;
 using TiyaPos.Services;
 
@@ -235,6 +236,18 @@ var foundRecovery=recoveryAudit.Search("qa-manager");
 Check(foundRecovery.Count==1 && foundRecovery[0].InvoiceNumber==managerRecoveredInvoice && foundRecovery[0].Reason==managerRecovery.Reason,"recovered invoice history is searchable by actor and exposes reason");
 var foundByTag=recoveryAudit.Search("بازیابی");
 Check(foundByTag.Count==2 && foundByTag.Any(x=>x.InvoiceNumber==sellerRecoveredInvoice),"recovered invoices are searchable by permanent tag");
+var sellerRecoveredSaleId=Scalar("SELECT id FROM sales WHERE operation_key='recovery-seller-1'");
+RejectType<SqliteException>(()=>Exec("UPDATE sale_recovery_audit SET reason='تغییر غیرمجاز' WHERE sale_id="+sellerRecoveredSaleId),"recovery audit reason is immutable");
+RejectType<SqliteException>(()=>Exec("DELETE FROM sale_recovery_audit WHERE sale_id="+sellerRecoveredSaleId),"permanent recovery tag cannot be deleted");
+var persistedStockBeforeRestartRetry=Scalar("SELECT stock_quantity FROM variants WHERE id="+id);
+var restartedDb=new PosDatabase();
+restartedDb.Initialize();
+var restartedAudit=new RecoveryAuditService(restartedDb);
+Check(restartedAudit.Search("qa").Any(x=>x.InvoiceNumber==sellerRecoveredInvoice),"recovery tag, actor, reason, and invoice survive database reinitialization");
+var restartedSales=new SalesService(restartedDb);
+Check(restartedSales.CommitSale(new[]{line},0,cash,"recovery-seller-1",null,shift,"qa",sellerRecovery)==sellerRecoveredInvoice,"recovered invoice idempotency survives service/database restart");
+Check(Scalar("SELECT COUNT(*) FROM sale_recovery_audit WHERE sale_id="+sellerRecoveredSaleId)==1 && Scalar("SELECT stock_quantity FROM variants WHERE id="+id)==persistedStockBeforeRestartRetry,"post-restart retry does not duplicate audit or change stock");
+
 var financialStateBeforeRead=Scalar("SELECT COUNT(*) FROM sales")*1000000+Scalar("SELECT COUNT(*) FROM sale_payments")*1000+Scalar("SELECT stock_quantity FROM variants WHERE id="+id);
 _ = recoveryAudit.Search("فاکتور");
 var financialStateAfterRead=Scalar("SELECT COUNT(*) FROM sales")*1000000+Scalar("SELECT COUNT(*) FROM sale_payments")*1000+Scalar("SELECT stock_quantity FROM variants WHERE id="+id);
