@@ -60,10 +60,29 @@ public sealed class SalesService(PosDatabase database)
         if (lines.Count == 0) throw new InvalidOperationException("سبد خرید خالی است.");
         if (string.IsNullOrWhiteSpace(operationKey) || operationKey.Length > 128) throw new InvalidOperationException("شناسه یکتای عملیات فروش معتبر نیست.");
         if (payments.Count is < 1 or > 3 || payments.Any(x => x.AmountToman < 0 || x.Method is not ("نقدی" or "کارتخوان" or "نسیه"))) throw new InvalidOperationException("روش پرداخت معتبر نیست.");
-        var subtotal = lines.Sum(x => x.LineTotal);
+        long subtotal = 0;
+        try
+        {
+            foreach (var line in lines)
+            {
+                if (line.Variant is null || line.Variant.Id <= 0 || line.Quantity <= 0 || line.UnitPrice < 0)
+                    throw new InvalidOperationException("ردیف کالا یا تعداد و قیمت آن معتبر نیست.");
+                var expectedLineTotal = checked(line.UnitPrice * line.Quantity);
+                if (line.LineTotal != expectedLineTotal)
+                    throw new InvalidOperationException("جمع ردیف کالا با قیمت و تعداد هم‌خوانی ندارد.");
+                subtotal = checked(subtotal + expectedLineTotal);
+            }
+        }
+        catch (OverflowException)
+        {
+            throw new InvalidOperationException("مبلغ فاکتور از محدودهٔ مجاز بیشتر است.");
+        }
         if (discountToman < 0 || discountToman > subtotal) throw new InvalidOperationException("مبلغ تخفیف معتبر نیست.");
         var total = subtotal - discountToman;
-        if (payments.Sum(x => x.AmountToman) != total) throw new InvalidOperationException("مجموع روش‌های پرداخت باید با مبلغ فاکتور برابر باشد.");
+        long paymentTotal;
+        try { paymentTotal = payments.Aggregate(0L, (sum, payment) => checked(sum + payment.AmountToman)); }
+        catch (OverflowException) { throw new InvalidOperationException("مجموع پرداخت از محدودهٔ مجاز بیشتر است."); }
+        if (paymentTotal != total) throw new InvalidOperationException("مجموع روش‌های پرداخت باید با مبلغ فاکتور برابر باشد.");
         if (payments.GroupBy(x => x.Method).Any(g => g.Count() > 1)) throw new InvalidOperationException("هر روش پرداخت فقط یک‌بار قابل ثبت است.");
         var invoice = $"T{DateTime.Now:yyMMddHHmmssfff}";
         using var db = database.OpenConnection(); using var tx = db.BeginTransaction();
