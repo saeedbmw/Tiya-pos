@@ -202,6 +202,16 @@ var savedRecovery = recovery.Get("qa-sales-cart");
 Check(savedRecovery is not null && savedRecovery.OperationType == "sales-cart", "unfinished sales cart snapshot is persisted");
 var restoredRecovery = recovery.Deserialize<RecoveryTestPayload>(savedRecovery!);
 Check(restoredRecovery is not null && restoredRecovery.Lines.Length == 2 && restoredRecovery.Lines[0].Quantity == 2 && restoredRecovery.DiscountToman == 50 && restoredRecovery.OperationKey == "recover-operation-001" && restoredRecovery.CustomerId == 42 && restoredRecovery.PendingManualReference == "AB12-3456" && restoredRecovery.PendingManualAmount == 100, "unfinished sales cart snapshot deserializes with pending manual card reference and amount");
+
+// Simulate a crash after the amount-only in-flight marker was persisted but before
+// the seller could enter a receipt reference. Recovery must retain the cart and marker.
+var amountOnlyPayload = new RecoveryTestPayload(new[] { new RecoveryTestLine(id, 1) }, 0, "recover-amount-only-001", null, null, 100);
+recovery.Save("qa-amount-only-cart", "sales-cart", amountOnlyPayload);
+var amountOnlySnapshot = recovery.Get("qa-amount-only-cart");
+var restoredAmountOnly = recovery.Deserialize<RecoveryTestPayload>(amountOnlySnapshot!);
+Check(restoredAmountOnly is not null && restoredAmountOnly.Lines.Length == 1 && restoredAmountOnly.OperationKey == "recover-amount-only-001" && restoredAmountOnly.PendingManualReference is null && restoredAmountOnly.PendingManualAmount == 100, "amount-only in-flight card marker survives durable save and restart deserialization");
+Check(SalesRecoverySnapshotPolicy.MustPreserveWhenCartIsEmpty(restoredAmountOnly?.PendingManualReference is not null, restoredAmountOnly?.PendingManualAmount is not null, false), "recovered amount-only marker cannot be cleared by empty-cart cleanup");
+recovery.Clear("qa-amount-only-cart");
 Check(!recovery.TryReserve("qa-sales-cart", "sales-cart", new RecoveryTestPayload(Array.Empty<RecoveryTestLine>(), 0, "other-operation")), "reservation cannot overwrite an existing unfinished cart");
 Check(recovery.Get("qa-sales-cart")?.PayloadJson == savedRecovery!.PayloadJson, "failed reservation preserves existing recovery snapshot");
 var changedRecovery = new RecoveryTestPayload(new[] { new RecoveryTestLine(id, 3) }, 25, "recover-operation-002");
