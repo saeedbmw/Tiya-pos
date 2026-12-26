@@ -11,6 +11,7 @@ public partial class ReportsWindow : Window
     private readonly UserSession _actor;
     public ReportsWindow(PosDatabase database, UserSession actor)
     {
+        if (actor is null || !actor.IsManager) throw new UnauthorizedAccessException("گزارش‌ها و سوابق فاکتورهای بازیابی‌شده فقط برای مدیر مجاز است.");
         InitializeComponent(); _reports=new ReportsService(database); _actor=actor;
         var today=DateTime.Today; FromDate.SelectedDate=today.AddDays(-29); ToDate.SelectedDate=today;
         RefreshData();
