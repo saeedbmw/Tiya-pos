@@ -47,8 +47,9 @@ internal static class ReturnCustomerSettlement
             using var reader = user.ExecuteReader();
             if (!reader.Read() || reader.GetInt32(2) != 1 ||
                 !string.Equals(reader.GetString(0), actor.Username, StringComparison.OrdinalIgnoreCase) ||
-                (reader.GetString(1) != "manager" && reader.GetString(1) != "seller"))
-                throw new UnauthorizedAccessException("کاربر ثبت‌کننده فعال یا مجاز نیست.");
+                (reader.GetString(1) != "manager" && reader.GetString(1) != "seller") ||
+                !string.Equals(reader.GetString(1), actor.Role, StringComparison.Ordinal))
+                throw new UnauthorizedAccessException("نشست کاربر فعال یا نقش کاربر معتبر نیست.");
         }
 
         if (allocation.DebtAppliedToman > 0)
@@ -122,6 +123,33 @@ internal static class ReturnCustomerSettlement
             }
         }
 
+        if (allocation.ExcessToman > 0 && excessMethod == CashMethod)
+        {
+            long shiftId;
+            using (var shift = db.CreateCommand())
+            {
+                shift.Transaction = tx;
+                shift.CommandText = "SELECT id FROM shift_sessions WHERE user_id=$user AND status='open' ORDER BY id DESC LIMIT 1";
+                shift.Parameters.AddWithValue("$user", actor.UserId);
+                var value = shift.ExecuteScalar();
+                if (value is null || value is DBNull)
+                    throw new InvalidOperationException("برای بازپرداخت نقدی باید شیفت باز کاربر جاری وجود داشته باشد.");
+                shiftId = Convert.ToInt64(value);
+            }
+
+            using var cashOut = db.CreateCommand();
+            cashOut.Transaction = tx;
+            cashOut.CommandText = """
+                INSERT INTO shift_cash_movements(shift_id,movement_type,amount_toman,reason,created_by)
+                VALUES($shift,'cash_out',$amount,$reason,$actor)
+                """;
+            cashOut.Parameters.AddWithValue("$shift", shiftId);
+            cashOut.Parameters.AddWithValue("$amount", allocation.ExcessToman);
+            cashOut.Parameters.AddWithValue("$reason", $"بازپرداخت مازاد مرجوعی شماره {returnId} به مشتری {customerId}");
+            cashOut.Parameters.AddWithValue("$actor", actor.Username);
+            cashOut.ExecuteNonQuery();
+        }
+
         using (var schema = db.CreateCommand())
         {
             schema.Transaction = tx;
@@ -136,7 +164,7 @@ internal static class ReturnCustomerSettlement
                     actor_user_id INTEGER NOT NULL REFERENCES app_users(id),
                     actor_username TEXT NOT NULL,
                     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                    CHECK(debt_applied_toman + excess_amount_toman >= 0)
+                    CHECK(debt_applied_toman <= debt_before_toman)
                 )
                 """;
             schema.ExecuteNonQuery();
