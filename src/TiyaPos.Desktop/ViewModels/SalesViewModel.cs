@@ -373,9 +373,7 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
                     throw new InvalidOperationException($"موجودی کالای «{variant.Name}» برای فاکتور پرداخت‌شده کافی نیست؛ برای جلوگیری از تغییر مبلغ و اقلام، بازیابی خودکار متوقف شد.");
                 if (variant.StockQuantity > 0) Cart.Add(new CartLine { Variant = variant, Quantity = hasPendingManualPayment ? line.Quantity : Math.Min(line.Quantity, variant.StockQuantity) });
             }
-            if (hasPendingManualPayment && (payload.DiscountToman < 0 || payload.DiscountToman > Subtotal))
-                throw new InvalidOperationException("تخفیف ذخیره‌شده با مبلغ و اقلام فاکتور پرداخت‌شده سازگار نیست؛ بازیابی خودکار متوقف و اطلاعات برای تطبیق حفظ شد.");
-            Discount = hasPendingManualPayment ? payload.DiscountToman : Math.Min(payload.DiscountToman, Subtotal);
+            Discount = SalesRecoveryDiscountPolicy.Restore(payload.DiscountToman, Subtotal, hasPendingManualPayment);
             SelectedCustomer = payload.CustomerId is long customerId ? _customerService.GetById(customerId) : null;
             _restoringRecovery = false;
             if (Cart.Count == 0)
