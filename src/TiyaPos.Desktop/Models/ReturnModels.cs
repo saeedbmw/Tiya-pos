@@ -1,6 +1,6 @@
 namespace TiyaPos.Models;
 
-public sealed record ReturnableSale(long SaleId, string InvoiceNumber, long CustomerId, string CustomerName, long TotalToman, DateTime CreatedAt);
+public sealed record ReturnableSale(long SaleId, string InvoiceNumber, long CustomerId, string CustomerName, long TotalToman, DateTime CreatedAt, bool IsCreditInvoice = false, long OutstandingDebtToman = 0);
 public sealed class ReturnableLine
 {
     public long SaleLineId { get; init; }
