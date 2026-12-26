@@ -1,0 +1,36 @@
+name: Stage60 desktop build verification
+on:
+  workflow_dispatch:
+  push:
+    branches: [import/stage60-wip4]
+    paths:
+      - 'src/**'
+      - 'config/**'
+      - 'scripts/verify_stage60_release.ps1'
+      - '.github/workflows/stage60-build.yml'
+permissions:
+  contents: read
+jobs:
+  desktop-build:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Verify desktop Release build
+        shell: pwsh
+        run: |
+          if (!(Test-Path src/TiyaPos.Desktop/TiyaPos.Desktop.csproj)) { throw "Source not fully imported" }
+          if (!(Test-Path scripts/verify_stage60_release.ps1)) { throw "Stage60 verifier missing" }
+          & ./scripts/verify_stage60_release.ps1
+          if ($LASTEXITCODE -ne 0) { throw "Release verification failed; inspect artifact logs" }
+      - name: Upload build logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: stage60-build-logs
+          path: artifacts/stage60-wip4/
+          if-no-files-found: warn
+          retention-days: 7
