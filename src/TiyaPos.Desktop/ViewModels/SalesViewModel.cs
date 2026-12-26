@@ -176,7 +176,7 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
     private void SelectCustomer()
     {
         var dialog = new CustomerWindow(_customerService, App.CurrentUser, _recovery) { Owner = Application.Current.MainWindow };
-        if (dialog.ShowDialog() == true) { SelectedCustomer = dialog.SelectedCustomer; Status = SelectedCustomer is null ? "فروش بدون اتصال به مشتری انجام می‌شود." : $"مشتری {SelectedCustomer.FullName} انتخاب شد."; }
+        if (dialog.ShowDialog() == true) { SelectedCustomer = dialog.SelectedCustomer; SaveRecoverySnapshot(); Status = SelectedCustomer is null ? "فروش بدون اتصال به مشتری انجام می‌شود." : $"مشتری {SelectedCustomer.FullName} انتخاب شد."; }
     }
 
     private void OpenPaymentDialog()
@@ -254,7 +254,7 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
     }
 
     private sealed record RecoveryLine(long VariantId, int Quantity);
-    private sealed record SalesRecoveryPayload(List<RecoveryLine> Lines, long DiscountToman, string? OperationKey = null);
+    private sealed record SalesRecoveryPayload(List<RecoveryLine> Lines, long DiscountToman, string? OperationKey = null, long? CustomerId = null);
 
     private void SaveRecoverySnapshot()
     {
@@ -262,7 +262,7 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
         try
         {
             if (Cart.Count == 0) { _recovery.Clear(_recoveryKey); return; }
-            var payload = new SalesRecoveryPayload(Cart.Select(x => new RecoveryLine(x.Variant.Id, x.Quantity)).ToList(), Discount, _operationKey);
+            var payload = new SalesRecoveryPayload(Cart.Select(x => new RecoveryLine(x.Variant.Id, x.Quantity)).ToList(), Discount, _operationKey, SelectedCustomer?.Id);
             _recovery.Save(_recoveryKey, "sales-cart", payload);
         }
         catch (Exception ex) { Status = "ذخیره موقت عملیات ناموفق بود: " + ex.Message; }
@@ -294,6 +294,7 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
                 if (variant.StockQuantity > 0) Cart.Add(new CartLine { Variant = variant, Quantity = Math.Min(line.Quantity, variant.StockQuantity) });
             }
             Discount = Math.Min(payload.DiscountToman, Subtotal);
+            SelectedCustomer = payload.CustomerId is long customerId ? _customerService.GetById(customerId) : null;
             _restoringRecovery = false;
             if (Cart.Count == 0) { _recovery.Clear(_recoveryKey); Status = "سبد قبلی قابل بازیابی نبود؛ کالاها ممکن است غیرفعال یا ناموجود شده باشند."; }
             else { Status = $"سبد نیمه‌تمام بازیابی شد ({Cart.Count} ردیف)."; SaveRecoverySnapshot(); }
