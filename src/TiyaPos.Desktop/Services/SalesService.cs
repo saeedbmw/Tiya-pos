@@ -330,9 +330,19 @@ public sealed class SalesService(PosDatabase database)
         {
             using var json = System.Text.Json.JsonDocument.Parse(snapshotJson);
             var root = json.RootElement;
+            var savedReference = root.TryGetProperty("PendingManualReference", out var savedReferenceElement)
+                ? savedReferenceElement.ValueKind == System.Text.Json.JsonValueKind.String
+                    ? savedReferenceElement.GetString()
+                    : throw new InvalidOperationException("شماره پیگیری ذخیره‌شده در snapshot قالب معتبری ندارد؛ ثبت فروش متوقف شد.")
+                : null;
+            // A crash may happen after the amount is durably marked but before the seller
+            // enters the receipt reference. In that case the seller supplies it from the
+            // physical receipt; if one was already saved, it must still match exactly.
+            var referenceMatches = string.IsNullOrWhiteSpace(savedReference)
+                || string.Equals(savedReference.Trim(), reference, StringComparison.OrdinalIgnoreCase);
             if (root.GetProperty("OperationKey").GetString() != operationKey
                 || root.GetProperty("PendingManualAmount").GetInt64() != cardAmount
-                || !string.Equals(root.GetProperty("PendingManualReference").GetString(), reference, StringComparison.OrdinalIgnoreCase)
+                || !referenceMatches
                 || root.GetProperty("DiscountToman").GetInt64() != discountToman)
                 throw new InvalidOperationException("شناسه عملیات، شماره پیگیری، مبلغ پرداخت یا تخفیف با اطلاعات بازیابی‌شده مطابقت ندارد.");
             long? snapshotCustomerId = root.TryGetProperty("CustomerId", out var customer)
