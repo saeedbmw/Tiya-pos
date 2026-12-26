@@ -10,7 +10,7 @@ public sealed class ReturnsService(PosDatabase database)
         using var db = database.OpenConnection(); using var cmd = db.CreateCommand();
         cmd.CommandText = """
             SELECT s.id,s.invoice_number,COALESCE(s.customer_id,0),COALESCE(c.full_name,''),s.total_toman,s.created_at,
-                   EXISTS(SELECT 1 FROM sale_payments sp WHERE sp.sale_id=s.id AND sp.method='نسیه' AND sp.amount_toman>0),
+                   EXISTS(SELECT 1 FROM sale_payments sp WHERE sp.sale_id=s.id AND sp.amount_toman>0 AND (sp.method_id='store_credit' OR (sp.method_id IS NULL AND sp.method='نسیه'))),
                    COALESCE((SELECT SUM(CASE WHEN cl.entry_type='debt' THEN cl.amount_toman
                                              WHEN cl.entry_type='payment' THEN -cl.amount_toman
                                              ELSE 0 END)
@@ -121,7 +121,7 @@ public sealed class ReturnsService(PosDatabase database)
             }
         }
         long customerId = 0; bool isCreditInvoice = false;
-        using(var saleInfo=db.CreateCommand()) { saleInfo.Transaction=tx; saleInfo.CommandText="SELECT COALESCE(s.customer_id,0),EXISTS(SELECT 1 FROM sale_payments WHERE sale_id=s.id AND method='نسیه' AND amount_toman>0) FROM sales s WHERE s.id=$id"; saleInfo.Parameters.AddWithValue("$id",saleId); using var reader=saleInfo.ExecuteReader(); if(!reader.Read()) throw new InvalidOperationException("فاکتور اصلی پیدا نشد."); customerId=reader.GetInt64(0); isCreditInvoice=reader.GetInt32(1)==1; }
+        using(var saleInfo=db.CreateCommand()) { saleInfo.Transaction=tx; saleInfo.CommandText="SELECT COALESCE(s.customer_id,0),EXISTS(SELECT 1 FROM sale_payments WHERE sale_id=s.id AND amount_toman>0 AND (method_id='store_credit' OR (method_id IS NULL AND method='نسیه'))) FROM sales s WHERE s.id=$id"; saleInfo.Parameters.AddWithValue("$id",saleId); using var reader=saleInfo.ExecuteReader(); if(!reader.Read()) throw new InvalidOperationException("فاکتور اصلی پیدا نشد."); customerId=reader.GetInt64(0); isCreditInvoice=reader.GetInt32(1)==1; }
         long returnedValue=0, exchangeValue=0;
         var lineDetails=new List<(long LineId,long VariantId,int Qty,bool Restock,long Unit)>();
         foreach(var item in returned)
