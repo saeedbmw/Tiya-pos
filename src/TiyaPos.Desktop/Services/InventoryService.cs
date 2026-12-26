@@ -38,7 +38,7 @@ public sealed class InventoryService(PosDatabase database)
     {
         if(string.IsNullOrWhiteSpace(name)) throw new InvalidOperationException("نام تأمین‌کننده الزامی است.");
         using var db=database.OpenConnection(); using var cmd=db.CreateCommand(); cmd.CommandText="INSERT INTO suppliers(name,mobile,note) VALUES($n,$m,$note)";
-        cmd.Parameters.AddWithValue("$n",name.Trim()); cmd.Parameters.AddWithValue("$m",(object?)mobile?.Trim()??DBNull.Value); cmd.Parameters.AddWithValue("$note",(object?)note?.Trim()??DBNull.Value); cmd.ExecuteNonQuery(); return db.LastInsertRowId;
+        cmd.Parameters.AddWithValue("$n",name.Trim()); cmd.Parameters.AddWithValue("$m",(object?)mobile?.Trim()??DBNull.Value); cmd.Parameters.AddWithValue("$note",(object?)note?.Trim()??DBNull.Value); cmd.CommandText += "; SELECT last_insert_rowid();"; return (long)cmd.ExecuteScalar()!;
     }
 
     public long AddProduct(string name,string? category,string barcode,string? size,string? color,long salePrice,long? purchasePrice,int openingStock,int minimumStock)
@@ -46,9 +46,9 @@ public sealed class InventoryService(PosDatabase database)
         if(string.IsNullOrWhiteSpace(name)||string.IsNullOrWhiteSpace(barcode)) throw new InvalidOperationException("نام کالا و بارکد الزامی است.");
         if(salePrice<0 || purchasePrice<0 || openingStock<0 || minimumStock<0) throw new InvalidOperationException("مقادیر قیمت و موجودی نمی‌توانند منفی باشند.");
         using var db=database.OpenConnection(); using var tx=db.BeginTransaction();
-        using var p=db.CreateCommand(); p.Transaction=tx; p.CommandText="INSERT INTO products(name,category) VALUES($n,$c)"; p.Parameters.AddWithValue("$n",name.Trim()); p.Parameters.AddWithValue("$c",(object?)category?.Trim()??DBNull.Value); p.ExecuteNonQuery(); var productId=db.LastInsertRowId;
+        using var p=db.CreateCommand(); p.Transaction=tx; p.CommandText="INSERT INTO products(name,category) VALUES($n,$c)"; p.Parameters.AddWithValue("$n",name.Trim()); p.Parameters.AddWithValue("$c",(object?)category?.Trim()??DBNull.Value); p.CommandText += "; SELECT last_insert_rowid();"; var productId=(long)p.ExecuteScalar()!;
         using var v=db.CreateCommand(); v.Transaction=tx; v.CommandText="INSERT INTO variants(product_id,barcode,size,color,sale_price_toman,purchase_price_toman,stock_quantity,min_stock_quantity) VALUES($p,$b,$s,$c,$sp,$pp,$st,$min)";
-        v.Parameters.AddWithValue("$p",productId); v.Parameters.AddWithValue("$b",barcode.Trim()); v.Parameters.AddWithValue("$s",(object?)size?.Trim()??DBNull.Value); v.Parameters.AddWithValue("$c",(object?)color?.Trim()??DBNull.Value); v.Parameters.AddWithValue("$sp",salePrice); v.Parameters.AddWithValue("$pp",(object?)purchasePrice??DBNull.Value); v.Parameters.AddWithValue("$st",openingStock); v.Parameters.AddWithValue("$min",minimumStock); v.ExecuteNonQuery(); var variantId=db.LastInsertRowId;
+        v.Parameters.AddWithValue("$p",productId); v.Parameters.AddWithValue("$b",barcode.Trim()); v.Parameters.AddWithValue("$s",(object?)size?.Trim()??DBNull.Value); v.Parameters.AddWithValue("$c",(object?)color?.Trim()??DBNull.Value); v.Parameters.AddWithValue("$sp",salePrice); v.Parameters.AddWithValue("$pp",(object?)purchasePrice??DBNull.Value); v.Parameters.AddWithValue("$st",openingStock); v.Parameters.AddWithValue("$min",minimumStock); v.CommandText += "; SELECT last_insert_rowid();"; var variantId=(long)v.ExecuteScalar()!;
         if(openingStock>0) { using var m=db.CreateCommand(); m.Transaction=tx; m.CommandText="INSERT INTO stock_movements(variant_id,movement_type,quantity_delta,reference_type,reference_id,note) VALUES($v,'opening',$q,'variant',$v,'موجودی افتتاحیه')"; m.Parameters.AddWithValue("$v",variantId); m.Parameters.AddWithValue("$q",openingStock); m.ExecuteNonQuery(); }
         tx.Commit(); return variantId;
     }
@@ -137,6 +137,7 @@ public sealed class InventoryService(PosDatabase database)
                 throw new InvalidOperationException("یکی از تنوع‌های خرید وجود ندارد یا غیرفعال است.");
         }
 
+        long receiptId;
         using (var head = db.CreateCommand())
         {
             head.Transaction = tx;
@@ -147,9 +148,9 @@ public sealed class InventoryService(PosDatabase database)
             head.Parameters.AddWithValue("$t", total);
             head.Parameters.AddWithValue("$n", (object?)normalizedNote ?? DBNull.Value);
             head.Parameters.AddWithValue("$a", actor.Trim());
-            head.ExecuteNonQuery();
+            head.CommandText += "; SELECT last_insert_rowid();";
+            receiptId = (long)head.ExecuteScalar()!;
         }
-        var receiptId = db.LastInsertRowId;
 
         if (supplierId is long supplierIdValue && total > 0)
         {
@@ -247,7 +248,7 @@ public sealed class InventoryService(PosDatabase database)
         pay.Parameters.AddWithValue("$s",supplierId); pay.Parameters.AddWithValue("$a",amount); pay.Parameters.AddWithValue("$m",method);
         pay.Parameters.AddWithValue("$r",(object?)reference??DBNull.Value); pay.Parameters.AddWithValue("$d",(object?)checkDueDate??DBNull.Value);
         pay.Parameters.AddWithValue("$i",(object?)checkImagePath??DBNull.Value); pay.Parameters.AddWithValue("$st",method=="چک"?"صادر_شده":"ثبت_شده");
-        pay.Parameters.AddWithValue("$n",(object?)note??DBNull.Value); pay.Parameters.AddWithValue("$u",actor); pay.ExecuteNonQuery(); var paymentId=db.LastInsertRowId;
+        pay.Parameters.AddWithValue("$n",(object?)note??DBNull.Value); pay.Parameters.AddWithValue("$u",actor); pay.CommandText += "; SELECT last_insert_rowid();"; var paymentId=(long)pay.ExecuteScalar()!;
         using(var ledger=db.CreateCommand())
         {
             ledger.Transaction=tx; ledger.CommandText="INSERT INTO supplier_ledger(supplier_id,payment_id,entry_type,amount_toman,note,created_by) VALUES($s,$p,'payment',$a,$n,$u)";
@@ -271,7 +272,7 @@ public sealed class InventoryService(PosDatabase database)
         var scalar=check.ExecuteScalar(); if(scalar is null) throw new InvalidOperationException("تنوع کالا پیدا نشد."); var systemQty=Convert.ToInt32(scalar); var delta=countedQuantity-systemQty;
         using(var dup=db.CreateCommand()){dup.Transaction=tx;dup.CommandText="SELECT id FROM stocktake_sessions WHERE operation_key=$k";dup.Parameters.AddWithValue("$k",operationKey);var existing=dup.ExecuteScalar();if(existing is not null){tx.Rollback();return Convert.ToInt64(existing);}}
         using var head=db.CreateCommand(); head.Transaction=tx; head.CommandText="INSERT INTO stocktake_sessions(operation_key,note,created_by) VALUES($k,$n,$a)";
-        head.Parameters.AddWithValue("$k",operationKey);head.Parameters.AddWithValue("$n",(object?)note??DBNull.Value);head.Parameters.AddWithValue("$a",actor);head.ExecuteNonQuery();var sessionId=db.LastInsertRowId;
+        head.Parameters.AddWithValue("$k",operationKey);head.Parameters.AddWithValue("$n",(object?)note??DBNull.Value);head.Parameters.AddWithValue("$a",actor);head.CommandText += "; SELECT last_insert_rowid();";var sessionId=(long)head.ExecuteScalar()!;
         using(var line=db.CreateCommand()){line.Transaction=tx;line.CommandText="INSERT INTO stocktake_lines(session_id,variant_id,system_quantity,counted_quantity,difference) VALUES($s,$v,$old,$new,$d)";line.Parameters.AddWithValue("$s",sessionId);line.Parameters.AddWithValue("$v",variantId);line.Parameters.AddWithValue("$old",systemQty);line.Parameters.AddWithValue("$new",countedQuantity);line.Parameters.AddWithValue("$d",delta);line.ExecuteNonQuery();}
         using(var update=db.CreateCommand()){update.Transaction=tx;update.CommandText="UPDATE variants SET stock_quantity=$q WHERE id=$v";update.Parameters.AddWithValue("$q",countedQuantity);update.Parameters.AddWithValue("$v",variantId);update.ExecuteNonQuery();}
         if(delta!=0) using(var move=db.CreateCommand()){move.Transaction=tx;move.CommandText="INSERT INTO stock_movements(variant_id,movement_type,quantity_delta,reference_type,reference_id,note,created_by) VALUES($v,'stocktake',$d,'stocktake',$s,$n,$a)";move.Parameters.AddWithValue("$v",variantId);move.Parameters.AddWithValue("$d",delta);move.Parameters.AddWithValue("$s",sessionId);move.Parameters.AddWithValue("$n",note??"انبارگردانی");move.Parameters.AddWithValue("$a",actor);move.ExecuteNonQuery();}
