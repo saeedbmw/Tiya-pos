@@ -295,6 +295,30 @@ public sealed class PosDatabase
                 if (!names.Contains(migration.Name)) { using var alter = db.CreateCommand(); alter.CommandText = migration.Sql; alter.ExecuteNonQuery(); }
             }
         }
+        // Legacy evidence used BINARY uniqueness. Refuse ambiguous data before adding NOCASE indexes;
+        // never delete or choose between financial evidence records automatically.
+        using (var evidenceTx = db.BeginTransaction())
+        {
+            using var guard = db.CreateCommand(); guard.Transaction = evidenceTx;
+            guard.CommandText = """
+                SELECT COUNT(*) FROM (
+                  SELECT reference COLLATE NOCASE FROM (
+                    SELECT provider_transaction_id AS reference FROM verified_card_sale_evidence
+                    UNION ALL SELECT bank_reference FROM manual_card_sale_evidence
+                  ) GROUP BY reference COLLATE NOCASE HAVING COUNT(*) > 1
+                )
+                """;
+            if (Convert.ToInt64(guard.ExecuteScalar()) != 0)
+                throw new InvalidOperationException("Ambiguous card evidence references require manual review; no evidence was deleted.");
+            using var indexes = db.CreateCommand(); indexes.Transaction = evidenceTx;
+            indexes.CommandText = """
+                CREATE UNIQUE INDEX IF NOT EXISTS ux_verified_card_reference_nocase
+                  ON verified_card_sale_evidence(provider_transaction_id COLLATE NOCASE);
+                CREATE UNIQUE INDEX IF NOT EXISTS ux_manual_card_reference_nocase
+                  ON manual_card_sale_evidence(bank_reference COLLATE NOCASE);
+                """;
+            indexes.ExecuteNonQuery(); evidenceTx.Commit();
+        }
         SeedDemoData(db);
     }
 
