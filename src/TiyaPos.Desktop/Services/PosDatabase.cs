@@ -137,6 +137,15 @@ public sealed class PosDatabase
           revision INTEGER NOT NULL CHECK(revision > 0), updated_by TEXT NOT NULL,
           updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
         );
+        CREATE TABLE IF NOT EXISTS payment_methods (
+          method_id TEXT PRIMARY KEY, title TEXT NOT NULL COLLATE NOCASE UNIQUE,
+          method_group TEXT NOT NULL CHECK(method_group IN ('cash','card','store_credit','provider_credit')),
+          is_active INTEGER NOT NULL DEFAULT 1 CHECK(is_active IN (0,1)),
+          sort_order INTEGER NOT NULL DEFAULT 0, is_system INTEGER NOT NULL DEFAULT 0 CHECK(is_system IN (0,1)),
+          config_json TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE INDEX IF NOT EXISTS ix_payment_methods_active_order ON payment_methods(is_active,sort_order);
         CREATE TABLE IF NOT EXISTS shift_sessions (
           id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES app_users(id),
           opened_by TEXT NOT NULL, opening_cash_toman INTEGER NOT NULL CHECK(opening_cash_toman >= 0),
@@ -166,7 +175,7 @@ public sealed class PosDatabase
         CREATE INDEX IF NOT EXISTS ix_recovery_cache_updated ON recovery_cache(updated_at DESC);
         CREATE TABLE IF NOT EXISTS sale_payments (
           id INTEGER PRIMARY KEY, sale_id INTEGER NOT NULL REFERENCES sales(id) ON DELETE RESTRICT,
-          method TEXT NOT NULL CHECK(method IN ('نقدی','کارتخوان','نسیه')),
+          method_id TEXT, method TEXT NOT NULL,
           amount_toman INTEGER NOT NULL CHECK(amount_toman >= 0),
           status TEXT NOT NULL DEFAULT 'ثبت_دستی',
           reference TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -215,8 +224,9 @@ public sealed class PosDatabase
         CREATE TABLE IF NOT EXISTS return_settlements (
           id INTEGER PRIMARY KEY, return_id INTEGER NOT NULL REFERENCES sales_returns(id),
           direction TEXT NOT NULL CHECK(direction IN ('refund','collect','balanced')),
-          method TEXT NOT NULL CHECK(method IN ('نقدی','کارت‌به‌کارت','تعویض')),
+          method_id TEXT, method TEXT NOT NULL,
           amount_toman INTEGER NOT NULL CHECK(amount_toman >= 0),
+          status TEXT NOT NULL DEFAULT 'ثبت_شده', reference TEXT,
           created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
         );
         CREATE TABLE IF NOT EXISTS return_customer_allocations (
@@ -290,7 +300,86 @@ public sealed class PosDatabase
                 if (!names.Contains(migration.Name)) { using var alter = db.CreateCommand(); alter.CommandText = migration.Sql; alter.ExecuteNonQuery(); }
             }
         }
+        MigratePaymentSchemas(db);
+        SeedPaymentMethods(db);
         SeedDemoData(db);
+    }
+
+
+    private static bool HasColumn(SqliteConnection db, SqliteTransaction tx, string table, string column)
+    {
+        using var cmd = db.CreateCommand(); cmd.Transaction = tx;
+        cmd.CommandText = $"PRAGMA table_info({table})";
+        using var reader = cmd.ExecuteReader();
+        while (reader.Read()) if (string.Equals(reader.GetString(1), column, StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
+    }
+
+    private static void MigratePaymentSchemas(SqliteConnection db)
+    {
+        using var tx = db.BeginTransaction();
+        if (!HasColumn(db, tx, "sale_payments", "method_id"))
+        {
+            using var migrate = db.CreateCommand(); migrate.Transaction = tx;
+            migrate.CommandText = """
+                CREATE TABLE sale_payments_v2 (
+                  id INTEGER PRIMARY KEY, sale_id INTEGER NOT NULL REFERENCES sales(id) ON DELETE RESTRICT,
+                  method_id TEXT, method TEXT NOT NULL,
+                  amount_toman INTEGER NOT NULL CHECK(amount_toman >= 0),
+                  status TEXT NOT NULL DEFAULT 'ثبت_دستی', reference TEXT,
+                  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+                INSERT INTO sale_payments_v2(id,sale_id,method_id,method,amount_toman,status,reference,created_at)
+                SELECT id,sale_id,
+                  CASE method WHEN 'نقدی' THEN 'cash' WHEN 'کارتخوان' THEN 'card' WHEN 'نسیه' THEN 'store_credit' ELSE NULL END,
+                  method,amount_toman,status,reference,created_at FROM sale_payments;
+                DROP TABLE sale_payments;
+                ALTER TABLE sale_payments_v2 RENAME TO sale_payments;
+                CREATE INDEX IF NOT EXISTS ix_sale_payments_sale ON sale_payments(sale_id);
+                """;
+            migrate.ExecuteNonQuery();
+        }
+        if (!HasColumn(db, tx, "return_settlements", "method_id"))
+        {
+            using var migrate = db.CreateCommand(); migrate.Transaction = tx;
+            migrate.CommandText = """
+                CREATE TABLE return_settlements_v2 (
+                  id INTEGER PRIMARY KEY, return_id INTEGER NOT NULL REFERENCES sales_returns(id),
+                  direction TEXT NOT NULL CHECK(direction IN ('refund','collect','balanced')),
+                  method_id TEXT, method TEXT NOT NULL,
+                  amount_toman INTEGER NOT NULL CHECK(amount_toman >= 0),
+                  status TEXT NOT NULL DEFAULT 'ثبت_شده', reference TEXT,
+                  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+                INSERT INTO return_settlements_v2(id,return_id,direction,method_id,method,amount_toman,status,created_at)
+                SELECT id,return_id,direction,
+                  CASE method WHEN 'نقدی' THEN 'cash' WHEN 'کارت‌به‌کارت' THEN 'card' ELSE NULL END,
+                  method,amount_toman,'ثبت_شده',created_at FROM return_settlements;
+                DROP TABLE return_settlements;
+                ALTER TABLE return_settlements_v2 RENAME TO return_settlements;
+                """;
+            migrate.ExecuteNonQuery();
+        }
+        tx.Commit();
+    }
+
+    private static void SeedPaymentMethods(SqliteConnection db)
+    {
+        using var tx = db.BeginTransaction();
+        foreach (var method in new (string Id, string Title, string Group, int Order)[]
+        {
+            ("cash", "نقدی", "cash", 10),
+            ("card", "کارتخوان", "card", 20),
+            ("store_credit", "نسیه", "store_credit", 30)
+        })
+        {
+            using var cmd = db.CreateCommand(); cmd.Transaction = tx;
+            cmd.CommandText = "INSERT OR IGNORE INTO payment_methods(method_id,title,method_group,is_active,sort_order,is_system) VALUES($id,$title,$group,1,$order,1)";
+            cmd.Parameters.AddWithValue("$id", method.Id); cmd.Parameters.AddWithValue("$title", method.Title);
+            cmd.Parameters.AddWithValue("$group", method.Group); cmd.Parameters.AddWithValue("$order", method.Order);
+            cmd.ExecuteNonQuery();
+        }
+        tx.Commit();
     }
 
     private static void SeedDemoData(SqliteConnection db)
