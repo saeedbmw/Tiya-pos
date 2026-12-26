@@ -282,6 +282,8 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
             // A pending attestation must never reach the sale transaction without a persisted recovery row.
             if (manualReference is not null && !SaveRecoverySnapshot())
                 throw new InvalidOperationException("اطلاعات بازیابی پرداخت دستی هنوز به‌صورت امن ذخیره نشده است؛ ثبت فاکتور متوقف شد. ابتدا مشکل ذخیره‌سازی را برطرف و پرداخت را با مدیر تطبیق دهید.");
+            if (_saleRecoveryContext is not null && !SaveRecoverySnapshot())
+                throw new InvalidOperationException("دلیل و مشخصات بازیابی هنوز به‌صورت امن ذخیره نشده است؛ ثبت فاکتور متوقف شد.");
             _activeShiftId = _shiftService.GetOpenShiftId(App.CurrentUser.UserId);
             if (_activeShiftId is null) throw new InvalidOperationException("برای ثبت فروش ابتدا باید شیفت خود را از دکمه «شیفت و صندوق» باز کنید.");
             var paidTotal = Total;
