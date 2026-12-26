@@ -215,6 +215,7 @@ reviewService.RecordReviewNote(managerSession, "qa-sales-cart", "رسید برر
 Check(Scalar("SELECT COUNT(*) FROM audit_log WHERE actor='manager-qa' AND action='recovery_review_note' AND entity_type='recovery_snapshot' AND entity_id='qa-sales-cart'")==1, "manager recovery note is appended to audit log with manager identity");
 Check(Scalar("SELECT COUNT(*) FROM audit_log WHERE actor='qa' AND action='recovery_review_note'")==0, "unauthorized seller creates no recovery review audit entry");
 Check(recovery.Get("qa-sales-cart")?.PayloadJson == savedRecovery!.PayloadJson, "audit-only manager note leaves recovery snapshot payload unchanged");
+Check(recovery.Get("qa-sales-cart")?.UpdatedAt == savedRecovery!.UpdatedAt, "audit-only manager note leaves recovery snapshot timestamp unchanged");
 Check(Scalar("SELECT COUNT(*) FROM audit_log WHERE entity_id='qa-sales-cart' AND details_json LIKE '%note_only_snapshot_unchanged%'")==1, "audit record explicitly states that note did not change recovery snapshot");
 
 var restoredRecovery = recovery.Deserialize<RecoveryTestPayload>(savedRecovery!);
