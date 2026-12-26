@@ -29,6 +29,14 @@ void Exec(string sql) { using var c=db.OpenConnection(); using var q=c.CreateCom
 void Check(bool ok,string name) { if(!ok) throw new Exception("FAIL: "+name); Console.WriteLine("PASS | "+name); }
 void Reject(Action a,string name) { try { a(); } catch(InvalidOperationException) { Check(true,name); return; } throw new Exception("FAIL: "+name); }
 
+// Recovery line normalization: duplicate variants must be combined before stock validation.
+var normalizedRecoveryLines = SalesRecoveryLinePolicy.Normalize(new[] { (VariantId: 7L, Quantity: 2), (VariantId: 7L, Quantity: 3), (VariantId: 8L, Quantity: 1) });
+Check(normalizedRecoveryLines.Length == 2 && normalizedRecoveryLines[0] == (7L, 5) && normalizedRecoveryLines[1] == (8L, 1), "duplicate recovery variants are aggregated");
+Reject(() => SalesRecoveryLinePolicy.Normalize(new[] { (VariantId: 0L, Quantity: 1) }), "recovery rejects invalid variant ID");
+Reject(() => SalesRecoveryLinePolicy.Normalize(new[] { (VariantId: 7L, Quantity: 0) }), "recovery rejects zero quantity");
+Reject(() => SalesRecoveryLinePolicy.Normalize(new[] { (VariantId: 7L, Quantity: -1) }), "recovery rejects negative quantity");
+Reject(() => SalesRecoveryLinePolicy.Normalize(new[] { (VariantId: 7L, Quantity: int.MaxValue), (VariantId: 7L, Quantity: 1) }), "recovery rejects aggregate quantity overflow");
+
 // Recovery discount policy: preserve the exact paid invoice amount; fail closed on corrupt values.
 Check(SalesRecoveryDiscountPolicy.Restore(250,1000,true)==250,"paid recovery restores exact saved discount");
 Check(SalesRecoveryDiscountPolicy.Restore(0,1000,true)==0,"paid recovery accepts zero discount");
