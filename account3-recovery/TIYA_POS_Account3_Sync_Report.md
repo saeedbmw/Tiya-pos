@@ -293,3 +293,38 @@ The three Stage56 WIP notes, account3 report, and Stage55→56 Markdown handoff 
 The current repository README identifies Stage60 WIP4 as the central source baseline, not Stage50 or Stage56 WIP4. The Stage60 desktop Release build on `qa/stage60-build-fix` passed on Windows with .NET SDK 10.0.405 (0 warnings, 0 errors), but runtime/WPF launch/SQLite integration were not tested; the full multi-project Stage60 build on the maintenance branch failed as detailed above. Do not equate the desktop build with production acceptance.
 
 Remaining reconciliation work is explicit: (1) perform a member-by-member content diff for local Stage51/52/53/56 archives against the historical source snapshots; (2) preserve the unique Stage50 source archive and transfer package binaries in GitHub through a binary-capable upload path, if desired; (3) compare/import the historical DOCX as an archive artifact without creating another empty placeholder; and (4) keep the recovery branch separate until reviewed. Until these are done, the transfer is selective and documented, not a complete byte-for-byte GitHub mirror.
+
+
+## 14. Member-level archive comparison and Stage60 return/debt audit — 2026-12-26
+
+### 14.1 Targeted content-hash comparisons
+
+A second pass computed Git-compatible blob SHA-1 values from actual ZIP member bytes and compared key source files with the historical Git tree. This is stronger than comparing archive filenames or ZIP hashes, but is a targeted comparison of key files, not yet a full member-by-member reconciliation of every archive entry.
+
+- Stage50 embedded ZIP (152 file entries): selected core files `ReturnModels.cs`, `ReturnsService.cs`, and `PosDatabase.cs` match the Stage51 historical source blobs. Its `SalesService.cs` (`f657a9a3...`) and `SalesViewModel.cs` (`77adee74...`) differ from Stage51. The original Stage50 archive therefore contains distinct historical code and must be retained as its own snapshot.
+- Local Stage51 ZIP (154 file entries): `ReturnModels.cs`, `ReturnsService.cs`, `PosDatabase.cs`, and `ROADMAP_FA.md` match Stage51 history. Local `README.md`, `SalesService.cs`, and `SalesViewModel.cs` differ from the Stage51 Git tree.
+- Local Stage52 ZIP (156 file entries): selected return/database files match Stage52 history, but local `README.md`, `ROADMAP_FA.md`, `verify_stage52.py`, `SalesService.cs`, and `SalesViewModel.cs` differ from the Stage52 Git tree.
+- Local Stage53 ZIP (159 file entries, including its manifest): selected return/database files match Stage53 history, but local `README.md`, `ROADMAP_FA.md`, `verify_stage53.py`, `SalesService.cs`, and `SalesViewModel.cs` differ from the Stage53 Git tree. The manifest is an additional member not represented by the corresponding 158-file historical source folder.
+- Local Stage56 WIP4 ZIP (164 file entries): `SalesService.cs` and `SalesViewModel.cs` match selected Stage56 history entries, while `ReturnModels.cs`, `ReturnsService.cs`, `PosDatabase.cs`, `verify_stage56.py`, and `README.md` differ. Its WIP notes and verification files remain distinct historical artifacts. It must not be used to overwrite Stage60.
+
+Exact key blob SHAs and sizes were computed from ZIP member bytes during this audit; the full raw ZIP SHA-256 values remain in the earlier inventory section. These findings prove that the local archives are not safely interchangeable with the historical source directories. No wholesale import or overwrite was performed.
+
+### 14.2 Stage60 business-logic gap confirmed from current code
+
+A source audit was performed against `qa/stage60-build-fix`:
+
+- `ReturnsService.cs` blob: `86c7e44e4e804adc1520f583b15b910b1f00e3da`
+- `PosDatabase.cs` blob: `a296c85cc7efb7184553857764913180f0809e0e`
+- `ReturnModels.cs` blob: `86fbaf1da4864934479350395e05224d814c4414`
+
+The return commit currently accepts only cash, card-to-card, or exchange settlement. It does use an operation key, checks replay payload equality, and writes return lines, stock movements, settlement, and audit inside a transaction. However, the method contains no `customer_ledger` adjustment. The database schema's `return_settlements.method` also excludes deferred credit, and `sales_returns` does not itself persist a customer link. Consequently, the original Stage56 WIP5 requirement—reduce the customer's outstanding debt when returning goods from a deferred invoice—is still not complete in Stage60.
+
+A separate technical audit document was committed on this recovery branch:
+`account3-recovery/technical-audit/Stage60_Return_Credit_Debt_Gap_Audit_FA.md`
+Commit: `8b52c75f37b99244eec99d96fd55f622ea22ffc8`
+
+### 14.3 Safe next implementation boundary
+
+Before coding the debt adjustment, the accounting rule for a return exceeding the outstanding invoice debt must be explicitly specified (customer credit vs. cash refund). Partial payments and repeated returns must not create negative debt or duplicate refunds. Stage60 source must be changed on a dedicated feature branch with SQLite transaction tests; do not copy Stage56 WIP4 over it and do not change `main`.
+
+This audit does not claim that the Stage50/51/52/53/56 archives have been fully member-diffed. It records the targeted hash comparisons and the confirmed Stage60 accounting gap, while preserving all distinct local archives.
