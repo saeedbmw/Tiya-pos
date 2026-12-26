@@ -8,6 +8,7 @@ public sealed record ReportSummary(long SalesCount, long GrossSales, long Discou
 public sealed record RankedProduct(string Name, string Variant, long Quantity, long NetRevenue);
 public sealed record LowStockItem(string Name, string Size, string Color, int Stock, int Minimum);
 public sealed record ExpenseRow(long Id, string Category, long Amount, string PaymentMethod, string Description, DateTime CreatedAt);
+public sealed record RecoveredInvoiceReportRow(string InvoiceNumber, long TotalToman, string Tag, string SourceType, string SourceId, string ActorUsername, string ActorRole, string Reason, DateTime RecoveredAt);
 
 public sealed class ReportsService(PosDatabase database)
 {
@@ -75,6 +76,32 @@ public sealed class ReportsService(PosDatabase database)
         """;
         cmd.Parameters.AddWithValue("$from",from.ToString("yyyy-MM-dd"));cmd.Parameters.AddWithValue("$to",to.ToString("yyyy-MM-dd"));cmd.Parameters.AddWithValue("$limit",Math.Clamp(limit,1,100));
         using var r=cmd.ExecuteReader();var rows=new List<RankedProduct>();while(r.Read())rows.Add(new(r.GetString(0),r.GetString(1),r.GetInt64(2),r.GetInt64(3)));return rows;
+    }
+
+    public IReadOnlyList<RecoveredInvoiceReportRow> GetRecoveredInvoices(DateOnly from, DateOnly to, UserSession actor)
+    {
+        RequireManager(actor);
+        if (to < from) throw new ArgumentException("تاریخ پایان نمی‌تواند قبل از تاریخ شروع باشد.");
+        using var db = database.OpenConnection(); using var cmd = db.CreateCommand();
+        cmd.CommandText = """
+            SELECT s.invoice_number,s.total_toman,a.tag,a.source_type,a.source_id,
+                   a.actor_username,a.actor_role,a.reason,a.recovered_at
+            FROM sale_recovery_audit a JOIN sales s ON s.id=a.sale_id
+            WHERE date(a.recovered_at)>=date($from) AND date(a.recovered_at)<date($to,'+1 day')
+            ORDER BY a.recovered_at DESC,a.sale_id DESC LIMIT 2000
+            """;
+        cmd.Parameters.AddWithValue("$from", from.ToString("yyyy-MM-dd"));
+        cmd.Parameters.AddWithValue("$to", to.ToString("yyyy-MM-dd"));
+        using var reader = cmd.ExecuteReader(); var rows = new List<RecoveredInvoiceReportRow>();
+        while (reader.Read())
+        {
+            if (!DateTime.TryParse(reader.GetString(8), System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.AssumeUniversal, out var recoveredAt))
+                throw new System.IO.InvalidDataException("زمان ثبت بازیابی نامعتبر است؛ سوابق را حذف یا اصلاح نکنید.");
+            rows.Add(new RecoveredInvoiceReportRow(reader.GetString(0), reader.GetInt64(1), reader.GetString(2),
+                reader.GetString(3), reader.GetString(4), reader.GetString(5), reader.GetString(6), reader.GetString(7), recoveredAt));
+        }
+        return rows;
     }
 
     public IReadOnlyList<LowStockItem> GetLowStock(UserSession actor)
