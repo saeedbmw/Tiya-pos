@@ -203,6 +203,12 @@ public sealed class PosDatabase
         );
         CREATE INDEX IF NOT EXISTS ix_sale_recovery_tag_date ON sale_recovery_audit(tag,recovered_at DESC);
         CREATE INDEX IF NOT EXISTS ix_sale_recovery_actor ON sale_recovery_audit(actor_username,recovered_at DESC);
+        CREATE TRIGGER IF NOT EXISTS guard_sale_recovery_audit_update
+        BEFORE UPDATE ON sale_recovery_audit
+        BEGIN SELECT RAISE(ABORT,'Invoice recovery audit is immutable'); END;
+        CREATE TRIGGER IF NOT EXISTS guard_sale_recovery_audit_delete
+        BEFORE DELETE ON sale_recovery_audit
+        BEGIN SELECT RAISE(ABORT,'Invoice recovery audit is immutable'); END;
         CREATE TABLE IF NOT EXISTS customers (
           id INTEGER PRIMARY KEY, mobile TEXT NOT NULL UNIQUE, full_name TEXT NOT NULL,
           birth_date TEXT, note TEXT, deposit_balance_toman INTEGER NOT NULL DEFAULT 0,
