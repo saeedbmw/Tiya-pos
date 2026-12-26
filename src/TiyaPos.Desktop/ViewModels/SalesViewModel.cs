@@ -42,7 +42,7 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
     public OpenCartService.OpenCartSummary? SelectedOpenCart
     { get => _selectedOpenCart; set { _selectedOpenCart = value; OnPropertyChanged(); } }
     public string SearchText { get => _searchText; set { _searchText = value; OnPropertyChanged(); Search(); } }
-    public long Discount { get => _discount; set { if ((_manualRecoveryNeedsReview || _pendingManualReference is not null) && Math.Max(0, value) != _discount) { Status = "پس از تأیید پرداخت کارتخوان، تغییر تخفیف مجاز نیست؛ ابتدا همان فاکتور را تعیین تکلیف کنید."; OnPropertyChanged(); return; } _discount = Math.Max(0, value); OnPropertyChanged(); OnPropertyChanged(nameof(Total)); OnPropertyChanged(nameof(DiscountDisplay)); SaveRecoverySnapshot(); } }
+    public long Discount { get => _discount; set { if (!_restoringRecovery && (_manualRecoveryNeedsReview || _pendingManualReference is not null) && Math.Max(0, value) != _discount) { Status = "پس از تأیید پرداخت کارتخوان، تغییر تخفیف مجاز نیست؛ ابتدا همان فاکتور را تعیین تکلیف کنید."; OnPropertyChanged(); return; } _discount = Math.Max(0, value); OnPropertyChanged(); OnPropertyChanged(nameof(Total)); OnPropertyChanged(nameof(DiscountDisplay)); SaveRecoverySnapshot(); } }
     public long Subtotal => Cart.Sum(x => x.LineTotal);
     public long Total => Math.Max(0, Subtotal - Discount);
     public string SubtotalDisplay => Money(Subtotal);
