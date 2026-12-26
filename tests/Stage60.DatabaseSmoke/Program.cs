@@ -209,6 +209,12 @@ try
     Require(closedShiftRejected && Scalar(database, "SELECT COUNT(*) FROM sales WHERE operation_key='qa-closed-shift-001'") == 0,
         "A new sale was accepted against a closed shift.");
     Console.WriteLine("PASS | invalid payment total and closed-shift rejection");
+    Require(SalesRecoveryManualPaymentPolicy.RequiresManagerReviewAfterRecovery(true),
+        "A recovered manual-payment attempt was not forced into manager review.");
+    Require(!SalesRecoveryManualPaymentPolicy.RequiresManagerReviewAfterRecovery(false),
+        "A recovery without a manual-payment attempt was incorrectly forced into manager review.");
+    Console.WriteLine("PASS | recovered manual-payment attempts always require manager review");
+
     // Manager recovery review notes must be append-only audit entries and must not mutate snapshots.
     var recovery = new RecoveryCacheService(database);
     const string recoveryKey = "qa-recovery-review-001";
