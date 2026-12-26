@@ -452,6 +452,11 @@ Check(SalesRecoveryManualPaymentPolicy.IsValid(100, " ab12-3456 "), "manual reco
 Check(!SalesRecoveryManualPaymentPolicy.IsValid(100, "ABC"), "manual recovery rejects references shorter than four characters");
 Check(SalesRecoveryManualPaymentPolicy.IsValid(100, new string('A', 64)), "manual recovery accepts the maximum 64-character reference");
 Check(!SalesRecoveryManualPaymentPolicy.IsValid(100, "AB۱۲-3456"), "manual recovery rejects non-ASCII numerals in terminal references");
+// Manager-approved recovered manual payment: exact snapshot, amount, item prices and payment split.
+var manualApprovalService = new ManualPaymentRecoveryService(db);
+var approvalCacheKey = "qa-manual-payment-recovery-approval";
+var approvalOperationKey = "qa-manual-payment-recovery-operation";
+var approvalPrice = line.UnitPrice;
 // Seller-attested recovered manual payment: same original operation, exact snapshot, no manager approval.
 var sellerManualRecoveryKey = "qa-seller-manual-recovery";
 var sellerManualRecoveryOperation = "qa-seller-manual-recovery-operation";
@@ -486,11 +491,6 @@ try { _ = reportsService.GetRecoveredInvoices(todayReport, todayReport, new User
 catch (UnauthorizedAccessException) { sellerReportDenied = true; }
 Check(sellerReportDenied, "seller cannot inspect recovered invoices through daily weekly or monthly reports");
 
-// Manager-approved recovered manual payment: exact snapshot, amount, item prices and payment split.
-var manualApprovalService = new ManualPaymentRecoveryService(db);
-var approvalCacheKey = "qa-manual-payment-recovery-approval";
-var approvalOperationKey = "qa-manual-payment-recovery-operation";
-var approvalPrice = line.UnitPrice;
 var approvalStockBefore = Scalar($"SELECT stock_quantity FROM variants WHERE id={id}");
 var approvalPayload = new
 {
