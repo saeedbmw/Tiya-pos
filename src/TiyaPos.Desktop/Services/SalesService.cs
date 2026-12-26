@@ -42,6 +42,8 @@ public sealed class SalesService(PosDatabase database)
 
     private string CommitSaleCore(IReadOnlyCollection<CartLine> lines, long discountToman, IReadOnlyList<TiyaPos.PaymentAllocation> payments, string operationKey, long? customerId, long? shiftId, string createdBy, VerifiedCardApproval? approval = null)
     {
+        if (approval is null && payments.Any(x => x.Method == "کارتخوان"))
+            throw new InvalidOperationException("پرداخت کارتخوان تا زمان اتصال و تأیید پاسخ معتبر در دسترس نیست؛ فروش ثبت نشد.");
         if (lines.Count == 0) throw new InvalidOperationException("سبد خرید خالی است.");
         if (string.IsNullOrWhiteSpace(operationKey) || operationKey.Length > 128) throw new InvalidOperationException("شناسه یکتای عملیات فروش معتبر نیست.");
         if (payments.Count is < 1 or > 3 || payments.Any(x => x.AmountToman < 0 || x.Method is not ("نقدی" or "کارتخوان" or "نسیه"))) throw new InvalidOperationException("روش پرداخت معتبر نیست.");
