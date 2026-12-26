@@ -119,6 +119,9 @@ Reject(()=>Verified("card-ok",Approval("card-ok",100,"sim-provider-changed")),"c
 Check(Scalar("SELECT COUNT(*) FROM verified_card_sale_evidence WHERE operation_key='card-ok'")==1,"changed provider retry leaves original evidence intact");
 Reject(()=>Verified("card-replay",Approval("card-replay",100,"sim-provider-001")),"provider transaction replay across operations rejected");
 AssertUnchanged("card-replay",stock-2,"provider replay leaves sales and stock unchanged");
+Reject(()=>Verified("card-replay-case",Approval("card-replay-case",100,"SIM-PROVIDER-001")),"provider transaction replay is rejected regardless of identifier casing");
+AssertUnchanged("card-replay-case",stock-2,"case-insensitive provider replay leaves sales and stock unchanged");
+Check(Verified("card-ok",Approval("card-ok",100,"SIM-PROVIDER-001"))==cardInvoice,"identical approved retry accepts provider identifier casing differences");
 var secondApproval=Approval("card-second",100,"sim-provider-002");
 var secondInvoice=Verified("card-second",secondApproval);
 Check(!string.IsNullOrWhiteSpace(secondInvoice) && secondInvoice!=cardInvoice,"distinct provider transaction commits distinct sale");
