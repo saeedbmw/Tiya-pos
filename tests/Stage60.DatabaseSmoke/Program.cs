@@ -196,6 +196,33 @@ try
     Require(invalidTotalRejected && Scalar(database, "SELECT COUNT(*) FROM sales WHERE operation_key='qa-invalid-total-001'") == 0,
         "Invalid payment total was not rejected before persistence.");
 
+    var zeroAllocationRejected = false;
+    try
+    {
+        var v = LoadVariant(database, 5);
+        sales.CommitSale([Line(v)], 0,
+            [new PaymentAllocation("نقدی", v.SalePriceToman), new PaymentAllocation("نسیه", 0)],
+            "qa-zero-allocation-001", shiftId: creditShift, createdBy: "qa-operator");
+    }
+    catch (InvalidOperationException) { zeroAllocationRejected = true; }
+    Require(zeroAllocationRejected
+        && Scalar(database, "SELECT COUNT(*) FROM sales WHERE operation_key='qa-zero-allocation-001'") == 0,
+        "A zero-value payment allocation was accepted or persisted.");
+
+    var negativeAllocationRejected = false;
+    try
+    {
+        var v = LoadVariant(database, 5);
+        sales.CommitSale([Line(v)], 0,
+            [new PaymentAllocation("نقدی", v.SalePriceToman + 1), new PaymentAllocation("نسیه", -1)],
+            "qa-negative-allocation-001", shiftId: creditShift, createdBy: "qa-operator");
+    }
+    catch (InvalidOperationException) { negativeAllocationRejected = true; }
+    Require(negativeAllocationRejected
+        && Scalar(database, "SELECT COUNT(*) FROM sales WHERE operation_key='qa-negative-allocation-001'") == 0,
+        "A negative payment allocation was accepted or persisted.");
+    Console.WriteLine("PASS | zero and negative payment allocation rejection");
+
     Execute(database, "UPDATE shift_sessions SET status='closed',closed_by='qa-operator',closed_at=CURRENT_TIMESTAMP WHERE id=$id",
         ("$id", creditShift));
     var closedShiftRejected = false;
