@@ -223,7 +223,13 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
             Checkout(_pendingManualPayments);
             return;
         }
-        if (_manualRecoveryNeedsReview) { Status = "پرداخت قبلی نیازمند رسیدگی مدیر است؛ ثبت فروش مسدود است."; return; }
+        if (_manualRecoveryNeedsReview) { Status = "اطلاعات رسید پرداخت قبلی کامل یا تأیید فروشنده ثبت نشده است؛ فروش مسدود است."; return; }
+        if (_pendingManualReference is not null)
+        {
+            if (_pendingManualPayments is null) { Status = "ترکیب پرداخت اصلی در اطلاعات بازیابی موجود نیست؛ ثبت فروش مسدود است."; return; }
+            Checkout(_pendingManualPayments);
+            return;
+        }
         if (_manualPaymentApproved)
         {
             if (_pendingManualPayments is null) { Status = "ترکیب پرداخت تأییدشده موجود نیست؛ ثبت فروش مسدود است."; return; }
@@ -239,7 +245,9 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
 
     private void Checkout(IReadOnlyList<PaymentAllocation> payments)
     {
-        if (_manualRecoveryNeedsReview) { Status = "پرداخت قبلی نیازمند رسیدگی مدیر است؛ ثبت فروش مسدود است."; return; }
+        if (_manualRecoveryNeedsReview) { Status = "اطلاعات رسید پرداخت قبلی کامل یا تأیید فروشنده ثبت نشده است؛ ثبت فروش مسدود است."; return; }
+        if (_pendingManualReference is not null && (_pendingManualPayments is null || !PaymentAllocationsMatch(payments, _pendingManualPayments)))
+        { Status = "ترکیب پرداخت با پرداخت اصلی ذخیره‌شده مطابقت ندارد؛ برای جلوگیری از دریافت دوباره وجه، ثبت متوقف شد."; return; }
         if (_manualPaymentApproved && (_manualPaymentApproval is null || !PaymentAllocationsMatch(payments, _manualPaymentApproval.Payments)))
         { Status = "ترکیب پرداخت با تأیید مدیر مطابقت ندارد؛ ثبت فروش مسدود است."; return; }
         string? committedInvoice = null;
@@ -351,6 +359,65 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
                 MessageBox.Show($"{Status}\n{ex.Message}", "هشدار پس از ثبت فروش", MessageBoxButton.OK, MessageBoxImage.Warning);
             }
         }
+    }
+
+    private static bool CanRecoverManualPayment(SalesRecoveryPayload payload)
+    {
+        if (payload.PendingManualAmount is not > 0 || payload.PendingManualPayments is null
+            || payload.PendingManualPayments.Count is < 1 or > 3 || payload.Lines.Count == 0
+            || payload.Lines.Any(line => line.UnitPriceToman is null or < 0 || line.Quantity <= 0 || line.VariantId <= 0))
+            return false;
+        try
+        {
+            var subtotal = payload.Lines.Aggregate(0L, (sum, line) => checked(sum + checked(line.UnitPriceToman!.Value * line.Quantity)));
+            if (payload.DiscountToman < 0 || payload.DiscountToman > subtotal) return false;
+            var payments = payload.PendingManualPayments;
+            if (payments.Any(p => p.AmountToman <= 0 || p.Method is not ("نقدی" or "کارتخوان" or "نسیه"))
+                || payments.GroupBy(p => p.Method).Any(g => g.Count() > 1)) return false;
+            var cards = payments.Where(p => p.Method == "کارتخوان").ToArray();
+            return cards.Length == 1 && cards[0].AmountToman == payload.PendingManualAmount.Value
+                && payments.Aggregate(0L, (sum, p) => checked(sum + p.AmountToman)) == subtotal - payload.DiscountToman;
+        }
+        catch (OverflowException) { return false; }
+    }
+
+    private static (string Reference, string Reason)? PromptManualPaymentRecoveryAttestation(long amountToman, string? savedReference)
+    {
+        var panel = new System.Windows.Controls.StackPanel { Margin = new Thickness(18) };
+        panel.Children.Add(new System.Windows.Controls.TextBlock
+        {
+            Text = $"این فروش قبلاً تلاش پرداخت کارتخوان داشته است. فقط با مشاهده رسید فیزیکی، مبلغ {Money(amountToman)} تومان و اقلام فاکتور را بررسی کنید. کارتخوان را دوباره نکشید. شماره پیگیری رسید و دلیل بازیابی را وارد کنید.",
+            TextWrapping = TextWrapping.Wrap, MaxWidth = 500, Margin = new Thickness(0,0,0,12)
+        });
+        var reference = new System.Windows.Controls.TextBox { MinWidth = 380, Text = savedReference ?? "", Margin = new Thickness(0,0,0,10) };
+        panel.Children.Add(new System.Windows.Controls.TextBlock { Text = "شماره پیگیری روی رسید فیزیکی:" });
+        panel.Children.Add(reference);
+        var confirm = new System.Windows.Controls.CheckBox
+        {
+            Content = "رسید فیزیکی، مبلغ و اقلام این فاکتور را شخصاً بررسی کردم.",
+            Margin = new Thickness(0,10,0,10)
+        };
+        panel.Children.Add(confirm);
+        panel.Children.Add(new System.Windows.Controls.TextBlock { Text = "دلیل بازیابی (حداقل ۳ نویسه):" });
+        var reason = new System.Windows.Controls.TextBox { MinWidth = 380, MinHeight = 70, MaxLength = 1000, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap };
+        panel.Children.Add(reason);
+        var button = new System.Windows.Controls.Button { Content = "تأیید رسید و ادامه ثبت همان فروش", IsDefault = true, Padding = new Thickness(12,7,12,7), Margin = new Thickness(0,12,0,0) };
+        panel.Children.Add(button);
+        var window = new Window { Title = "تأیید فروشنده برای بازیابی پرداخت", Owner = Application.Current.MainWindow, Content = panel, SizeToContent = SizeToContent.WidthAndHeight, WindowStartupLocation = WindowStartupLocation.CenterOwner };
+        (string Reference, string Reason)? result = null;
+        button.Click += (_, _) =>
+        {
+            var refValue = reference.Text.Trim().ToUpperInvariant();
+            var reasonValue = reason.Text.Trim();
+            if (confirm.IsChecked != true || !SalesRecoveryManualPaymentPolicy.IsValid(amountToman, refValue) || reasonValue.Length is < 3 or > 1000)
+            {
+                MessageBox.Show("تأیید رسید، شماره پیگیری معتبر و دلیل بازیابی الزامی است.", "اطلاعات ناقص", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            result = (refValue, reasonValue);
+            window.DialogResult = true;
+        };
+        return window.ShowDialog() == true ? result : null;
     }
 
     private static string? PromptRecoveryReason()
@@ -471,16 +538,31 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
             {
                 _pendingManualReference = payload.PendingManualReference?.Trim().ToUpperInvariant();
                 _pendingManualAmount = payload.PendingManualAmount;
-                // A seller-entered receipt reference is an attestation, not provider verification.
-                // Every recovered manual-payment attempt remains blocked until an immutable,
-                // manager-authenticated approval is recorded for this exact snapshot.
                 if (!_manualPaymentApproved)
                 {
-                    _manualRecoveryNeedsReview =
-                        SalesRecoveryManualPaymentPolicy.RequiresManagerReviewAfterRecovery(hasPendingManualPayment);
-                    Status = hasValidManualPayment
-                        ? "رسید موفق پرداخت دستی قبلی ثبت شده است؛ شماره پیگیری و اقلام باید توسط مدیر تطبیق شوند. ثبت فروش تا آن زمان مسدود است."
-                        : "پرداخت کارتخوان شروع شده اما مبلغ یا شماره پیگیری معتبر و کامل نیست؛ فاکتور برای تطبیق مدیر بازیابی می‌شود و ثبت فروش مسدود می‌ماند.";
+                    if (!CanRecoverManualPayment(payload))
+                    {
+                        _manualRecoveryNeedsReview = true;
+                        Status = "مبلغ، ترکیب پرداخت یا قیمت‌های اصلی در اطلاعات بازیابی کامل و سازگار نیست؛ اطلاعات حفظ شد و ثبت فروش مسدود است.";
+                        MessageBox.Show(Status, "بازیابی پرداخت دستی", MessageBoxButton.OK, MessageBoxImage.Warning);
+                        return;
+                    }
+                    var attestation = PromptManualPaymentRecoveryAttestation(
+                        payload.PendingManualAmount!.Value, payload.PendingManualReference);
+                    if (attestation is null)
+                    {
+                        _manualRecoveryNeedsReview = true;
+                        Status = "بازیابی پرداخت دستی لغو شد؛ اطلاعات اصلی حفظ شده و تا تأیید رسید توسط فروشنده، ثبت فروش مسدود است.";
+                        return;
+                    }
+                    _pendingManualReference = attestation.Value.Reference;
+                    _pendingManualAmount = payload.PendingManualAmount;
+                    _pendingManualPayments = payload.PendingManualPayments!.ToList();
+                    _manualRecoveryNeedsReview = false;
+                    _saleRecoveryContext = payload.Recovery ?? new SaleRecoveryContext(
+                        App.CurrentUser.UserId, App.CurrentUser.Username, App.CurrentUser.Role,
+                        "crash_snapshot", snapshot.CacheKey, attestation.Value.Reason);
+                    Status = "فروشنده رسید فیزیکی، مبلغ و اقلام را تأیید کرد؛ همان پرداخت اصلی بدون کشیدن دوباره کارت آماده ثبت است. این پرداخت تأیید الکترونیکی دستگاه نیست.";
                 }
                 else Status = "مدیر پرداخت قبلی را تأیید کرده است؛ با ثبت فروش همان پرداخت بدون کشیدن دوباره کارت نهایی می‌شود.";
             }
@@ -488,9 +570,7 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
                 hasPendingManualPayment
                     ? (_manualPaymentApproved
                         ? "مدیر رسید، مبلغ و اقلام را تأیید کرده است. با ثبت فروش، همان پرداخت نهایی می‌شود و کارتخوان دوباره استفاده نمی‌شود."
-                        : hasValidManualPayment
-                            ? "شماره پیگیری پرداخت دستی ثبت شده است، اما تأیید الکترونیکی provider نیست. مدیر باید رسید، مبلغ و اقلام را بررسی کند. تا آن زمان فروش مسدود است."
-                            : "تلاش پرداخت دستی ناقص است؛ مدیر باید رسید را بررسی کند. دوباره کارت نکشید و تا تعیین تکلیف، فروش مسدود است.")
+                        : "رسید فیزیکی، مبلغ و اقلام توسط فروشنده تأیید شده است. با ثبت فروش همان پرداخت استفاده می‌شود؛ کارتخوان را دوباره نکشید. این پرداخت تأیید الکترونیکی دستگاه نیست.")
                     : "یک سبد فروش نیمه‌تمام از اجرای قبلی پیدا شد. آیا بازیابی شود؟",
                 "بازیابی عملیات نیمه‌تمام",
                 hasPendingManualPayment ? MessageBoxButton.OK : MessageBoxButton.YesNo,
