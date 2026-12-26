@@ -193,6 +193,14 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
         string? committedInvoice = null;
         try
         {
+            // No authenticated PC-POS provider is wired to this screen yet.
+            // Block before shift/database mutation; never present a simulated approval as real.
+            if (payments.Any(p => string.Equals(p.Method, "کارتخوان", StringComparison.Ordinal)))
+            {
+                Status = "پرداخت کارت‌خوان در این نسخه فعال نیست؛ هیچ مبلغی ثبت نشد. از روش پرداخت دیگری استفاده کنید.";
+                MessageBox.Show(Status, "کارت‌خوان متصل نیست", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
             _activeShiftId = _shiftService.GetOpenShiftId(App.CurrentUser.UserId);
             if (_activeShiftId is null) throw new InvalidOperationException("برای ثبت فروش ابتدا باید شیفت خود را از دکمه «شیفت و صندوق» باز کنید.");
             var paidTotal = Total;
