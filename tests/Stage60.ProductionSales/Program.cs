@@ -60,4 +60,21 @@ Check(Scalar($"SELECT stock_quantity FROM variants WHERE id={id}")==stock-2,"app
 Check(Scalar("SELECT COUNT(*) FROM sale_payments p JOIN sales s ON s.id=p.sale_id WHERE s.operation_key='card-ok'")==1,"one approved card payment persisted");
 Reject(()=>Verified("card-ok",Approval("card-ok",101,"sim-provider-001")),"changed approval amount rejected on retry");
 Check(Scalar("SELECT COUNT(*) FROM sales WHERE operation_key='card-ok'")==1 && Scalar($"SELECT stock_quantity FROM variants WHERE id={id}")==stock-2,"changed retry leaves committed sale unchanged");
+Check(Scalar("SELECT COUNT(*) FROM verified_card_sale_evidence WHERE operation_key='card-ok' AND provider_transaction_id='sim-provider-001' AND amount_toman=100")==1,"one durable evidence row");
+Reject(()=>Verified("card-ok",Approval("card-ok",100,"sim-provider-changed")),"changed provider ID rejected on identical sale retry");
+Check(Scalar("SELECT COUNT(*) FROM verified_card_sale_evidence WHERE operation_key='card-ok'")==1,"changed provider retry leaves original evidence intact");
+Reject(()=>Verified("card-replay",Approval("card-replay",100,"sim-provider-001")),"provider transaction replay across operations rejected");
+AssertUnchanged("card-replay",stock-2,"provider replay leaves sales and stock unchanged");
+var secondApproval=Approval("card-second",100,"sim-provider-002");
+var secondInvoice=Verified("card-second",secondApproval);
+Check(!string.IsNullOrWhiteSpace(secondInvoice) && secondInvoice!=cardInvoice,"distinct provider transaction commits distinct sale");
+Check(Scalar("SELECT COUNT(*) FROM verified_card_sale_evidence")==2,"distinct approvals persist exactly two evidence rows");
+Check(Scalar($"SELECT stock_quantity FROM variants WHERE id={id}")==stock-3,"second distinct sale decrements stock once");
+Check(Verified("card-second",secondApproval)==secondInvoice && Scalar("SELECT COUNT(*) FROM verified_card_sale_evidence")==2,"second identical retry does not duplicate evidence");
+// A failed stock update occurs after header/payment insertion; the transaction must roll all of them back.
+Exec($"UPDATE variants SET stock_quantity=0 WHERE id={id}");
+Reject(()=>Verified("card-rollback",Approval("card-rollback",100,"sim-provider-rollback")),"stock failure rejects approved sale");
+Check(Scalar("SELECT COUNT(*) FROM sales WHERE operation_key='card-rollback'")==0 && Scalar("SELECT COUNT(*) FROM verified_card_sale_evidence WHERE operation_key='card-rollback'")==0,"failed sale rolls back header and evidence");
+Exec($"UPDATE variants SET stock_quantity={stock-3} WHERE id={id}");
+Check(!string.IsNullOrWhiteSpace(Verified("card-rollback",Approval("card-rollback",100,"sim-provider-rollback"))),"rolled-back evidence can be retried after stock recovery");
 Console.WriteLine("Production SQLite verified-card gate integration passed with simulated evidence only. No provider authentication or receipt printing tested.");
