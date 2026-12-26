@@ -19,10 +19,10 @@ public sealed class SalesService(PosDatabase database)
         var cards = payments.Where(x => x.Method == "کارتخوان").ToArray();
         if (cards.Length != 1) throw new InvalidOperationException("Exactly one card allocation is required.");
         return VerifiedCardSaleGate.Commit(operationKey, cards[0].AmountToman, approval,
-            () => CommitSaleCore(lines, discountToman, payments, operationKey, customerId, shiftId, createdBy));
+            () => CommitSaleCore(lines, discountToman, payments, operationKey, customerId, shiftId, createdBy, approval));
     }
 
-    private string CommitSaleCore(IReadOnlyCollection<CartLine> lines, long discountToman, IReadOnlyList<TiyaPos.PaymentAllocation> payments, string operationKey, long? customerId, long? shiftId, string createdBy)
+    private string CommitSaleCore(IReadOnlyCollection<CartLine> lines, long discountToman, IReadOnlyList<TiyaPos.PaymentAllocation> payments, string operationKey, long? customerId, long? shiftId, string createdBy, VerifiedCardApproval? approval = null)
     {
         if (lines.Count == 0) throw new InvalidOperationException("سبد خرید خالی است.");
         if (string.IsNullOrWhiteSpace(operationKey) || operationKey.Length > 128) throw new InvalidOperationException("شناسه یکتای عملیات فروش معتبر نیست.");
@@ -52,10 +52,12 @@ public sealed class SalesService(PosDatabase database)
                 reader.Close();
                 if (!sameHeader || !ExistingLinesMatch(db, tx, priorId, lines) || !ExistingPaymentsMatch(db, tx, priorId, payments))
                     throw new InvalidOperationException("شناسه عملیات فروش قبلاً با اطلاعات متفاوت استفاده شده است؛ ثبت مجدد متوقف شد.");
+                if (approval is not null) ValidateCardEvidence(db, tx, priorId, approval, true);
                 tx.Commit();
                 return priorInvoice;
             }
         }
+        if (approval is not null) ValidateCardEvidence(db, tx, null, approval, false);
         // Only a genuinely new operation is checked against current shift/settings state.
         // A retry of an already committed sale must remain replayable after the shift closes.
         if (shiftId is null) throw new InvalidOperationException("برای ثبت فروش باید شیفت خود را باز کنید.");
@@ -113,7 +115,33 @@ public sealed class SalesService(PosDatabase database)
         {
             audit.Transaction = tx; audit.CommandText = "INSERT INTO audit_log(actor,action,entity_type,entity_id,details_json) VALUES($actor,'sale.created','sale',$id,$details)"; audit.Parameters.AddWithValue("$actor", createdBy); audit.Parameters.AddWithValue("$id", saleId.ToString()); audit.Parameters.AddWithValue("$details", System.Text.Json.JsonSerializer.Serialize(new { invoice, totalToman = total, payments })); audit.ExecuteNonQuery();
         }
+        if (approval is not null) InsertCardEvidence(db, tx, saleId, approval);
         tx.Commit(); return invoice;
+    }
+
+    private static void ValidateCardEvidence(SqliteConnection db, SqliteTransaction tx, long? saleId, VerifiedCardApproval approval, bool retry)
+    {
+        using var cmd = db.CreateCommand(); cmd.Transaction = tx;
+        cmd.CommandText = retry
+            ? "SELECT COUNT(*) FROM verified_card_sale_evidence WHERE sale_id=$sale AND operation_key=$op AND provider_transaction_id=$provider AND amount_toman=$amount"
+            : "SELECT COUNT(*) FROM verified_card_sale_evidence WHERE operation_key=$op OR provider_transaction_id=$provider";
+        cmd.Parameters.AddWithValue("$op", approval.OperationKey);
+        cmd.Parameters.AddWithValue("$provider", approval.ProviderTransactionId);
+        if (retry) { cmd.Parameters.AddWithValue("$sale", saleId!.Value); cmd.Parameters.AddWithValue("$amount", approval.AmountToman); }
+        var count = Convert.ToInt64(cmd.ExecuteScalar());
+        if (retry ? count != 1 : count != 0)
+            throw new InvalidOperationException("Card evidence is missing, mismatched, or already used.");
+    }
+
+    private static void InsertCardEvidence(SqliteConnection db, SqliteTransaction tx, long saleId, VerifiedCardApproval approval)
+    {
+        using var cmd = db.CreateCommand(); cmd.Transaction = tx;
+        cmd.CommandText = "INSERT INTO verified_card_sale_evidence(sale_id,operation_key,provider_transaction_id,amount_toman) VALUES($sale,$op,$provider,$amount)";
+        cmd.Parameters.AddWithValue("$sale", saleId);
+        cmd.Parameters.AddWithValue("$op", approval.OperationKey);
+        cmd.Parameters.AddWithValue("$provider", approval.ProviderTransactionId);
+        cmd.Parameters.AddWithValue("$amount", approval.AmountToman);
+        cmd.ExecuteNonQuery();
     }
 
     private static string PaymentMethodKey(IReadOnlyList<TiyaPos.PaymentAllocation> payments)
