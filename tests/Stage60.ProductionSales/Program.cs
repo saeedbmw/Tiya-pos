@@ -460,9 +460,13 @@ var approvalPayload = new
     OperationKey = approvalOperationKey,
     CustomerId = (long?)null,
     PendingManualReference = "SELLER-1234",
-    PendingManualAmount = approvalPrice,
+    PendingManualAmount = approvalPrice - 20,
     Recovery = (SaleRecoveryContext?)null,
-    PendingManualPayments = new[] { new TiyaPos.PaymentAllocation("کارتخوان", approvalPrice) }
+    PendingManualPayments = new[]
+    {
+        new TiyaPos.PaymentAllocation("نقدی", 20),
+        new TiyaPos.PaymentAllocation("کارتخوان", approvalPrice - 20)
+    }
 };
 recovery.Save(approvalCacheKey, "sales-cart", approvalPayload);
 var approvalSnapshot = recovery.Get(approvalCacheKey)!;
@@ -473,11 +477,12 @@ Check(sellerDeniedManualApproval, "seller cannot approve recovered manual-card p
 var managerApprovedPayment = manualApprovalService.Approve(
     new UserSession(managerUserId, "qa-manager", "QA Manager", "manager"),
     approvalSnapshot, "BANK-1234", "رسید فیزیکی و مبلغ پرداخت بررسی شد.");
-Check(managerApprovedPayment.BankReference == "BANK-1234" && managerApprovedPayment.CardAmountToman == approvalPrice,
+Check(managerApprovedPayment.BankReference == "BANK-1234" && managerApprovedPayment.CardAmountToman == approvalPrice - 20,
     "manager approval stores verified receipt reference and original card amount");
-Check(managerApprovedPayment.Payments.Count == 1 && managerApprovedPayment.Payments[0].Method == "کارتخوان"
-    && managerApprovedPayment.Payments[0].AmountToman == approvalPrice,
-    "manager approval preserves exact original payment allocation");
+Check(managerApprovedPayment.Payments.Count == 2
+    && managerApprovedPayment.Payments.Single(p => p.Method == "نقدی").AmountToman == 20
+    && managerApprovedPayment.Payments.Single(p => p.Method == "کارتخوان").AmountToman == approvalPrice - 20,
+    "manager approval preserves the exact mixed cash/card payment split");
 Check(manualApprovalService.GetApproval(approvalSnapshot)?.ManagerUserId == managerUserId,
     "manager approval survives durable reload");
 Check(Scalar($"SELECT COUNT(*) FROM sales WHERE operation_key='{approvalOperationKey}'") == 0
@@ -548,7 +553,7 @@ var finalizedRecoveredManualInvoice = service.CommitManualCardSale(
     managerApprovedPayment.BankReference, null, shift, "qa", managerApprovedPayment.RecoveryContext);
 Check(Scalar($"SELECT COUNT(*) FROM sales WHERE operation_key='{approvalOperationKey}' AND invoice_number='{finalizedRecoveredManualInvoice}'") == 1,
     "manager-approved recovery finalizes the original sale operation");
-Check(Scalar($"SELECT COUNT(*) FROM sale_payments p JOIN sales s ON s.id=p.sale_id WHERE s.operation_key='{approvalOperationKey}' AND p.method='کارتخوان' AND p.amount_toman={approvalPrice} AND p.status='ثبت_دستی_بدون_تأیید_دستگاه'") == 1,
+Check(Scalar($"SELECT COUNT(*) FROM sale_payments p JOIN sales s ON s.id=p.sale_id WHERE s.operation_key='{approvalOperationKey}' AND p.method='کارتخوان' AND p.amount_toman={approvalPrice - 20} AND p.status='ثبت_دستی_بدون_تأیید_دستگاه'") == 1,
     "finalized recovery preserves the original manual payment without provider approval");
 Check(Scalar($"SELECT COUNT(*) FROM sale_recovery_audit a JOIN sales s ON s.id=a.sale_id WHERE s.operation_key='{approvalOperationKey}' AND a.tag='بازیابی' AND a.actor_user_id={managerUserId}") == 1,
     "finalized recovery retains manager approval attribution and recovery tag");
