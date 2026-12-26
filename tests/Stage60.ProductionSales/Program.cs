@@ -237,6 +237,22 @@ string ReadReviewNote(string actor, string cacheKey = "qa-sales-cart")
     return document.RootElement.GetProperty("note").GetString()!;
 }
 Check(ReadReviewNote("manager-qa") == "رسید بررسی شد؛ نیازمند تطبیق نهایی مدیر است.", "manager review note is trimmed and persisted in audit details");
+string ReadReviewDetails(string cacheKey)
+{
+    using var connection = db.OpenConnection();
+    using var command = connection.CreateCommand();
+    command.CommandText = "SELECT details_json FROM audit_log WHERE actor='manager-qa' AND action='recovery_review_note' AND entity_id=$entity ORDER BY id DESC LIMIT 1";
+    command.Parameters.AddWithValue("$entity", cacheKey);
+    return (string)command.ExecuteScalar()!;
+}
+using (var details = System.Text.Json.JsonDocument.Parse(ReadReviewDetails("qa-sales-cart")))
+{
+    var root = details.RootElement;
+    Check(root.GetProperty("cacheKey").GetString() == "qa-sales-cart", "audit details identify the exact recovery cache key");
+    Check(root.GetProperty("operationType").GetString() == "sales-cart", "audit details preserve recovery operation type");
+    Check(root.GetProperty("snapshotUpdatedAt").GetString() == savedRecovery!.UpdatedAt, "audit details capture original snapshot timestamp");
+    Check(root.GetProperty("effect").GetString() == "note_only_snapshot_unchanged", "audit details explicitly declare non-mutating review effect");
+}
 Check(Scalar("SELECT COUNT(*) FROM audit_log WHERE actor='qa' AND action='recovery_review_note'")==0, "unauthorized seller creates no recovery review audit entry");
 reviewService.RecordReviewNote(managerSession, "qa-sales-cart", "تطبیق دوم انجام شد؛ تصمیم نهایی هنوز ثبت نشده است.");
 Check(Scalar("SELECT COUNT(*) FROM audit_log WHERE actor='manager-qa' AND action='recovery_review_note' AND entity_id='qa-sales-cart'")==2, "subsequent manager reviews append without overwriting earlier audit notes");
