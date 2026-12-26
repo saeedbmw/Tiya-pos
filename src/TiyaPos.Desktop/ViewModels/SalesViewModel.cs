@@ -356,9 +356,10 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
             if (!string.IsNullOrWhiteSpace(payload.OperationKey)) _operationKey = payload.OperationKey;
             _pendingManualReference = payload.PendingManualReference;
             _pendingManualAmount = payload.PendingManualAmount;
+            var recoveryLines = SalesRecoveryLinePolicy.Normalize(payload.Lines.Select(line => (line.VariantId, line.Quantity)));
             _restoringRecovery = true;
             using var db = _database.OpenConnection();
-            foreach (var line in payload.Lines)
+            foreach (var line in recoveryLines)
             {
                 using var cmd = db.CreateCommand();
                 cmd.CommandText = "SELECT v.id,p.id,p.name,v.barcode,v.size,v.color,v.sale_price_toman,v.stock_quantity FROM variants v JOIN products p ON p.id=v.product_id WHERE v.id=$id AND v.is_active=1 AND p.is_active=1";
