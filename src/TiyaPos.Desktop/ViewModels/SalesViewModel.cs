@@ -353,7 +353,7 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
             {
                 _pendingManualReference = payload.PendingManualReference?.Trim().ToUpperInvariant();
                 _pendingManualAmount = payload.PendingManualAmount;
-                if (payload.PendingManualAmount is null or <= 0 || string.IsNullOrWhiteSpace(_pendingManualReference) || _pendingManualReference.Length is < 4 or > 64 || _pendingManualReference.Any(ch => !char.IsAsciiLetterOrDigit(ch) && ch != '-'))
+                if (!SalesRecoveryManualPaymentPolicy.IsValid(payload.PendingManualAmount, _pendingManualReference))
                 {
                     // Keep the original cart visible for manager reconciliation. The lock remains
                     // active, so this incomplete attempt can never be checked out or swiped again.
