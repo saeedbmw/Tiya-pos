@@ -118,3 +118,17 @@ WIP4 is incrementally different from Stage55; this does not prove WIP4 is newer 
 - .NET Release build: **not run** (SDK unavailable).
 - Python Stage56 math tests: **4 passed**.
 - Full GitHub tree/hash comparison and verified successful CI run: **pending**.
+
+
+## 10. Post-report transfer and read-back verification
+
+The following two documentation files were committed to `import/account3-recovery` after the initial audit text was drafted:
+
+| File | Repository path | Commit SHA | Read-back blob SHA |
+|---|---|---|---|
+| `TIYA_POS_Account3_Sync_Report.md` | `account3-recovery/TIYA_POS_Account3_Sync_Report.md` | `830fddb8b98a73185f476559ed7a0268f4be0c0b` (initial report commit; this addendum is a subsequent update) | `02a09280302df35edfaa5d6a1dd3971b431f795f` (before this addendum update) |
+| `TIYA_POS_Project_Handoff_Stage55_to_56.md` | `account3-recovery/handoffs/TIYA_POS_Project_Handoff_Stage55_to_56.md` | `adfde6a98af45b76f9a40820c4b51a45746a6432` | `2e7f73af200ff59d4871db6de0812993f262581c` |
+
+Both paths were fetched again from GitHub after creation. The report read-back returned 9,480 characters and the handoff read-back returned 5,125 characters. The invalid DOCX placeholder path was separately read back and returned 404 after cleanup.
+
+These are documentation imports only. No ZIP/source archive was imported, and no claim is made that Stage51–56 code has been reconciled with the Stage60 repository tree. The report file is now being updated to include this addendum; use the latest commit shown by this update operation as its current version.
