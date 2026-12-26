@@ -312,6 +312,22 @@ public sealed class PosDatabase
                 throw new InvalidOperationException("Ambiguous card evidence references require manual review; no evidence was deleted.");
             using var indexes = db.CreateCommand(); indexes.Transaction = evidenceTx;
             indexes.CommandText = """
+                CREATE TRIGGER IF NOT EXISTS guard_verified_card_reference_cross_insert
+                BEFORE INSERT ON verified_card_sale_evidence
+                WHEN EXISTS (SELECT 1 FROM manual_card_sale_evidence WHERE bank_reference=NEW.provider_transaction_id COLLATE NOCASE)
+                BEGIN SELECT RAISE(ABORT,'Card reference already used by manual evidence'); END;
+                CREATE TRIGGER IF NOT EXISTS guard_verified_card_reference_cross_update
+                BEFORE UPDATE OF provider_transaction_id ON verified_card_sale_evidence
+                WHEN EXISTS (SELECT 1 FROM manual_card_sale_evidence WHERE bank_reference=NEW.provider_transaction_id COLLATE NOCASE)
+                BEGIN SELECT RAISE(ABORT,'Card reference already used by manual evidence'); END;
+                CREATE TRIGGER IF NOT EXISTS guard_manual_card_reference_cross_insert
+                BEFORE INSERT ON manual_card_sale_evidence
+                WHEN EXISTS (SELECT 1 FROM verified_card_sale_evidence WHERE provider_transaction_id=NEW.bank_reference COLLATE NOCASE)
+                BEGIN SELECT RAISE(ABORT,'Card reference already used by verified evidence'); END;
+                CREATE TRIGGER IF NOT EXISTS guard_manual_card_reference_cross_update
+                BEFORE UPDATE OF bank_reference ON manual_card_sale_evidence
+                WHEN EXISTS (SELECT 1 FROM verified_card_sale_evidence WHERE provider_transaction_id=NEW.bank_reference COLLATE NOCASE)
+                BEGIN SELECT RAISE(ABORT,'Card reference already used by verified evidence'); END;
                 CREATE UNIQUE INDEX IF NOT EXISTS ux_verified_card_reference_nocase
                   ON verified_card_sale_evidence(provider_transaction_id COLLATE NOCASE);
                 CREATE UNIQUE INDEX IF NOT EXISTS ux_manual_card_reference_nocase
