@@ -1,6 +1,7 @@
 using System.IO;
 using System.Windows;
 using FlaUI.Core;
+using FlaUI.Core.AutomationElements;
 using FlaUI.Core.Input;
 using FlaUI.UIA3;
 using TiyaPos;
