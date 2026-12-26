@@ -235,9 +235,10 @@ var crossSessionRecovery=service.CommitSale(new[]{line},0,cash,"recovery-cross-s
 Check(Scalar("SELECT COUNT(*) FROM sale_recovery_audit a JOIN sales s ON s.id=a.sale_id WHERE s.operation_key='recovery-cross-session-1' AND s.created_by='qa' AND a.actor_username='qa-manager' AND a.actor_role='manager'")==1,"recovery actor remains the original authenticated user when another signed-in operator completes checkout");
 
 var recoveryAudit=new RecoveryAuditService(db);
-var foundRecovery=recoveryAudit.Search("qa-manager");
+var managerAuditSession = new UserSession(managerUserId, "qa-manager", "QA Manager", "manager");
+var foundRecovery=recoveryAudit.Search(managerAuditSession, "qa-manager");
 Check(foundRecovery.Count==2 && foundRecovery.Any(x=>x.InvoiceNumber==managerRecoveredInvoice && x.Reason==managerRecovery.Reason) && foundRecovery.Any(x=>x.InvoiceNumber==crossSessionRecovery),"recovered invoice history is searchable by actor and exposes reason");
-var foundByTag=recoveryAudit.Search("بازیابی");
+var foundByTag=recoveryAudit.Search(managerAuditSession, "بازیابی");
 Check(foundByTag.Count==3 && foundByTag.Any(x=>x.InvoiceNumber==sellerRecoveredInvoice),"recovered invoices are searchable by permanent tag");
 var sellerRecoveredSaleId=Scalar("SELECT id FROM sales WHERE operation_key='recovery-seller-1'");
 RejectType<SqliteException>(()=>Exec("UPDATE sale_recovery_audit SET reason='تغییر غیرمجاز' WHERE sale_id="+sellerRecoveredSaleId),"recovery audit reason is immutable");
@@ -246,13 +247,17 @@ var persistedStockBeforeRestartRetry=Scalar("SELECT stock_quantity FROM variants
 var restartedDb=new PosDatabase();
 restartedDb.Initialize();
 var restartedAudit=new RecoveryAuditService(restartedDb);
-Check(restartedAudit.Search("qa").Any(x=>x.InvoiceNumber==sellerRecoveredInvoice),"recovery tag, actor, reason, and invoice survive database reinitialization");
+Check(restartedAudit.Search(managerAuditSession, "qa").Any(x=>x.InvoiceNumber==sellerRecoveredInvoice),"recovery tag, actor, reason, and invoice survive database reinitialization");
 var restartedSales=new SalesService(restartedDb);
 Check(restartedSales.CommitSale(new[]{line},0,cash,"recovery-seller-1",null,shift,"qa",sellerRecovery)==sellerRecoveredInvoice,"recovered invoice idempotency survives service/database restart");
 Check(Scalar("SELECT COUNT(*) FROM sale_recovery_audit WHERE sale_id="+sellerRecoveredSaleId)==1 && Scalar("SELECT stock_quantity FROM variants WHERE id="+id)==persistedStockBeforeRestartRetry,"post-restart retry does not duplicate audit or change stock");
 
 var financialStateBeforeRead=Scalar("SELECT COUNT(*) FROM sales")*1000000+Scalar("SELECT COUNT(*) FROM sale_payments")*1000+Scalar("SELECT stock_quantity FROM variants WHERE id="+id);
-_ = recoveryAudit.Search("فاکتور");
+_ = recoveryAudit.Search(managerAuditSession, "فاکتور");
+var sellerAuditDenied = false;
+try { _ = recoveryAudit.Search(new UserSession(sellerUserId, "qa", "QA", "seller"), "فاکتور"); }
+catch (UnauthorizedAccessException) { sellerAuditDenied = true; }
+Check(sellerAuditDenied, "seller cannot search recovered invoice audit");
 var financialStateAfterRead=Scalar("SELECT COUNT(*) FROM sales")*1000000+Scalar("SELECT COUNT(*) FROM sale_payments")*1000+Scalar("SELECT stock_quantity FROM variants WHERE id="+id);
 Check(financialStateBeforeRead==financialStateAfterRead,"searching recovery history does not mutate sales, payments, or stock");
 Exec("UPDATE variants SET stock_quantity=0 WHERE id="+id);
@@ -447,6 +452,40 @@ Check(SalesRecoveryManualPaymentPolicy.IsValid(100, " ab12-3456 "), "manual reco
 Check(!SalesRecoveryManualPaymentPolicy.IsValid(100, "ABC"), "manual recovery rejects references shorter than four characters");
 Check(SalesRecoveryManualPaymentPolicy.IsValid(100, new string('A', 64)), "manual recovery accepts the maximum 64-character reference");
 Check(!SalesRecoveryManualPaymentPolicy.IsValid(100, "AB۱۲-3456"), "manual recovery rejects non-ASCII numerals in terminal references");
+// Seller-attested recovered manual payment: same original operation, exact snapshot, no manager approval.
+var sellerManualRecoveryKey = "qa-seller-manual-recovery";
+var sellerManualRecoveryOperation = "qa-seller-manual-recovery-operation";
+var sellerManualRecoveryContext = new SaleRecoveryContext(sellerUserId, "qa", "seller", "crash_snapshot", sellerManualRecoveryKey,
+    "رسید فیزیکی و اقلام فاکتور توسط فروشنده بررسی شد.");
+var sellerManualRecoveryPayments = new[] { new TiyaPos.PaymentAllocation("کارتخوان", approvalPrice) };
+var sellerManualRecoveryPayload = new
+{
+    Lines = new[] { new { VariantId = id, Quantity = 1, UnitPriceToman = approvalPrice } },
+    DiscountToman = 0L, OperationKey = sellerManualRecoveryOperation, CustomerId = (long?)null,
+    PendingManualReference = "SELLER-7788", PendingManualAmount = approvalPrice,
+    Recovery = sellerManualRecoveryContext, PendingManualPayments = sellerManualRecoveryPayments
+};
+recovery.Save(sellerManualRecoveryKey, "sales-cart", sellerManualRecoveryPayload);
+var sellerManualRecoveryInvoice = service.CommitManualCardSale(new[] { line }, 0, sellerManualRecoveryPayments,
+    sellerManualRecoveryOperation, "SELLER-7788", null, shift, "qa", sellerManualRecoveryContext);
+Check(Scalar($"SELECT COUNT(*) FROM sales WHERE operation_key='{sellerManualRecoveryOperation}' AND invoice_number='{sellerManualRecoveryInvoice}'") == 1,
+    "seller can finalize the original recovered manual card sale without manager approval");
+Check(Scalar($"SELECT COUNT(*) FROM sale_payments p JOIN sales s ON s.id=p.sale_id WHERE s.operation_key='{sellerManualRecoveryOperation}' AND p.status='ثبت_دستی_بدون_تأیید_دستگاه'") == 1,
+    "seller-attested recovered card remains explicitly unverified by the terminal");
+Check(Scalar($"SELECT COUNT(*) FROM sale_recovery_audit a JOIN sales s ON s.id=a.sale_id WHERE s.operation_key='{sellerManualRecoveryOperation}' AND a.tag='بازیابی' AND a.actor_username='qa' AND a.actor_role='seller'") == 1,
+    "seller-attested recovered payment is permanently tagged and attributed to the seller");
+Check(service.CommitManualCardSale(new[] { line }, 0, sellerManualRecoveryPayments, sellerManualRecoveryOperation,
+    "SELLER-7788", null, shift, "qa", sellerManualRecoveryContext) == sellerManualRecoveryInvoice,
+    "seller-attested recovered payment retry returns the original invoice without a second sale");
+var reportsService = new ReportsService(db);
+var todayReport = DateOnly.FromDateTime(DateTime.UtcNow);
+Check(reportsService.GetRecoveredInvoices(todayReport, todayReport, managerAuditSession).Any(x => x.InvoiceNumber == sellerManualRecoveryInvoice),
+    "manager daily report can inspect seller-attested recovered invoices");
+var sellerReportDenied = false;
+try { _ = reportsService.GetRecoveredInvoices(todayReport, todayReport, new UserSession(sellerUserId, "qa", "QA", "seller")); }
+catch (UnauthorizedAccessException) { sellerReportDenied = true; }
+Check(sellerReportDenied, "seller cannot inspect recovered invoices through daily weekly or monthly reports");
+
 // Manager-approved recovered manual payment: exact snapshot, amount, item prices and payment split.
 var manualApprovalService = new ManualPaymentRecoveryService(db);
 var approvalCacheKey = "qa-manual-payment-recovery-approval";
