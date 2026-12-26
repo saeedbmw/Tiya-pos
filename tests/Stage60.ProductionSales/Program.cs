@@ -517,9 +517,9 @@ var invalidSellerManual = new[]
         CallPrice: approvalPrice, Name: "changed payment allocation"),
     (Key: "qa-seller-recovery-discount", Op: "qa-seller-recovery-discount-op", Ref: "SELLER-7791",
         Amount: approvalPrice, Discount: 0L, Payments: sellerManualRecoveryPayments, Price: approvalPrice,
-        CallRef: "SELLER-7791", CallAmount: approvalPrice - 1, CallDiscount: 1L,
-        CallPayments: new[] { new TiyaPos.PaymentAllocation("کارتخوان", approvalPrice - 1) },
-        CallPrice: approvalPrice, Name: "changed recovery discount"),
+        CallRef: "SELLER-7791", CallAmount: approvalPrice, CallDiscount: 1L,
+        CallPayments: sellerManualRecoveryPayments,
+        CallPrice: approvalPrice + 1, Name: "changed recovery discount"),
     (Key: "qa-seller-recovery-price", Op: "qa-seller-recovery-price-op", Ref: "SELLER-7792",
         Amount: approvalPrice, Discount: 0L, Payments: sellerManualRecoveryPayments, Price: approvalPrice,
         CallRef: "SELLER-7792", CallAmount: approvalPrice + 1, CallDiscount: 0L,
@@ -559,6 +559,36 @@ catch (InvalidOperationException) { secondSellerCannotTakeRecovery = true; }
 catch (UnauthorizedAccessException) { secondSellerCannotTakeRecovery = true; }
 Check(secondSellerCannotTakeRecovery,
     "a different active seller cannot take ownership of the original seller's recovered manual-card sale");
+
+// Preserve the total and payment amount while changing two original unit prices in opposite directions.
+// This isolates the per-line price binding from simple total/amount validation.
+var sellerPriceCacheKey = "qa-seller-recovery-price-lines";
+var sellerPriceOperationKey = "qa-seller-recovery-price-lines-op";
+var sellerPriceContext = new SaleRecoveryContext(sellerUserId, "qa", "seller", "crash_snapshot",
+    sellerPriceCacheKey, "تطبیق قیمت اصلی اقلام");
+var sellerPriceTotal = checked(approvalPrice + approvalPrice / 2);
+var sellerPricePayments = new[] { new TiyaPos.PaymentAllocation("کارتخوان", sellerPriceTotal) };
+recovery.Save(sellerPriceCacheKey, "sales-cart", new
+{
+    Lines = new[]
+    {
+        new { VariantId = id, Quantity = 1, UnitPriceToman = approvalPrice },
+        new { VariantId = id, Quantity = 1, UnitPriceToman = approvalPrice / 2 }
+    },
+    DiscountToman = 0L, OperationKey = sellerPriceOperationKey, CustomerId = (long?)null,
+    PendingManualReference = "SELLER-PRICE-1", PendingManualAmount = sellerPriceTotal,
+    Recovery = sellerPriceContext, PendingManualPayments = sellerPricePayments
+});
+var changedPriceLines = new[]
+{
+    new CartLine { Variant = line.Variant with { SalePriceToman = approvalPrice + 1 }, Quantity = 1 },
+    new CartLine { Variant = line.Variant with { SalePriceToman = approvalPrice / 2 - 1 }, Quantity = 1 }
+};
+Reject(() => service.CommitManualCardSale(changedPriceLines, 0, sellerPricePayments,
+    sellerPriceOperationKey, "SELLER-PRICE-1", null, shift, "qa", sellerPriceContext),
+    "seller recovery rejects changed original unit prices even when invoice total and card amount are unchanged");
+Check(Scalar($"SELECT COUNT(*) FROM sales WHERE operation_key='{sellerPriceOperationKey}'") == 0,
+    "changed seller recovery prices create no invoice");
 var reportsService = new ReportsService(db);
 var todayReport = DateOnly.FromDateTime(DateTime.UtcNow);
 Check(reportsService.GetRecoveredInvoices(todayReport, todayReport, managerAuditSession).Any(x => x.InvoiceNumber == sellerManualRecoveryInvoice),
