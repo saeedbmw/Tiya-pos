@@ -31,6 +31,7 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
     private string? _pendingManualReference;
     private long? _pendingManualAmount;
     private bool _manualRecoveryNeedsReview;
+    private SaleRecoveryContext? _saleRecoveryContext;
     public CustomerRecord? SelectedCustomer { get => _selectedCustomer; private set { _selectedCustomer = value; OnPropertyChanged(); OnPropertyChanged(nameof(CustomerDisplay)); } }
     public string CustomerDisplay => SelectedCustomer is null ? "بدون مشتری انتخاب‌شده" : $"{SelectedCustomer.FullName} | {SelectedCustomer.Mobile}";
     private readonly CustomerService _customerService;
@@ -147,7 +148,7 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
         try
         {
             _openCartId = _openCarts.Save(Cart.ToArray(), Discount, _openCartId);
-            Cart.Clear(); Discount = 0; _openCartId = null; _recovery.Clear(_recoveryKey);
+            Cart.Clear(); Discount = 0; _openCartId = null; _saleRecoveryContext = null; _recovery.Clear(_recoveryKey);
             RefreshOpenCarts(); Status = "فاکتور باز ذخیره شد؛ هر زمان می‌توانید آن را بازیابی کنید.";
         }
         catch (Exception ex) { Status = ex.Message; }
@@ -171,10 +172,15 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
                 if (_openCartId is null) { Status = "ابتدا فاکتور جاری را ذخیره کنید تا اطلاعات آن از بین نرود."; return; }
                 _openCartId = _openCarts.Save(Cart.ToArray(), Discount, _openCartId);
             }
+            var reason = PromptRecoveryReason();
+            if (reason is null) return;
             var saved = _openCarts.Load(SelectedOpenCart.Id);
             if (saved is null) { RefreshOpenCarts(); Status = "فاکتور انتخاب‌شده دیگر وجود ندارد."; return; }
             foreach (var line in saved.Value.Lines) Cart.Add(line);
-            _openCartId = saved.Value.Id; Discount = Math.Min(saved.Value.Discount, Subtotal);
+            _openCartId = saved.Value.Id;
+            _saleRecoveryContext = new SaleRecoveryContext(App.CurrentUser.UserId, App.CurrentUser.Username, App.CurrentUser.Role, "saved_cart", saved.Value.Id, reason);
+            Discount = Math.Min(saved.Value.Discount, Subtotal);
+            SaveRecoverySnapshot();
             RefreshOpenCarts();
             Status = "فاکتور انتخاب‌شده بازیابی شد. نسخه ذخیره‌شده تا ثبت موفق فروش حفظ می‌شود.";
         }
@@ -265,8 +271,8 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
             if (_activeShiftId is null) throw new InvalidOperationException("برای ثبت فروش ابتدا باید شیفت خود را از دکمه «شیفت و صندوق» باز کنید.");
             var paidTotal = Total;
             var invoice = manualReference is null
-                ? _sales.CommitSale(Cart.ToArray(), Discount, payments, _operationKey, SelectedCustomer?.Id, _activeShiftId, App.CurrentUser.Username)
-                : _sales.CommitManualCardSale(Cart.ToArray(), Discount, payments, _operationKey, manualReference, SelectedCustomer?.Id, _activeShiftId, App.CurrentUser.Username);
+                ? _sales.CommitSale(Cart.ToArray(), Discount, payments, _operationKey, SelectedCustomer?.Id, _activeShiftId, App.CurrentUser.Username, _saleRecoveryContext)
+                : _sales.CommitManualCardSale(Cart.ToArray(), Discount, payments, _operationKey, manualReference, SelectedCustomer?.Id, _activeShiftId, App.CurrentUser.Username, _saleRecoveryContext);
             committedInvoice = invoice;
             // The sale is already committed. Never report a cleanup failure as a failed payment.
             var completedCartId = _openCartId;
@@ -274,6 +280,7 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
             _operationKey = Guid.NewGuid().ToString("N");
             _pendingManualReference = null;
             _pendingManualAmount = null;
+            _saleRecoveryContext = null;
             _restoringRecovery = true;
             try { Cart.Clear(); Discount = 0; SelectedCustomer = null; }
             finally { _restoringRecovery = false; }
@@ -305,8 +312,58 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
         }
     }
 
+    private static string? PromptRecoveryReason()
+    {
+        var panel = new System.Windows.Controls.StackPanel { Margin = new Thickness(18) };
+        panel.Children.Add(new System.Windows.Controls.TextBlock
+        {
+            Text = "دلیل بازیابی این فاکتور را ثبت کنید. این توضیح همراه نام کاربر و زمان بازیابی در سوابق دائمی فاکتور ذخیره می‌شود.",
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 0, 0, 10),
+            MaxWidth = 420
+        });
+        var reasonBox = new System.Windows.Controls.TextBox
+        {
+            MinWidth = 380,
+            MinHeight = 90,
+            MaxLength = 1000,
+            AcceptsReturn = true,
+            TextWrapping = TextWrapping.Wrap,
+            VerticalScrollBarVisibility = System.Windows.Controls.ScrollBarVisibility.Auto
+        };
+        panel.Children.Add(reasonBox);
+        var buttons = new System.Windows.Controls.StackPanel
+        {
+            Orientation = System.Windows.Controls.Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            Margin = new Thickness(0, 12, 0, 0)
+        };
+        var cancel = new System.Windows.Controls.Button { Content = "انصراف", IsCancel = true, Padding = new Thickness(14, 6, 14, 6), Margin = new Thickness(0, 0, 8, 0) };
+        var confirm = new System.Windows.Controls.Button { Content = "ثبت دلیل و ادامه", IsDefault = true, Padding = new Thickness(14, 6, 14, 6) };
+        buttons.Children.Add(cancel); buttons.Children.Add(confirm); panel.Children.Add(buttons);
+        var dialog = new Window
+        {
+            Title = "دلیل بازیابی فاکتور",
+            Owner = Application.Current.MainWindow,
+            Content = panel,
+            SizeToContent = SizeToContent.WidthAndHeight,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            ResizeMode = ResizeMode.NoResize
+        };
+        confirm.Click += (_, _) =>
+        {
+            if (string.IsNullOrWhiteSpace(reasonBox.Text) || reasonBox.Text.Trim().Length < 3)
+            {
+                MessageBox.Show("ثبت دلیل معتبر (حداقل ۳ نویسه) الزامی است.", "دلیل بازیابی", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            dialog.DialogResult = true;
+        };
+        return dialog.ShowDialog() == true ? reasonBox.Text.Trim() : null;
+    }
+
     private sealed record RecoveryLine(long VariantId, int Quantity);
-    private sealed record SalesRecoveryPayload(List<RecoveryLine> Lines, long DiscountToman, string? OperationKey = null, long? CustomerId = null, string? PendingManualReference = null, long? PendingManualAmount = null);
+    private sealed record SalesRecoveryPayload(List<RecoveryLine> Lines, long DiscountToman, string? OperationKey = null, long? CustomerId = null, string? PendingManualReference = null, long? PendingManualAmount = null, SaleRecoveryContext? Recovery = null);
 
     private bool SaveRecoverySnapshot()
     {
@@ -319,7 +376,7 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
                 if (!SalesRecoverySnapshotPolicy.MustPreserveWhenCartIsEmpty(_pendingManualReference is not null, _pendingManualAmount is not null, _manualRecoveryNeedsReview)) _recovery.Clear(_recoveryKey);
                 return true;
             }
-            var payload = new SalesRecoveryPayload(Cart.Select(x => new RecoveryLine(x.Variant.Id, x.Quantity)).ToList(), Discount, _operationKey, SelectedCustomer?.Id, _pendingManualReference, _pendingManualAmount);
+            var payload = new SalesRecoveryPayload(Cart.Select(x => new RecoveryLine(x.Variant.Id, x.Quantity)).ToList(), Discount, _operationKey, SelectedCustomer?.Id, _pendingManualReference, _pendingManualAmount, _saleRecoveryContext);
             _recovery.Save(_recoveryKey, "sales-cart", payload);
             return true;
         }
@@ -373,6 +430,13 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
                 hasPendingManualPayment ? MessageBoxButton.OK : MessageBoxButton.YesNo,
                 hasPendingManualPayment ? MessageBoxImage.Warning : MessageBoxImage.Question);
             if (!hasPendingManualPayment && answer != MessageBoxResult.Yes) { _recovery.Clear(_recoveryKey); return; }
+            if (payload.Recovery is not null) _saleRecoveryContext = payload.Recovery;
+            else if (!hasPendingManualPayment)
+            {
+                var reason = PromptRecoveryReason();
+                if (reason is null) return; // Keep the durable snapshot for a later authenticated recovery attempt.
+                _saleRecoveryContext = new SaleRecoveryContext(App.CurrentUser.UserId, App.CurrentUser.Username, App.CurrentUser.Role, "crash_snapshot", snapshot.CacheKey, reason);
+            }
             // Reuse the original idempotency key after a crash. If the sale committed
             // before the recovery cache was cleared, retry returns that invoice instead
             // of creating a second sale or decrementing stock again.
