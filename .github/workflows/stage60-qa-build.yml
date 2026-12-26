@@ -1,0 +1,26 @@
+name: Stage60 QA build
+on:
+  push:
+    branches: [qa/stage60-build-fix]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Verify corrected source
+        shell: pwsh
+        run: |
+          & ./scripts/verify_stage60_release.ps1
+          if ($LASTEXITCODE -ne 0) { throw "QA build failed" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: stage60-qa-build-logs
+          path: artifacts/stage60-wip4/
+          if-no-files-found: warn
