@@ -63,7 +63,7 @@ public sealed class BackupService(PosDatabase database)
         if (!Directory.Exists(folder)) return [];
         return Directory.GetFiles(folder, "*.db").Where(f => !f.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase))
             .Select(f => new FileInfo(f)).OrderByDescending(f => f.LastWriteTimeUtc)
-            .Select(f => new BackupInfo(f.FullName, f.LastWriteTime, f.Length, Path.GetFileName(f).StartsWith("TIYA_AUTO_", StringComparison.OrdinalIgnoreCase))).ToList();
+            .Select(f => new BackupInfo(f.FullName, f.LastWriteTime, f.Length, f.Name.StartsWith("TIYA_AUTO_", StringComparison.OrdinalIgnoreCase))).ToList();
     }
 
     public void Restore(string backupPath, UserSession actor)
