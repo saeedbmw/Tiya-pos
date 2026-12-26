@@ -151,11 +151,22 @@ public sealed class ManagerRecoveryReviewWindow : Window
             var root = json.RootElement;
             if (root.TryGetProperty("Lines", out var lines) && lines.ValueKind == JsonValueKind.Array)
             {
-                output.AppendLine("اقلام ذخیره‌شده:");
+                output.AppendLine("اقلام ذخیره‌شده و موجودی فعلی:");
+                long subtotal = 0;
                 foreach (var line in lines.EnumerateArray())
-                    output.AppendLine($"  شناسه تنوع: {Get(line, "VariantId")} | تعداد: {Get(line, "Quantity")} | قیمت واحد زمان فروش: {Get(line, "UnitPriceToman")} تومان");
+                {
+                    var variantId = line.GetProperty("VariantId").GetInt64();
+                    var quantity = line.GetProperty("Quantity").GetInt32();
+                    var price = line.TryGetProperty("UnitPriceToman", out var priceElement) && priceElement.ValueKind == JsonValueKind.Number
+                        ? priceElement.GetInt64() : (long?)null;
+                    if (price is long unitPrice) subtotal = checked(subtotal + checked(unitPrice * quantity));
+                    output.AppendLine($"  {DescribeVariant(variantId)} | تعداد فاکتور: {quantity} | قیمت واحد زمان فروش: {(price?.ToString("N0") ?? "ثبت نشده")} تومان");
+                }
+                var discount = root.TryGetProperty("DiscountToman", out var discountElement) && discountElement.ValueKind == JsonValueKind.Number
+                    ? discountElement.GetInt64() : 0L;
+                output.AppendLine($"جمع اقلام: {subtotal:N0} تومان | تخفیف: {discount:N0} تومان | جمع فاکتور: {Math.Max(0, subtotal - discount):N0} تومان");
             }
-            output.AppendLine("تخفیف (تومان): " + Get(root, "DiscountToman"));
+            output.AppendLine("تخفیف ثبت‌شده (تومان): " + Get(root, "DiscountToman"));
             if (root.TryGetProperty("PendingManualPayments", out var allocations) && allocations.ValueKind == JsonValueKind.Array)
             {
                 output.AppendLine("ترکیب پرداخت ذخیره‌شده:");
@@ -252,6 +263,25 @@ public sealed class ManagerRecoveryReviewWindow : Window
         {
             MessageBox.Show(ex.Message, "ثبت یادداشت ناموفق بود", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
+    }
+
+    private static string DescribeVariant(long variantId)
+    {
+        using var db = App.Database.OpenConnection();
+        using var cmd = db.CreateCommand();
+        cmd.CommandText = """
+            SELECT p.name,v.barcode,v.size,v.color,v.stock_quantity,v.is_active,p.is_active
+            FROM variants v JOIN products p ON p.id=v.product_id WHERE v.id=$id
+            """;
+        cmd.Parameters.AddWithValue("$id", variantId);
+        using var reader = cmd.ExecuteReader();
+        if (!reader.Read()) return $"شناسه تنوع {variantId} | کالا در پایگاه داده پیدا نشد";
+        var attributes = string.Join(" / ", new[] {
+            reader.IsDBNull(3) ? null : reader.GetString(3),
+            reader.IsDBNull(2) ? null : reader.GetString(2)
+        }.Where(x => !string.IsNullOrWhiteSpace(x)));
+        var state = reader.GetInt32(5) == 1 && reader.GetInt32(6) == 1 ? "فعال" : "غیرفعال";
+        return $"کالا: {reader.GetString(0)} | بارکد: {reader.GetString(1)} | ویژگی: {attributes} | موجودی فعلی: {reader.GetInt32(4)} | {state}";
     }
 
     private static string Get(JsonElement element, string property) =>
