@@ -260,6 +260,20 @@ public sealed class SalesService(PosDatabase database)
         if (retry) { cmd.Parameters.AddWithValue("$sale", saleId!.Value); cmd.Parameters.AddWithValue("$amount", amount); }
         var count = Convert.ToInt64(cmd.ExecuteScalar());
         if (retry ? count != 1 : count != 0) throw new InvalidOperationException("Manual card evidence is missing, mismatched, or already used.");
+
+        // A manager-approved recovery reserves its reference until the same operation is finalized.
+        // Permit only the exact approval being committed; block every competing sale/recovery.
+        using var reserved = db.CreateCommand();
+        reserved.Transaction = tx;
+        reserved.CommandText = """
+            SELECT COUNT(*) FROM manual_payment_recovery_approvals
+            WHERE (operation_key=$op OR bank_reference=$ref COLLATE NOCASE)
+              AND NOT (operation_key=$op AND bank_reference=$ref COLLATE NOCASE)
+            """;
+        reserved.Parameters.AddWithValue("$op", operationKey);
+        reserved.Parameters.AddWithValue("$ref", reference);
+        if (Convert.ToInt64(reserved.ExecuteScalar()) != 0)
+            throw new InvalidOperationException("شماره پیگیری یا شناسه عملیات برای یک بازیابی تأییدشده دیگر رزرو شده است؛ ثبت این فروش متوقف شد.");
     }
 
     private static void ValidateCardEvidence(SqliteConnection db, SqliteTransaction tx, long? saleId, VerifiedCardApproval approval, bool retry)
