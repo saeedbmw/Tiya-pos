@@ -124,7 +124,7 @@ Check(Manual("manual-ok","AB12-3456")==manualInvoice,"normalized identical manua
 Check(Scalar("SELECT COUNT(*) FROM manual_card_sale_evidence WHERE operation_key='manual-ok' AND bank_reference='AB12-3456' AND amount_toman=100")==1,"manual reference persisted with manual evidence table");
 Check(Scalar("SELECT COUNT(*) FROM sale_payments p JOIN sales s ON s.id=p.sale_id WHERE s.operation_key='manual-ok' AND p.status='ثبت_دستی_بدون_تأیید_دستگاه'")==1,"manual payment remains operator attested");
 Check(Scalar("SELECT COUNT(*) FROM verified_card_sale_evidence WHERE operation_key='manual-ok'")==0,"manual sale never creates verified provider evidence");
-Check(Scalar("SELECT COUNT(*) FROM manual_card_sale_evidence WHERE operation_key='manual-ok' AND recorded_by='admin'")==1,"manual evidence records operator");
+Check(Scalar("SELECT COUNT(*) FROM manual_card_sale_evidence WHERE operation_key='manual-ok' AND recorded_by='qa'")==1,"manual evidence records operator");
 Reject(()=>Manual("manual-ok","DIFFERENT99"),"changed manual reference rejected on retry");
 Reject(()=>Manual("manual-replay","ab12-3456"),"manual reference replay across operations rejected");
 Check(Scalar("SELECT COUNT(*) FROM sales WHERE operation_key='manual-replay'")==0,"manual replay creates no sale");
