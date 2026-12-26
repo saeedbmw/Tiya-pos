@@ -442,6 +442,7 @@ var restoredAmountOnly = recovery.Deserialize<RecoveryTestPayload>(amountOnlySna
 Check(restoredAmountOnly is not null && restoredAmountOnly.Lines.Length == 1 && restoredAmountOnly.OperationKey == "recover-amount-only-001" && restoredAmountOnly.PendingManualReference is null && restoredAmountOnly.PendingManualAmount == 100, "amount-only in-flight card marker survives durable save and restart deserialization");
 Check(SalesRecoverySnapshotPolicy.MustPreserveWhenCartIsEmpty(restoredAmountOnly?.PendingManualReference is not null, restoredAmountOnly?.PendingManualAmount is not null, false), "recovered amount-only marker cannot be cleared by empty-cart cleanup");
 Check(!SalesRecoveryManualPaymentPolicy.IsValid(100, null), "amount-only manual attempt requires manager review");
+Check(!SalesRecoveryManualPaymentPolicy.RequiresManagerReviewAfterRecovery(true), "manager approval is not a prerequisite for seller-attested manual-payment recovery");
 Check(!SalesRecoveryManualPaymentPolicy.IsValid(100, "   "), "blank manual reference requires manager review");
 Check(!SalesRecoveryManualPaymentPolicy.IsValid(null, "AB12-3456"), "manual reference without a durable amount requires manager review");
 Check(!SalesRecoveryManualPaymentPolicy.IsValid(0, "AB12-3456"), "zero manual recovery amount requires manager review");
@@ -482,10 +483,21 @@ Check(Scalar($"SELECT COUNT(*) FROM sale_recovery_audit a JOIN sales s ON s.id=a
 Check(service.CommitManualCardSale(new[] { line }, 0, sellerManualRecoveryPayments, sellerManualRecoveryOperation,
     "SELLER-7788", null, shift, "qa", sellerManualRecoveryContext) == sellerManualRecoveryInvoice,
     "seller-attested recovered payment retry returns the original invoice without a second sale");
+var otherSellerCannotRetry = false;
+try { _ = service.CommitManualCardSale(new[] { line }, 0, sellerManualRecoveryPayments, sellerManualRecoveryOperation,
+    "SELLER-7788", null, managerShift, "qa-manager", sellerManualRecoveryContext); }
+catch (UnauthorizedAccessException) { otherSellerCannotRetry = true; }
+Check(otherSellerCannotRetry, "another seller cannot retry the original seller's recovered manual-card invoice");
 var reportsService = new ReportsService(db);
 var todayReport = DateOnly.FromDateTime(DateTime.UtcNow);
 Check(reportsService.GetRecoveredInvoices(todayReport, todayReport, managerAuditSession).Any(x => x.InvoiceNumber == sellerManualRecoveryInvoice),
     "manager daily report can inspect seller-attested recovered invoices");
+var weekStartReport = todayReport.AddDays(-(((int)DateTime.UtcNow.DayOfWeek + 6) % 7));
+Check(reportsService.GetRecoveredInvoices(weekStartReport, todayReport, managerAuditSession).Any(x => x.InvoiceNumber == sellerManualRecoveryInvoice),
+    "manager weekly report can inspect recovered invoices");
+var monthStartReport = new DateOnly(todayReport.Year, todayReport.Month, 1);
+Check(reportsService.GetRecoveredInvoices(monthStartReport, todayReport, managerAuditSession).Any(x => x.InvoiceNumber == sellerManualRecoveryInvoice),
+    "manager monthly report can inspect recovered invoices");
 var sellerReportDenied = false;
 try { _ = reportsService.GetRecoveredInvoices(todayReport, todayReport, new UserSession(sellerUserId, "qa", "QA", "seller")); }
 catch (UnauthorizedAccessException) { sellerReportDenied = true; }
