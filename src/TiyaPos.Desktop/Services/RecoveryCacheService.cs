@@ -62,7 +62,7 @@ public sealed class RecoveryCacheService(PosDatabase database)
         if (!DateTime.TryParseExact(value, "yyyy-MM-dd HH:mm:ss",
             System.Globalization.CultureInfo.InvariantCulture,
             System.Globalization.DateTimeStyles.None, out var updated))
-            throw new InvalidDataException("زمان ذخیره عملیات بازیابی خراب یا نامعتبر است؛ این رکورد را بدون بررسی مدیر پاک نکنید.");
+            throw new System.IO.InvalidDataException("زمان ذخیره عملیات بازیابی خراب یا نامعتبر است؛ این رکورد را بدون بررسی مدیر پاک نکنید.");
         return updated;
     }
 
