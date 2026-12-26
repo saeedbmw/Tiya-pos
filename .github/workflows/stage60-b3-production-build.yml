@@ -17,3 +17,5 @@ jobs:
         run: dotnet restore src/TiyaPos.Desktop/TiyaPos.Desktop.csproj
       - name: Build desktop
         run: dotnet build src/TiyaPos.Desktop/TiyaPos.Desktop.csproj --configuration Release --no-restore
+      - name: Run production SQLite integration
+        run: dotnet run --configuration Release --project tests/Stage60.ProductionSales/Stage60.ProductionSales.csproj
