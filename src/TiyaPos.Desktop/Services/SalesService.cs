@@ -85,8 +85,7 @@ public sealed class SalesService(PosDatabase database)
             {
                 var first = group.First();
                 var quantity = group.Aggregate(0, (sum, line) => checked(sum + line.Quantity));
-                var variant = first.Variant with { StockQuantity = Math.Max(first.AvailableStock, quantity) };
-                return new CartLine { Variant = variant, Quantity = quantity };
+                return CartLine.ForCommit(first.Variant, quantity);
             }).ToArray();
         }
         catch (OverflowException)
