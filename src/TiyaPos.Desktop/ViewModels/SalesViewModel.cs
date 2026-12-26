@@ -196,9 +196,23 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
             if (_activeShiftId is null) throw new InvalidOperationException("برای ثبت فروش ابتدا باید شیفت خود را از دکمه «شیفت و صندوق» باز کنید.");
             var paidTotal = Total;
             var invoice = _sales.CommitSale(Cart.ToArray(), Discount, payments, _operationKey, SelectedCustomer?.Id, _activeShiftId, App.CurrentUser.Username);
-            if (_openCartId is not null) _openCarts.Delete(_openCartId);
-            _openCartId = null; Cart.Clear(); Discount = 0; _recovery.Clear(_recoveryKey); RefreshOpenCarts(); _operationKey = Guid.NewGuid().ToString("N"); Search(); SelectedCustomer = null; Status = $"فاکتور {invoice} با موفقیت ثبت شد.";
-            MessageBox.Show($"فاکتور {invoice} ثبت شد.\nمبلغ: {Money(paidTotal)} تومان\nروش‌ها: {string.Join("، ", payments.Select(x => $"{x.Method}: {Money(x.AmountToman)}"))}", "ثبت فروش", MessageBoxButton.OK, MessageBoxImage.Information);
+            // The sale is already committed. Never report a cleanup failure as a failed payment.
+            var completedCartId = _openCartId;
+            _openCartId = null;
+            _operationKey = Guid.NewGuid().ToString("N");
+            Cart.Clear(); Discount = 0; SelectedCustomer = null;
+            string? cleanupError = null;
+            try
+            {
+                if (completedCartId is not null) _openCarts.Delete(completedCartId);
+                _recovery.Clear(_recoveryKey);
+                RefreshOpenCarts();
+                Search();
+            }
+            catch (Exception ex) { cleanupError = ex.Message; }
+            Status = cleanupError is null ? $"فاکتور {invoice} با موفقیت ثبت شد." : $"فاکتور {invoice} ثبت شد؛ پاک‌سازی سبد نیاز به بررسی دارد.";
+            var warning = cleanupError is null ? "" : $"\nهشدار: فروش ثبت شده است. پاک‌سازی سبد ناموفق بود؛ قبل از استفاده مجدد از سبد ذخیره‌شده بررسی کنید.\n{cleanupError}";
+            MessageBox.Show($"فاکتور {invoice} ثبت شد.\nمبلغ: {Money(paidTotal)} تومان\nروش‌ها: {string.Join("، ", payments.Select(x => $"{x.Method}: {Money(x.AmountToman)}"))}{warning}", "ثبت فروش", MessageBoxButton.OK, cleanupError is null ? MessageBoxImage.Information : MessageBoxImage.Warning);
         }
         catch (Exception ex) { Status = ex.Message; MessageBox.Show(ex.Message, "ثبت فروش ناموفق", MessageBoxButton.OK, MessageBoxImage.Warning); }
     }
