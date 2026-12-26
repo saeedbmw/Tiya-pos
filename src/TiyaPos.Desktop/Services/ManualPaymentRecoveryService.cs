@@ -109,7 +109,8 @@ public sealed class ManualPaymentRecoveryService(PosDatabase database)
                 throw new InvalidOperationException("این عملیات قبلاً به فاکتور تبدیل شده است؛ تأیید یا ثبت مجدد مجاز نیست.");
         }
 
-        foreach (var line in payload.Lines)
+        foreach (var line in payload.Lines.GroupBy(x => x.VariantId)
+            .Select(group => (VariantId: group.Key, Quantity: group.Sum(x => x.Quantity))))
         {
             using var stock = db.CreateCommand();
             stock.Transaction = tx;
