@@ -34,6 +34,11 @@ public sealed class RecoveryReviewService(PosDatabase database)
         var updatedAt = reader.GetString(2);
         reader.Close();
 
+        // Recovery review notes are scoped to unfinished sales carts only.
+        // Reject other recovery payload types before writing any audit record.
+        if (!string.Equals(operationType, "sales-cart", StringComparison.Ordinal))
+            throw new InvalidOperationException("یادداشت تطبیق فقط برای عملیات بازیابی سبد فروش مجاز است.");
+
         var details = JsonSerializer.Serialize(new
         {
             cacheKey,
