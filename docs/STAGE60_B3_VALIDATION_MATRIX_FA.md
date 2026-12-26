@@ -6,20 +6,21 @@
 
 - شاخه: `qa/stage60-b3-sales-simulation`
 - محدوده فعال: Stage 60 – B3
-- HEAD فعلی شاخه در آخرین بررسی: `dda9fbd056abb615a146dce49c0d8053df91ad6e`.
-- هر دو workflow روی همین HEAD با موفقیت کامل شدند.
+- HEAD تأییدشده در آخرین بررسی: `ba4443a433a92b3eec2c064fa21d3fded7c8d0f9`.
+- هر دو workflow مربوط به Stage 60 روی همین HEAD با نتیجه `success` و وضعیت `completed` ثبت شده‌اند.
+- Stage 60 همچنان باز است؛ CI خودکار جای آزمون تعاملی WPF و سخت‌افزار فیزیکی را نمی‌گیرد.
 - Stage 61 تا زمان تکمیل و تأیید Stage 60 شروع نمی‌شود.
 
 ## آخرین اجرای تأییدشده CI
 
-روی HEAD فعلی `dda9fbd056abb615a146dce49c0d8053df91ad6e`، هر دو workflow با نتیجه موفق تکمیل شدند:
+روی HEAD فعلی `ba4443a433a92b3eec2c064fa21d3fded7c8d0f9`، هر دو workflow با نتیجه موفق و وضعیت تکمیل‌شده ثبت شده‌اند:
 
 | کنترل | شناسه اجرای GitHub Actions | نتیجه |
 |---|---:|---|
-| Production Build، Restore، Build دسکتاپ و Production SQLite integration | [52018343685](https://github.com/saeedbmw/Tiya-pos/actions/runs/52018343685) | موفق |
-| Stage60 B3 Sales Simulation و Hardware Smoke Simulation | [52018343805](https://github.com/saeedbmw/Tiya-pos/actions/runs/52018343805) | موفق |
+| Production Build، Restore، Build دسکتاپ و Production SQLite integration | [52018492620](https://github.com/saeedbmw/Tiya-pos/actions/runs/52018492620) | موفق |
+| Stage60 B3 Sales Simulation و Hardware Smoke Simulation | [52018492604](https://github.com/saeedbmw/Tiya-pos/actions/runs/52018492604) | موفق |
 
-تمام مراحل jobهای هر دو اجرا موفق بودند. این نتایج فقط شواهد خودکار CI هستند؛ Hardware Smoke همچنان شبیه‌سازی است و جای آزمون WPF یا دستگاه‌های فیزیکی را نمی‌گیرد.
+تمام مراحل jobهای هر دو اجرا موفق بودند. این نتایج فقط شواهد خودکار CI هستند؛ Hardware Smoke همچنان شبیه‌سازی است و جای آزمون تعاملی WPF یا دستگاه‌های فیزیکی را نمی‌گیرد.
 
 ## تغییرات و شواهد تست
 
