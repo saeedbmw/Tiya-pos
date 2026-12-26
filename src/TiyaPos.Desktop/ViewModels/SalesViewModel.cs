@@ -373,7 +373,11 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
             if (Cart.Count == 0)
             {
                 // An empty in-memory cart must never erase evidence of a previously attested manual payment.
-                if (!SalesRecoverySnapshotPolicy.MustPreserveWhenCartIsEmpty(_pendingManualReference is not null, _pendingManualAmount is not null, _manualRecoveryNeedsReview)) _recovery.Clear(_recoveryKey);
+                if (!SalesRecoverySnapshotPolicy.MustPreserveWhenCartIsEmpty(_pendingManualReference is not null, _pendingManualAmount is not null, _manualRecoveryNeedsReview))
+                {
+                    _recovery.Clear(_recoveryKey);
+                    _saleRecoveryContext = null; // An emptied recovered cart must not tag a later, unrelated sale.
+                }
                 return true;
             }
             var payload = new SalesRecoveryPayload(Cart.Select(x => new RecoveryLine(x.Variant.Id, x.Quantity)).ToList(), Discount, _operationKey, SelectedCustomer?.Id, _pendingManualReference, _pendingManualAmount, _saleRecoveryContext);
