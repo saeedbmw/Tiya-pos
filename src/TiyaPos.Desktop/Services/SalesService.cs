@@ -104,7 +104,7 @@ public sealed class SalesService(PosDatabase database)
         using var db = database.OpenConnection(); using var tx = db.BeginTransaction();
         if (manualReference is not null && recovery?.RequiresManagerPaymentApproval == true)
             ValidateManualPaymentRecoveryApproval(db, tx, recovery, operationKey, manualReference,
-                payments.Single(x => x.Method == "کارتخوان").AmountToman, payments, total);
+                payments.Single(x => x.Method == "کارتخوان").AmountToman, payments, total, lines, discountToman, customerId);
         // Idempotent retry: if the previous commit succeeded but the caller did not receive
         // the response, return the original invoice only when the submitted sale is identical.
         using (var prior = db.CreateCommand())
@@ -257,7 +257,7 @@ public sealed class SalesService(PosDatabase database)
     private static void ValidateManualPaymentRecoveryApproval(
         SqliteConnection db, SqliteTransaction tx, SaleRecoveryContext recovery,
         string operationKey, string reference, long cardAmount, IReadOnlyList<TiyaPos.PaymentAllocation> payments,
-        long totalToman)
+        long totalToman, IReadOnlyCollection<CartLine> lines, long discountToman, long? customerId)
     {
         if (recovery.ActorRole != "manager" || recovery.ActorUserId <= 0
             || string.IsNullOrWhiteSpace(recovery.ActorUsername) || string.IsNullOrWhiteSpace(recovery.SourceId))
@@ -266,7 +266,7 @@ public sealed class SalesService(PosDatabase database)
         using var cmd = db.CreateCommand();
         cmd.Transaction = tx;
         cmd.CommandText = """
-            SELECT operation_key,bank_reference,card_amount_toman,payments_json,total_toman,
+            SELECT payload_sha256,operation_key,bank_reference,card_amount_toman,payments_json,total_toman,
                    manager_user_id,manager_username,review_note
             FROM manual_payment_recovery_approvals WHERE cache_key=$key
             """;
@@ -274,15 +274,64 @@ public sealed class SalesService(PosDatabase database)
         using var reader = cmd.ExecuteReader();
         if (!reader.Read())
             throw new InvalidOperationException("تأیید دائمی مدیر برای این بازیابی پیدا نشد؛ ثبت فروش مسدود است.");
-        var approvedOperation = reader.GetString(0);
-        var approvedReference = reader.GetString(1);
-        var approvedCardAmount = reader.GetInt64(2);
-        var approvedPaymentsJson = reader.GetString(3);
-        var approvedTotal = reader.GetInt64(4);
-        var approvedManagerId = reader.GetInt64(5);
-        var approvedManagerUsername = reader.GetString(6);
-        var approvedNote = reader.GetString(7);
+        var approvedHash = reader.GetString(0);
+        var approvedOperation = reader.GetString(1);
+        var approvedReference = reader.GetString(2);
+        var approvedCardAmount = reader.GetInt64(3);
+        var approvedPaymentsJson = reader.GetString(4);
+        var approvedTotal = reader.GetInt64(5);
+        var approvedManagerId = reader.GetInt64(6);
+        var approvedManagerUsername = reader.GetString(7);
+        var approvedNote = reader.GetString(8);
         reader.Close();
+
+        string snapshotJson;
+        using (var snapshot = db.CreateCommand())
+        {
+            snapshot.Transaction = tx;
+            snapshot.CommandText = "SELECT payload_json FROM recovery_cache WHERE cache_key=$key AND operation_type='sales-cart'";
+            snapshot.Parameters.AddWithValue("$key", recovery.SourceId);
+            snapshotJson = Convert.ToString(snapshot.ExecuteScalar())
+                ?? throw new InvalidOperationException("snapshot اصلی بازیابی پیدا نشد؛ ثبت نهایی متوقف است.");
+        }
+        var snapshotHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+            System.Text.Encoding.UTF8.GetBytes(snapshotJson)));
+        if (!string.Equals(snapshotHash, approvedHash, StringComparison.Ordinal))
+            throw new InvalidOperationException("snapshot پس از تأیید مدیر تغییر کرده است؛ ثبت نهایی متوقف شد.");
+
+        try
+        {
+            using var json = System.Text.Json.JsonDocument.Parse(snapshotJson);
+            var root = json.RootElement;
+            if (root.GetProperty("OperationKey").GetString() != operationKey
+                || root.GetProperty("PendingManualAmount").GetInt64() != cardAmount
+                || root.GetProperty("DiscountToman").GetInt64() != discountToman)
+                throw new InvalidOperationException("شناسه عملیات، مبلغ پرداخت یا تخفیف با snapshot تأییدشده مطابقت ندارد.");
+            long? snapshotCustomerId = root.TryGetProperty("CustomerId", out var customer)
+                && customer.ValueKind == System.Text.Json.JsonValueKind.Number ? customer.GetInt64() : null;
+            if (snapshotCustomerId != customerId)
+                throw new InvalidOperationException("مشتری فاکتور با snapshot تأییدشده مطابقت ندارد.");
+
+            var snapshotLines = root.GetProperty("Lines").EnumerateArray().Select(line =>
+            {
+                if (!line.TryGetProperty("UnitPriceToman", out var price) || price.ValueKind != System.Text.Json.JsonValueKind.Number)
+                    throw new InvalidOperationException("قیمت زمان فروش در snapshot تأییدشده موجود نیست.");
+                return (VariantId: line.GetProperty("VariantId").GetInt64(),
+                    Quantity: line.GetProperty("Quantity").GetInt32(), UnitPrice: price.GetInt64());
+            }).GroupBy(x => (x.VariantId, x.UnitPrice))
+              .Select(group => (group.Key.VariantId, Quantity: group.Sum(x => x.Quantity), group.Key.UnitPrice))
+              .OrderBy(x => x.VariantId).ThenBy(x => x.UnitPrice).ThenBy(x => x.Quantity).ToArray();
+            var committedLines = lines.Select(line => (VariantId: line.Variant.Id, Quantity: line.Quantity, UnitPrice: line.UnitPrice))
+                .GroupBy(x => (x.VariantId, x.UnitPrice))
+                .Select(group => (group.Key.VariantId, Quantity: group.Sum(x => x.Quantity), group.Key.UnitPrice))
+                .OrderBy(x => x.VariantId).ThenBy(x => x.UnitPrice).ThenBy(x => x.Quantity).ToArray();
+            if (!snapshotLines.SequenceEqual(committedLines))
+                throw new InvalidOperationException("اقلام، تعداد یا قیمت واحد با snapshot تأییدشده مدیر مطابقت ندارد.");
+        }
+        catch (System.Text.Json.JsonException ex)
+        {
+            throw new InvalidOperationException("snapshot تأییدشده قابل خواندن نیست؛ ثبت نهایی متوقف شد.", ex);
+        }
 
         var approvedPayments = System.Text.Json.JsonSerializer.Deserialize<List<TiyaPos.PaymentAllocation>>(approvedPaymentsJson);
         var samePayments = approvedPayments is not null
