@@ -27,7 +27,8 @@ db.Initialize();
 long Scalar(string sql) { using var c=db.OpenConnection(); using var q=c.CreateCommand(); q.CommandText=sql; return Convert.ToInt64(q.ExecuteScalar()); }
 void Exec(string sql) { using var c=db.OpenConnection(); using var q=c.CreateCommand(); q.CommandText=sql; q.ExecuteNonQuery(); }
 void Check(bool ok,string name) { if(!ok) throw new Exception("FAIL: "+name); Console.WriteLine("PASS | "+name); }
-void Reject(Action a,string name) { try { a(); } catch(InvalidOperationException) { Check(true,name); return; } throw new Exception("FAIL: "+name); }\nvoid RejectType<T>(Action a,string name) where T:Exception { try { a(); } catch(T) { Check(true,name); return; } throw new Exception("FAIL: "+name); }
+void Reject(Action a,string name) { try { a(); } catch(InvalidOperationException) { Check(true,name); return; } throw new Exception("FAIL: "+name); }
+void RejectType<T>(Action a,string name) where T:Exception { try { a(); } catch(T) { Check(true,name); return; } throw new Exception("FAIL: "+name); }
 
 // Recovery line normalization: duplicate variants must be combined before stock validation.
 var normalizedRecoveryLines = SalesRecoveryLinePolicy.Normalize(new[] { (VariantId: 7L, Quantity: 2), (VariantId: 7L, Quantity: 3), (VariantId: 8L, Quantity: 1) });
