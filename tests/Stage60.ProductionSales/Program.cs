@@ -569,6 +569,33 @@ catch (InvalidOperationException) { competingReferenceRejected = true; }
 Check(competingReferenceRejected && Scalar("SELECT COUNT(*) FROM sales WHERE operation_key='qa-competing-payment-operation'") == 0,
     "manager-approved receipt reference is reserved against competing sales");
 
+recovery.Save(approvalCacheKey, "sales-cart", new
+{
+    Lines = new[] { new { VariantId = id, Quantity = 2, UnitPriceToman = approvalPrice / 2 } },
+    DiscountToman = 0L,
+    OperationKey = approvalOperationKey,
+    CustomerId = (long?)null,
+    PendingManualReference = "SELLER-1234",
+    PendingManualAmount = approvalPrice - 20,
+    Recovery = (SaleRecoveryContext?)null,
+    PendingManualPayments = new[]
+    {
+        new TiyaPos.PaymentAllocation("نقدی", 20),
+        new TiyaPos.PaymentAllocation("کارتخوان", approvalPrice - 20)
+    }
+});
+var changedSnapshotRejected = false;
+try
+{
+    service.CommitManualCardSale(new[] { line }, 0, managerApprovedPayment.Payments,
+        managerApprovedPayment.OperationKey, managerApprovedPayment.BankReference, null, shift, "qa",
+        managerApprovedPayment.RecoveryContext);
+}
+catch (InvalidOperationException) { changedSnapshotRejected = true; }
+Check(changedSnapshotRejected && Scalar($"SELECT COUNT(*) FROM sales WHERE operation_key='{approvalOperationKey}'") == 0,
+    "sale transaction rejects a recovery snapshot changed after manager approval");
+recovery.Save(approvalCacheKey, "sales-cart", approvalPayload);
+
 var alteredApprovedLinesRejected = false;
 var alteredPriceLine = new CartLine { Variant = line.Variant with { SalePriceToman = approvalPrice / 2 }, Quantity = 2 };
 try
