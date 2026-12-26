@@ -1,0 +1,39 @@
+# TIYA POS — Project Status
+
+Updated: 2026-12-26
+
+## GitHub
+- Repository: https://github.com/saeedbmw/Tiya-pos
+- Visibility: private
+- Connected account permissions: admin, maintain, pull, push, triage.
+- Default branch: `main` (left unchanged).
+- Existing source branch: `import/stage60-wip4` (left unchanged).
+- Historical archive branch: `import/previous-account-history`.
+- No commit was made to `main`.
+
+## Source and stages
+- Stage57 Library ZIP integrity and SHA-256 were checked.
+- Stage59 transfer package and embedded source ZIP integrity and SHA-256 were checked.
+- Stage60 WIP4 is present in the repository as a ZIP archive; its own README reports 182 entries and marks it WIP.
+- Historical stage ZIP binaries have not been bulk-uploaded to GitHub.
+- Stage58 standalone source archive was not found in the Library listing.
+- `source/latest/` is intentionally not populated with an unverified or incomplete source snapshot.
+
+## App.xaml.cs comparison
+The Stage57 archive, Stage59 candidate archive, and Stage60 WIP4 branch file contain identical text for `src/TiyaPos.Desktop/App.xaml.cs`. GitHub's Stage60 blob SHA is `cdc653003612082465d717fc1c16b3f6cbd08cd5`. The file is not present at the same path on `main`; main currently contains only the initial repository files.
+
+## Testing status
+- Stage57 ZIP CRC: passed.
+- Stage59 outer and inner ZIP CRC: passed.
+- Stage59 report: 54/54 script-level checks across Stages57–59; 19 XML/XAML/project files parsed.
+- These do not establish a successful .NET build or WPF runtime.
+- No Windows Release build or WPF launch was executed in this GitHub transfer session.
+- Hardware, printer, payment terminal, power-loss recovery, and real-store testing remain open.
+
+## Current blockers
+1. Binary transfer of Library ZIPs into GitHub.
+2. Resolve and verify Stage01–24 Greek archive mapping.
+3. Verify Stage25 duplicate archive.
+4. Locate a real Stage58 source artifact.
+5. Extract and diff Stage59 vs Stage60 WIP4.
+6. Build and run on the target Windows environment before release claims.
