@@ -78,11 +78,11 @@ Check(Scalar("SELECT COUNT(*) FROM sales WHERE operation_key='card-rollback'")==
 Exec($"UPDATE variants SET stock_quantity={stock-3} WHERE id={id}");
 Check(!string.IsNullOrWhiteSpace(Verified("card-rollback",Approval("card-rollback",100,"sim-provider-rollback"))),"rolled-back evidence can be retried after stock recovery");
 // Exercise the actual post-commit receipt seam with a recording callback, never a physical printer.
-var receiptMethod=typeof(SalesService).GetMethod("CommitVerifiedCardSaleWithReceipt",BindingFlags.Instance|BindingFlags.NonPublic)!;
-string WithReceipt(string key, VerifiedCardApproval approval, Action<string> callback)
+var receiptMethod=typeof(SalesService).GetMethod("CommitVerifiedCardSaleWithReceipt",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic)!;
+string WithReceipt(string key, object approval, Action<string> callback)
 {
     try { return (string)receiptMethod.Invoke(service,new object?[]{new[]{line},0,card,key,approval,null,shift,"qa",callback})!; }
-    catch(TargetInvocationException ex) { throw ex.InnerException!; }
+    catch(System.Reflection.TargetInvocationException ex) { throw ex.InnerException!; }
 }
 var issued=new List<string>();
 Reject(()=>WithReceipt("receipt-decline",Approval("receipt-decline",99,"sim-receipt-decline"),issued.Add),"invalid approval cannot issue receipt");
