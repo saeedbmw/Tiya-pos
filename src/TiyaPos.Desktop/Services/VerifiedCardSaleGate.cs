@@ -7,6 +7,11 @@ internal sealed record VerifiedCardApproval(string OperationKey, long AmountToma
 
 internal static class VerifiedCardSaleGate
 {
+    // SQLite NOCASE folds ASCII only. Reject non-ASCII/control characters and
+    // surrounding whitespace rather than silently normalizing provider evidence.
+    private static bool IsValidProviderId(string? id) =>
+        id is { Length: > 0 and <= 128 } && id.All(c => c >= '!' && c <= '~');
+
     internal static string Commit(string operationKey, long amountToman, VerifiedCardApproval? approval, Func<string> commitSale)
     {
         if (string.IsNullOrWhiteSpace(operationKey) || operationKey.Length > 128)
@@ -16,7 +21,7 @@ internal static class VerifiedCardSaleGate
         if (approval is null ||
             !StringComparer.Ordinal.Equals(operationKey, approval.OperationKey) ||
             approval.AmountToman != amountToman ||
-            string.IsNullOrWhiteSpace(approval.ProviderTransactionId))
+            !IsValidProviderId(approval.ProviderTransactionId))
             throw new InvalidOperationException("Verified card approval is required.");
         ArgumentNullException.ThrowIfNull(commitSale);
         return commitSale();
