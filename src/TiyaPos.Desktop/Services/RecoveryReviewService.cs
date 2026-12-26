@@ -11,8 +11,8 @@ public sealed class RecoveryReviewService(PosDatabase database)
 {
     public void RecordReviewNote(UserSession actor, string cacheKey, string note)
     {
-        if (actor is null || !actor.IsManager)
-            throw new UnauthorizedAccessException("ثبت یادداشت تطبیق فقط برای مدیر مجاز است.");
+        if (actor is null || !actor.IsManager || string.IsNullOrWhiteSpace(actor.Username))
+            throw new UnauthorizedAccessException("ثبت یادداشت تطبیق فقط برای مدیر معتبر مجاز است.");
         if (string.IsNullOrWhiteSpace(cacheKey))
             throw new ArgumentException("شناسه عملیات بازیابی الزامی است.", nameof(cacheKey));
 
