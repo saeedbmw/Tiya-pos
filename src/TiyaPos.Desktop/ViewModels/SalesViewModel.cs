@@ -28,6 +28,8 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
     private string _status = "آماده ثبت فروش";
     private string _operationKey = Guid.NewGuid().ToString("N");
     private CustomerRecord? _selectedCustomer;
+    private string? _pendingManualReference;
+    private long? _pendingManualAmount;
     public CustomerRecord? SelectedCustomer { get => _selectedCustomer; private set { _selectedCustomer = value; OnPropertyChanged(); OnPropertyChanged(nameof(CustomerDisplay)); } }
     public string CustomerDisplay => SelectedCustomer is null ? "بدون مشتری انتخاب‌شده" : $"{SelectedCustomer.FullName} | {SelectedCustomer.Mobile}";
     private readonly CustomerService _customerService;
@@ -198,18 +200,32 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
             {
                 var cardAmount = payments.Single(p => p.Method == "کارتخوان").AmountToman;
                 if (cardAmount <= 0) throw new InvalidOperationException("مبلغ کارتخوان باید مثبت باشد.");
-                var panel = new System.Windows.Controls.StackPanel { Margin = new Thickness(20) };
-                panel.Children.Add(new System.Windows.Controls.TextBlock { Text = $"مبلغ {Money(cardAmount)} تومان را دستی روی کارتخوان وارد کنید. فقط پس از مشاهده رسید موفق، شماره پیگیری را وارد کنید.", TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0,0,0,12) });
-                var referenceBox = new System.Windows.Controls.TextBox { MinWidth = 300, Margin = new Thickness(0,0,0,12) };
-                panel.Children.Add(referenceBox);
-                var confirmed = new System.Windows.Controls.CheckBox { Content = "رسید موفق را مشاهده کرده‌ام و مبلغ آن صحیح است.", Margin = new Thickness(0,0,0,12) };
-                panel.Children.Add(confirmed);
-                var confirm = new System.Windows.Controls.Button { Content = "تأیید پرداخت دستی", IsDefault = true, Padding = new Thickness(12,6,12,6) };
-                panel.Children.Add(confirm);
-                var dialog = new Window { Title = "پرداخت دستی کارتخوان", Owner = Application.Current.MainWindow, Content = panel, SizeToContent = SizeToContent.WidthAndHeight, WindowStartupLocation = WindowStartupLocation.CenterOwner };
-                confirm.Click += (_, _) => { if (confirmed.IsChecked == true && !string.IsNullOrWhiteSpace(referenceBox.Text)) dialog.DialogResult = true; };
-                if (dialog.ShowDialog() != true) return;
-                manualReference = referenceBox.Text;
+                if (_pendingManualReference is not null)
+                {
+                    if (_pendingManualAmount != cardAmount)
+                        throw new InvalidOperationException("پرداخت دستی نیمه‌تمام با مبلغ انتخاب‌شده مطابقت ندارد. مبلغ قبلی را بازیابی و تطبیق دهید.");
+                    // A previous run already recorded the operator's successful-receipt attestation.
+                    // Never ask the seller to swipe again during recovery.
+                    manualReference = _pendingManualReference;
+                }
+                else
+                {
+                    var panel = new System.Windows.Controls.StackPanel { Margin = new Thickness(20) };
+                    panel.Children.Add(new System.Windows.Controls.TextBlock { Text = $"مبلغ {Money(cardAmount)} تومان را دستی روی کارتخوان وارد کنید. فقط پس از مشاهده رسید موفق، شماره پیگیری را وارد کنید. پس از تأیید، شماره پیگیری برای بازیابی در صورت قطع برنامه ذخیره می‌شود.", TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0,0,0,12) });
+                    var referenceBox = new System.Windows.Controls.TextBox { MinWidth = 300, Margin = new Thickness(0,0,0,12) };
+                    panel.Children.Add(referenceBox);
+                    var confirmed = new System.Windows.Controls.CheckBox { Content = "رسید موفق را مشاهده کرده‌ام و مبلغ آن صحیح است.", Margin = new Thickness(0,0,0,12) };
+                    panel.Children.Add(confirmed);
+                    var confirm = new System.Windows.Controls.Button { Content = "تأیید پرداخت دستی", IsDefault = true, Padding = new Thickness(12,6,12,6) };
+                    panel.Children.Add(confirm);
+                    var dialog = new Window { Title = "پرداخت دستی کارتخوان", Owner = Application.Current.MainWindow, Content = panel, SizeToContent = SizeToContent.WidthAndHeight, WindowStartupLocation = WindowStartupLocation.CenterOwner };
+                    confirm.Click += (_, _) => { if (confirmed.IsChecked == true && !string.IsNullOrWhiteSpace(referenceBox.Text)) dialog.DialogResult = true; };
+                    if (dialog.ShowDialog() != true) return;
+                    manualReference = referenceBox.Text;
+                    _pendingManualReference = manualReference.Trim().ToUpperInvariant();
+                    _pendingManualAmount = cardAmount;
+                    SaveRecoverySnapshot();
+                }
             }
             _activeShiftId = _shiftService.GetOpenShiftId(App.CurrentUser.UserId);
             if (_activeShiftId is null) throw new InvalidOperationException("برای ثبت فروش ابتدا باید شیفت خود را از دکمه «شیفت و صندوق» باز کنید.");
@@ -222,6 +238,8 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
             var completedCartId = _openCartId;
             _openCartId = null;
             _operationKey = Guid.NewGuid().ToString("N");
+            _pendingManualReference = null;
+            _pendingManualAmount = null;
             _restoringRecovery = true;
             try { Cart.Clear(); Discount = 0; SelectedCustomer = null; }
             finally { _restoringRecovery = false; }
@@ -254,7 +272,7 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
     }
 
     private sealed record RecoveryLine(long VariantId, int Quantity);
-    private sealed record SalesRecoveryPayload(List<RecoveryLine> Lines, long DiscountToman, string? OperationKey = null, long? CustomerId = null);
+    private sealed record SalesRecoveryPayload(List<RecoveryLine> Lines, long DiscountToman, string? OperationKey = null, long? CustomerId = null, string? PendingManualReference = null, long? PendingManualAmount = null);
 
     private void SaveRecoverySnapshot()
     {
@@ -262,7 +280,7 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
         try
         {
             if (Cart.Count == 0) { _recovery.Clear(_recoveryKey); return; }
-            var payload = new SalesRecoveryPayload(Cart.Select(x => new RecoveryLine(x.Variant.Id, x.Quantity)).ToList(), Discount, _operationKey, SelectedCustomer?.Id);
+            var payload = new SalesRecoveryPayload(Cart.Select(x => new RecoveryLine(x.Variant.Id, x.Quantity)).ToList(), Discount, _operationKey, SelectedCustomer?.Id, _pendingManualReference, _pendingManualAmount);
             _recovery.Save(_recoveryKey, "sales-cart", payload);
         }
         catch (Exception ex) { Status = "ذخیره موقت عملیات ناموفق بود: " + ex.Message; }
@@ -282,6 +300,8 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
             // before the recovery cache was cleared, retry returns that invoice instead
             // of creating a second sale or decrementing stock again.
             if (!string.IsNullOrWhiteSpace(payload.OperationKey)) _operationKey = payload.OperationKey;
+            _pendingManualReference = payload.PendingManualReference;
+            _pendingManualAmount = payload.PendingManualAmount;
             _restoringRecovery = true;
             using var db = _database.OpenConnection();
             foreach (var line in payload.Lines)
