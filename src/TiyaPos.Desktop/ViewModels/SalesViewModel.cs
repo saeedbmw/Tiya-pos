@@ -134,7 +134,7 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
 
     private void ChangeQuantity(CartLine line, int delta)
     {
-        if (_pendingManualReference is not null) { Status = "پس از تأیید پرداخت کارتخوان، تغییر تعداد اقلام مجاز نیست."; return; }
+        if (_manualRecoveryNeedsReview || _pendingManualReference is not null) { Status = "فاکتور دارای پرداخت دستی قبلی قفل است؛ تغییر تعداد اقلام تا تعیین تکلیف پرداخت مجاز نیست."; return; }
         if (delta < 0 && line.Quantity == 1) Cart.Remove(line);
         else if (delta > 0 && line.Quantity < line.AvailableStock) line.Quantity += delta;
         else if (delta > 0) Status = "موجودی این تنوع کافی نیست.";
