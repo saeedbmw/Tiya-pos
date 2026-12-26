@@ -14,6 +14,9 @@ jobs:
   verify:
     runs-on: windows-latest
     steps:
+      - name: Preserve archive line endings during checkout
+        shell: pwsh
+        run: git config --global core.autocrlf false
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
