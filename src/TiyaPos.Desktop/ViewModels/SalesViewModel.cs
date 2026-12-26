@@ -348,23 +348,26 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
                 else _recovery.Clear(_recoveryKey);
                 return;
             }
+            var hasValidManualPayment = SalesRecoveryManualPaymentPolicy.IsValid(
+                payload.PendingManualAmount, payload.PendingManualReference);
             if (hasPendingManualPayment)
             {
                 _pendingManualReference = payload.PendingManualReference?.Trim().ToUpperInvariant();
                 _pendingManualAmount = payload.PendingManualAmount;
-                if (!SalesRecoveryManualPaymentPolicy.IsValid(payload.PendingManualAmount, _pendingManualReference))
-                {
-                    // Keep the original cart visible for manager reconciliation. The lock remains
-                    // active, so this incomplete attempt can never be checked out or swiped again.
-                    _manualRecoveryNeedsReview = true;
-                    Status = "پرداخت کارتخوان شروع شده اما مبلغ یا شماره پیگیری معتبر و کامل نیست؛ فاکتور برای تطبیق مدیر بازیابی می‌شود و ثبت فروش مسدود می‌ماند.";
-                }
+                // A seller-entered receipt reference is an attestation, not provider verification.
+                // Until the manager's recovery decision policy is approved and implemented,
+                // every recovered manual-payment attempt must remain blocked from checkout.
+                _manualRecoveryNeedsReview =
+                    SalesRecoveryManualPaymentPolicy.RequiresManagerReviewAfterRecovery(hasPendingManualPayment);
+                Status = hasValidManualPayment
+                    ? "رسید موفق پرداخت دستی قبلی ثبت شده است؛ شماره پیگیری و اقلام باید توسط مدیر تطبیق شوند. ثبت فروش تا آن زمان مسدود است."
+                    : "پرداخت کارتخوان شروع شده اما مبلغ یا شماره پیگیری معتبر و کامل نیست؛ فاکتور برای تطبیق مدیر بازیابی می‌شود و ثبت فروش مسدود می‌ماند.";
             }
             var answer = MessageBox.Show(
                 hasPendingManualPayment
-                    ? (_manualRecoveryNeedsReview
-                        ? "برای این فاکتور یک تلاش پرداخت دستی کارتخوان ثبت شده اما اطلاعات رسید کامل یا معتبر نیست. مبلغ و اقلام فاکتور برای تطبیق مدیر بازیابی می‌شوند؛ دوباره کارت نکشید. بازیابی اجباری است و ثبت فروش تا تعیین تکلیف مسدود می‌ماند. ادامه می‌دهید؟"
-                        : "برای این فاکتور پرداخت دستی کارتخوان با رسید موفق ثبت شده است. برای جلوگیری از دریافت دوباره وجه، بازیابی این فاکتور اجباری است و نمی‌توان آن را رد یا حذف کرد. آیا ادامه می‌دهید؟")
+                    ? (hasValidManualPayment
+                        ? "برای این فاکتور شماره پیگیری پرداخت دستی ثبت شده است، اما این اطلاعات تأیید الکترونیکی کارتخوان نیست. بازیابی اجباری است؛ مدیر باید رسید، مبلغ و اقلام را بررسی کند. تا آن زمان ثبت فروش مسدود می‌ماند. ادامه می‌دهید؟"
+                        : "برای این فاکتور یک تلاش پرداخت دستی کارتخوان ثبت شده اما اطلاعات رسید کامل یا معتبر نیست. مبلغ و اقلام فاکتور برای تطبیق مدیر بازیابی می‌شوند؛ دوباره کارت نکشید. بازیابی اجباری است و ثبت فروش تا تعیین تکلیف مسدود می‌ماند.")
                     : "یک سبد فروش نیمه‌تمام از اجرای قبلی پیدا شد. آیا بازیابی شود؟",
                 "بازیابی عملیات نیمه‌تمام",
                 hasPendingManualPayment ? MessageBoxButton.OK : MessageBoxButton.YesNo,
