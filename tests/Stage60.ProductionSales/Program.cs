@@ -569,6 +569,17 @@ catch (InvalidOperationException) { competingReferenceRejected = true; }
 Check(competingReferenceRejected && Scalar("SELECT COUNT(*) FROM sales WHERE operation_key='qa-competing-payment-operation'") == 0,
     "manager-approved receipt reference is reserved against competing sales");
 
+var forgedApprovalRejected = false;
+try
+{
+    service.CommitManualCardSale(new[] { line }, 0, managerApprovedPayment.Payments,
+        "qa-forged-manager-approval-operation", "FORGED1234", null, shift, "qa",
+        managerApprovedPayment.RecoveryContext with { SourceId = "missing-manager-approval" });
+}
+catch (InvalidOperationException) { forgedApprovalRejected = true; }
+Check(forgedApprovalRejected && Scalar("SELECT COUNT(*) FROM sales WHERE operation_key='qa-forged-manager-approval-operation'") == 0,
+    "sale transaction rejects forged manager context without matching immutable approval row");
+
 var finalizedRecoveredManualInvoice = service.CommitManualCardSale(
     new[] { line }, 0, managerApprovedPayment.Payments, managerApprovedPayment.OperationKey,
     managerApprovedPayment.BankReference, null, shift, "qa", managerApprovedPayment.RecoveryContext);
