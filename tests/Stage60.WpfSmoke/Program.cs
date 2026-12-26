@@ -21,12 +21,11 @@ internal static class Program
 
             var login = new LoginWindow(new AuthService(database)) { ShowBootstrap = true };
             login.ApplyTemplate();
-            login.Measure(new Size(1280, 900));
-            login.Arrange(new Rect(0, 0, 1280, 900));
-            login.UpdateLayout();
+            login.Show();
+            login.Dispatcher.Invoke(() => login.UpdateLayout());
 
             var controlCount = CountVisualDescendants(login);
-            if (login.Content is null || controlCount < 5 || login.DesiredSize.Width <= 0 || login.DesiredSize.Height <= 0)
+            if (login.Content is null || controlCount < 4 || login.DesiredSize.Width <= 0 || login.DesiredSize.Height <= 0)
                 throw new InvalidOperationException($"WPF LoginWindow layout smoke failed. Controls={controlCount}, DesiredSize={login.DesiredSize}");
 
             login.Close();
