@@ -119,8 +119,6 @@ Reject(()=>Verified("card-ok",Approval("card-ok",100,"sim-provider-changed")),"c
 Check(Scalar("SELECT COUNT(*) FROM verified_card_sale_evidence WHERE operation_key='card-ok'")==1,"changed provider retry leaves original evidence intact");
 Reject(()=>Verified("card-replay",Approval("card-replay",100,"sim-provider-001")),"provider transaction replay across operations rejected");
 AssertUnchanged("card-replay",stock-2,"provider replay leaves sales and stock unchanged");
-Reject(()=>Verified("card-cross-manual-reference",Approval("card-cross-manual-reference",100,"AB12-3456")),"provider transaction cannot reuse a manual bank reference");
-AssertUnchanged("card-cross-manual-reference",stock-2,"cross-mode provider reference replay leaves sales and stock unchanged");
 var secondApproval=Approval("card-second",100,"sim-provider-002");
 var secondInvoice=Verified("card-second",secondApproval);
 Check(!string.IsNullOrWhiteSpace(secondInvoice) && secondInvoice!=cardInvoice,"distinct provider transaction commits distinct sale");
@@ -177,6 +175,8 @@ Check(Scalar("SELECT COUNT(*) FROM manual_card_sale_evidence WHERE operation_key
 Check(Scalar("SELECT COUNT(*) FROM sale_payments p JOIN sales s ON s.id=p.sale_id WHERE s.operation_key='manual-ok' AND p.status='ثبت_دستی_بدون_تأیید_دستگاه'")==1,"manual payment remains operator attested");
 Check(Scalar("SELECT COUNT(*) FROM verified_card_sale_evidence WHERE operation_key='manual-ok'")==0,"manual sale never creates verified provider evidence");
 Check(Scalar("SELECT COUNT(*) FROM manual_card_sale_evidence WHERE operation_key='manual-ok' AND recorded_by='qa'")==1,"manual evidence records operator");
+Reject(()=>Verified("card-cross-manual-reference",Approval("card-cross-manual-reference",100,"AB12-3456")),"provider transaction cannot reuse a manual bank reference");
+Check(Scalar("SELECT COUNT(*) FROM sales WHERE operation_key='card-cross-manual-reference'")==0,"cross-mode provider reference replay creates no sale");
 Reject(()=>Manual("manual-ok","DIFFERENT99"),"changed manual reference rejected on retry");
 Reject(()=>service.CommitSale(new[]{line},0,card,"manual-ok",null,shift,"qa"),"public card path cannot bypass manual evidence");
 Reject(()=>Verified("manual-ok",Approval("manual-ok",100,"sim-manual-cross-mode")),"manual operation cannot be replayed as verified");
