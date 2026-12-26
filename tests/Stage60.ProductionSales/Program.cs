@@ -221,6 +221,30 @@ recovery.Save("qa-stale-review", "sales-cart", recoveryPayload with { OperationK
 Reject(() => reviewService.RecordReviewNote(managerSession, staleReviewSnapshot, "یادداشت روی نسخه قدیمی عملیات"), "manager review rejects a snapshot changed after it was selected");
 Check(Scalar("SELECT COUNT(*) FROM audit_log WHERE entity_id='qa-stale-review' AND action='recovery_review_note'")==0, "stale manager review creates no audit entry");
 
+// A failed audit insert must roll back the review transaction and leave the
+// selected recovery snapshot intact (no partial audit evidence).
+recovery.Save("qa-rollback-review", "sales-cart", recoveryPayload);
+var rollbackReviewSnapshot = recovery.Get("qa-rollback-review")!;
+Exec("""
+    CREATE TRIGGER qa_abort_recovery_review
+    BEFORE INSERT ON audit_log
+    WHEN NEW.action='recovery_review_note' AND NEW.entity_id='qa-rollback-review'
+    BEGIN
+        SELECT RAISE(ABORT, 'qa forced audit insert failure');
+    END;
+    """);
+RejectType<Microsoft.Data.Sqlite.SqliteException>(
+    () => reviewService.RecordReviewNote(managerSession, rollbackReviewSnapshot, "آزمون بازگشت تراکنش حسابرسی"),
+    "failed audit insert aborts manager review transaction");
+Exec("DROP TRIGGER qa_abort_recovery_review");
+Check(Scalar("SELECT COUNT(*) FROM audit_log WHERE action='recovery_review_note' AND entity_id='qa-rollback-review'")==0,
+    "failed manager review leaves no partial audit entry");
+Check(recovery.Get("qa-rollback-review")?.PayloadJson == rollbackReviewSnapshot.PayloadJson
+    && recovery.Get("qa-rollback-review")?.UpdatedAt == rollbackReviewSnapshot.UpdatedAt,
+    "failed manager review preserves the original recovery snapshot");
+recovery.Clear("qa-rollback-review");
+
+
 
 // Exercise both inclusive note-length boundaries on an isolated sales recovery snapshot.
 recovery.Save("qa-boundary-note", "sales-cart", recoveryPayload);
