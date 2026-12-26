@@ -28,6 +28,16 @@ long Scalar(string sql) { using var c=db.OpenConnection(); using var q=c.CreateC
 void Exec(string sql) { using var c=db.OpenConnection(); using var q=c.CreateCommand(); q.CommandText=sql; q.ExecuteNonQuery(); }
 void Check(bool ok,string name) { if(!ok) throw new Exception("FAIL: "+name); Console.WriteLine("PASS | "+name); }
 void Reject(Action a,string name) { try { a(); } catch(InvalidOperationException) { Check(true,name); return; } throw new Exception("FAIL: "+name); }
+
+// Recovery discount policy: preserve the exact paid invoice amount; fail closed on corrupt values.
+Check(SalesRecoveryDiscountPolicy.Restore(250,1000,true)==250,"paid recovery restores exact saved discount");
+Check(SalesRecoveryDiscountPolicy.Restore(0,1000,true)==0,"paid recovery accepts zero discount");
+Check(SalesRecoveryDiscountPolicy.Restore(1000,1000,true)==1000,"paid recovery accepts discount equal to subtotal");
+Reject(()=>SalesRecoveryDiscountPolicy.Restore(-1,1000,true),"paid recovery rejects negative saved discount");
+Reject(()=>SalesRecoveryDiscountPolicy.Restore(1001,1000,true),"paid recovery rejects discount above subtotal");
+Check(SalesRecoveryDiscountPolicy.Restore(1500,1000,false)==1000,"unpaid recovery clamps excessive discount");
+Check(SalesRecoveryDiscountPolicy.Restore(-5,1000,false)==0,"unpaid recovery clamps negative discount to zero");
+Reject(()=>SalesRecoveryDiscountPolicy.Restore(0,-1,true),"recovery rejects negative subtotal");
 Exec("INSERT INTO app_users(username,display_name,role) VALUES('qa','QA','seller'); INSERT INTO shift_sessions(user_id,opened_by,opening_cash_toman) SELECT id,'qa',0 FROM app_users WHERE username='qa';");
 var shift=Scalar("SELECT id FROM shift_sessions WHERE opened_by='qa'");
 var id=Scalar("SELECT id FROM variants WHERE barcode='TIYA-DEMO-001'");
