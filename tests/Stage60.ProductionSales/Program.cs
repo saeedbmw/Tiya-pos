@@ -537,6 +537,27 @@ Reject(() => manualApprovalService.Approve(
     "manager approval rejects card amount/payment split mismatch");
 Check(Scalar($"SELECT COUNT(*) FROM manual_payment_recovery_approvals WHERE cache_key='{mismatchedPaymentKey}'") == 0,
     "payment mismatch creates no manager approval");
+var legacyPriceMissingKey = "qa-manual-payment-missing-price";
+recovery.Save(legacyPriceMissingKey, "sales-cart", new
+{
+    Lines = new[] { new { VariantId = id, Quantity = 1 } },
+    DiscountToman = 0L,
+    OperationKey = "qa-manual-payment-missing-price-op",
+    CustomerId = (long?)null,
+    PendingManualReference = "SELLER-3456",
+    PendingManualAmount = approvalPrice,
+    Recovery = (SaleRecoveryContext?)null,
+    PendingManualPayments = new[] { new TiyaPos.PaymentAllocation("کارتخوان", approvalPrice) }
+});
+Reject(() => manualApprovalService.Approve(
+    new UserSession(managerUserId, "qa-manager", "QA Manager", "manager"),
+    recovery.Get(legacyPriceMissingKey)!, "BANK-3456", "رسید فیزیکی و اقلام پرداخت بررسی شدند."),
+    "legacy recovery without original unit price is not approved by guessing current price");
+Check(Scalar($"SELECT COUNT(*) FROM manual_payment_recovery_approvals WHERE cache_key='{legacyPriceMissingKey}'") == 0,
+    "legacy snapshot without price creates no manager approval");
+RejectType<SqliteException>(() => Exec($"DELETE FROM manual_payment_recovery_approvals WHERE cache_key='{approvalCacheKey}'"),
+    "manager payment approval cannot be deleted");
+
 
 var competingReferenceRejected = false;
 try
