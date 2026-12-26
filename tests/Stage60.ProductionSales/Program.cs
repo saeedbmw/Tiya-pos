@@ -373,9 +373,21 @@ Check(!recovery.TryReserve("qa-sales-cart", "sales-cart", new RecoveryTestPayloa
 Check(recovery.Get("qa-sales-cart")?.PayloadJson == savedRecovery!.PayloadJson, "failed reservation preserves existing recovery snapshot");
 var changedRecovery = new RecoveryTestPayload(new[] { new RecoveryTestLine(id, 3) }, 25, "recover-operation-002");
 recovery.Save("qa-sales-cart", "sales-cart", changedRecovery);
-Check(recovery.ClearIfMatches("qa-sales-cart", "sales-cart", recoveryPayload) == false, "stale cleanup cannot erase a newer cart snapshot");
+var staleCleanupSnapshot = savedRecovery!;
+Check(recovery.ClearIfMatches(staleCleanupSnapshot) == false, "stale cleanup cannot erase a newer cart snapshot");
 Check(recovery.Get("qa-sales-cart")?.PayloadJson == System.Text.Json.JsonSerializer.Serialize(changedRecovery), "newer cart snapshot survives stale cleanup");
-Check(recovery.ClearIfMatches("qa-sales-cart", "sales-cart", changedRecovery), "matching completed cart snapshot can be cleared");
+
+// Even an identical payload and operation type is stale if a later durable save
+// updated the snapshot timestamp after the UI selected its earlier version.
+recovery.Save("qa-timestamp-cleanup", "sales-cart", recoveryPayload);
+var timestampCleanupSnapshot = recovery.Get("qa-timestamp-cleanup")!;
+Exec("UPDATE recovery_cache SET updated_at='2099-01-01 00:00:00' WHERE cache_key='qa-timestamp-cleanup'");
+Check(!recovery.ClearIfMatches(timestampCleanupSnapshot), "stale cleanup rejects timestamp-only snapshot changes");
+Check(recovery.Get("qa-timestamp-cleanup")?.PayloadJson == timestampCleanupSnapshot.PayloadJson, "timestamp-only stale cleanup preserves the newer snapshot");
+recovery.Clear("qa-timestamp-cleanup");
+
+var completedCartSnapshot = recovery.Get("qa-sales-cart")!;
+Check(recovery.ClearIfMatches(completedCartSnapshot), "matching completed cart snapshot can be cleared");
 Check(recovery.Get("qa-sales-cart") is null, "completed cart snapshot is removed");
 
 // Simulate process loss after a committed sale but before clearing the cart recovery snapshot.
