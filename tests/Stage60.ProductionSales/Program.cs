@@ -197,6 +197,12 @@ Exec($"UPDATE variants SET stock_quantity={stockBeforeManualFailure} WHERE id={i
 Check(!string.IsNullOrWhiteSpace(Manual("manual-stock-failure","STOCK12345")),"manual sale recovers after stock restoration");
 // Durable unfinished-cart recovery: persist, reload, reserve safely, and clear explicitly.
 var recovery = new RecoveryCacheService(db);
+var firstReservationPayload = new { Marker = "first-reservation" };
+var competingReservationPayload = new { Marker = "must-not-overwrite" };
+Check(recovery.TryReserve("qa-first-reservation", "sales-cart", firstReservationPayload), "empty recovery slot can be reserved once");
+Check(!recovery.TryReserve("qa-first-reservation", "sales-cart", competingReservationPayload), "second recovery reservation cannot replace the first reservation");
+Check(recovery.Get("qa-first-reservation")?.PayloadJson == System.Text.Json.JsonSerializer.Serialize(firstReservationPayload), "first recovery reservation payload remains unchanged after collision");
+recovery.Clear("qa-first-reservation");
 RejectType<ArgumentException>(() => recovery.TryReserve("   ", "sales-cart", new { Value = 1 }), "recovery reservation rejects blank cache key");
 RejectType<ArgumentException>(() => recovery.TryReserve("qa-invalid-reserve-type", "   ", new { Value = 1 }), "recovery reservation rejects blank operation type");
 Check(recovery.Get("qa-invalid-reserve-type") is null, "invalid recovery reservation creates no durable row");
