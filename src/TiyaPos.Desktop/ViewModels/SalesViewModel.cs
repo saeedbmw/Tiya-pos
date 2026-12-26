@@ -193,18 +193,30 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
         string? committedInvoice = null;
         try
         {
-            // No authenticated PC-POS provider is wired to this screen yet.
-            // Block before shift/database mutation; never present a simulated approval as real.
+            string? manualReference = null;
             if (payments.Any(p => string.Equals(p.Method, "کارتخوان", StringComparison.Ordinal)))
             {
-                Status = "پرداخت کارت‌خوان در این نسخه فعال نیست؛ هیچ مبلغی ثبت نشد. از روش پرداخت دیگری استفاده کنید.";
-                MessageBox.Show(Status, "کارت‌خوان متصل نیست", MessageBoxButton.OK, MessageBoxImage.Warning);
-                return;
+                var cardAmount = payments.Single(p => p.Method == "کارتخوان").AmountToman;
+                if (cardAmount <= 0) throw new InvalidOperationException("مبلغ کارتخوان باید مثبت باشد.");
+                var panel = new System.Windows.Controls.StackPanel { Margin = new Thickness(20) };
+                panel.Children.Add(new System.Windows.Controls.TextBlock { Text = $"مبلغ {Money(cardAmount)} تومان را دستی روی کارتخوان وارد کنید. فقط پس از مشاهده رسید موفق، شماره پیگیری را وارد کنید.", TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0,0,0,12) });
+                var referenceBox = new System.Windows.Controls.TextBox { MinWidth = 300, Margin = new Thickness(0,0,0,12) };
+                panel.Children.Add(referenceBox);
+                var confirmed = new System.Windows.Controls.CheckBox { Content = "رسید موفق را مشاهده کرده‌ام و مبلغ آن صحیح است.", Margin = new Thickness(0,0,0,12) };
+                panel.Children.Add(confirmed);
+                var confirm = new System.Windows.Controls.Button { Content = "تأیید پرداخت دستی", IsDefault = true, Padding = new Thickness(12,6,12,6) };
+                panel.Children.Add(confirm);
+                var dialog = new Window { Title = "پرداخت دستی کارتخوان", Owner = Application.Current.MainWindow, Content = panel, SizeToContent = SizeToContent.WidthAndHeight, WindowStartupLocation = WindowStartupLocation.CenterOwner };
+                confirm.Click += (_, _) => { if (confirmed.IsChecked == true && !string.IsNullOrWhiteSpace(referenceBox.Text)) dialog.DialogResult = true; };
+                if (dialog.ShowDialog() != true) return;
+                manualReference = referenceBox.Text;
             }
             _activeShiftId = _shiftService.GetOpenShiftId(App.CurrentUser.UserId);
             if (_activeShiftId is null) throw new InvalidOperationException("برای ثبت فروش ابتدا باید شیفت خود را از دکمه «شیفت و صندوق» باز کنید.");
             var paidTotal = Total;
-            var invoice = _sales.CommitSale(Cart.ToArray(), Discount, payments, _operationKey, SelectedCustomer?.Id, _activeShiftId, App.CurrentUser.Username);
+            var invoice = manualReference is null
+                ? _sales.CommitSale(Cart.ToArray(), Discount, payments, _operationKey, SelectedCustomer?.Id, _activeShiftId, App.CurrentUser.Username)
+                : _sales.CommitManualCardSale(Cart.ToArray(), Discount, payments, _operationKey, manualReference, SelectedCustomer?.Id, _activeShiftId, App.CurrentUser.Username);
             committedInvoice = invoice;
             // The sale is already committed. Never report a cleanup failure as a failed payment.
             var completedCartId = _openCartId;
