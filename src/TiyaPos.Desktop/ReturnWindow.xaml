@@ -25,7 +25,10 @@
     <Border Grid.Row="2" Background="White" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="14" Padding="12" Margin="0,12,0,0">
       <Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
         <StackPanel><TextBlock x:Name="CalculationText" Text="ارزش مرجوعی: ۰ | ارزش جایگزین: ۰" FontWeight="SemiBold"/><TextBlock x:Name="DifferenceText" Text="مابه‌التفاوت: ۰ تومان" Foreground="{StaticResource Muted}" Margin="0,4,0,0"/></StackPanel>
-        <ComboBox x:Name="SettlementBox" Grid.Column="1" Width="150" Height="38" Margin="8,0" SelectedIndex="0"><ComboBoxItem Content="نقدی"/><ComboBoxItem Content="کارت‌به‌کارت"/><ComboBoxItem Content="تعویض"/></ComboBox>
+        <StackPanel Grid.Column="1" Margin="8,0" Width="190">
+          <ComboBox x:Name="SettlementBox" Height="34" SelectedIndex="0"><ComboBoxItem Content="نقدی"/><ComboBoxItem Content="کارت‌به‌کارت"/><ComboBoxItem Content="تعویض"/></ComboBox>
+          <ComboBox x:Name="ExcessSettlementBox" Height="34" Margin="0,5,0,0" SelectedIndex="-1" ToolTip="روش تعیین تکلیف مازاد مرجوعی فاکتور نسیه"><ComboBoxItem Content="اعتبار مشتری"/><ComboBoxItem Content="بازپرداخت نقدی"/></ComboBox>
+        </StackPanel>
         <Button Grid.Column="2" Content="ثبت مرجوعی / تعویض" Background="{StaticResource Brand}" Foreground="White" Padding="18,8" Margin="8,0" Click="Commit_Click"/>
         <Button Grid.Column="3" Content="بستن" Padding="18,8" Click="Close_Click"/>
       </Grid>
