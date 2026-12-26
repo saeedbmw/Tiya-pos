@@ -79,7 +79,7 @@ try
         {
             "products", "variants", "sales", "sale_lines", "sale_payments",
             "stock_movements", "app_users", "shift_sessions", "customers",
-            "customer_ledger", "open_carts", "recovery_cache", "sales_returns",
+            "customer_ledger", "open_carts", "recovery_cache", "manual_payment_recovery_approvals", "sales_returns",
             "sales_return_lines", "sales_exchange_lines", "return_settlements"
         };
         foreach (var table in requiredTables)
@@ -108,6 +108,10 @@ try
     var userId = Scalar(database,
         "INSERT INTO app_users(username,display_name,password_hash,role) VALUES('qa-operator','QA Operator','qa-only','seller'); SELECT last_insert_rowid();");
     var shiftId = CreateShift(database, userId);
+    var managerId = Scalar(database,
+        "INSERT INTO app_users(username,display_name,password_hash,role) VALUES('qa-manager','QA Manager','qa-only','manager'); SELECT last_insert_rowid();");
+    var qaManager = new UserSession(managerId, "qa-manager", "QA Manager", "manager");
+    var qaSeller = new UserSession(userId, "qa-operator", "QA Operator", "seller");
     var sales = new SalesService(database);
 
     // Cash sale: invoice, payment, stock decrement, movement and audit must commit together.
@@ -262,6 +266,59 @@ try
         Require(SalesRecoveryManualPaymentPolicy.IsValid(testCase.Amount, testCase.Reference) == testCase.Expected,
             $"Manual payment validation failed: {testCase.Label}.");
     Console.WriteLine($"PASS | manual payment recovery validation boundaries ({manualPaymentCases.Length} cases)");
+    // Manager approval is immutable, tied to the exact snapshot, and does not post money or stock.
+    var approvalVariant = LoadVariant(database, 1);
+    var approvalStockBefore = approvalVariant.StockQuantity;
+    var approvalCache = new RecoveryCacheService(database);
+    const string approvalCacheKey = "qa-manual-payment-recovery-approval";
+    const string approvalOperationKey = "qa-manual-payment-recovery-operation";
+    var approvalPayload = new
+    {
+        Lines = new[] { new { VariantId = approvalVariant.Id, Quantity = 1, UnitPriceToman = approvalVariant.SalePriceToman } },
+        DiscountToman = 0L,
+        OperationKey = approvalOperationKey,
+        CustomerId = (long?)null,
+        PendingManualReference = "SELLER-1234",
+        PendingManualAmount = approvalVariant.SalePriceToman,
+        Recovery = (SaleRecoveryContext?)null,
+        PendingManualPayments = new[] { new PaymentAllocation("کارتخوان", approvalVariant.SalePriceToman) }
+    };
+    approvalCache.Save(approvalCacheKey, "sales-cart", approvalPayload);
+    var approvalSnapshot = approvalCache.Get(approvalCacheKey)!;
+    var manualApprovalService = new ManualPaymentRecoveryService(database);
+    var sellerDenied = false;
+    try { manualApprovalService.Approve(qaSeller, approvalSnapshot, "SELLER-1234", "رسید فیزیکی و مبلغ پرداخت بررسی شد."); }
+    catch (UnauthorizedAccessException) { sellerDenied = true; }
+    Require(sellerDenied, "A seller was able to approve recovered manual-card payment evidence.");
+    var approvedPayment = manualApprovalService.Approve(qaManager, approvalSnapshot, "BANK-1234", "رسید فیزیکی و مبلغ پرداخت بررسی شد.");
+    Require(approvedPayment.BankReference == "BANK-1234" && approvedPayment.CardAmountToman == approvalVariant.SalePriceToman,
+        "Manager approval did not preserve the manager-verified receipt reference and amount.");
+    Require(approvedPayment.Payments.Count == 1 && approvedPayment.Payments[0].Method == "کارتخوان"
+        && approvedPayment.Payments[0].AmountToman == approvalVariant.SalePriceToman,
+        "Manager approval did not preserve the exact original payment allocation.");
+    Require(manualApprovalService.GetApproval(approvalSnapshot)?.ManagerUserId == managerId,
+        "Manager approval could not be reloaded from durable storage.");
+    Require(Scalar(database, "SELECT COUNT(*) FROM sales WHERE operation_key=$op", ("$op", approvalOperationKey)) == 0,
+        "Manager approval unexpectedly created a sale.");
+    Require(Scalar(database, "SELECT COUNT(*) FROM manual_card_sale_evidence WHERE operation_key=$op", ("$op", approvalOperationKey)) == 0,
+        "Manager approval unexpectedly created manual-card sale evidence.");
+    Require(LoadVariant(database, approvalVariant.Id).StockQuantity == approvalStockBefore,
+        "Manager approval unexpectedly changed stock.");
+    Require(Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='manual_payment_recovery_approved' AND entity_id=$key",
+        ("$key", approvalCacheKey)) == 1, "Manager approval audit entry was not written.");
+    var immutableApproval = false;
+    try { Execute(database, "UPDATE manual_payment_recovery_approvals SET review_note='tampered' WHERE cache_key=$key", ("$key", approvalCacheKey)); }
+    catch (SqliteException) { immutableApproval = true; }
+    Require(immutableApproval, "Manager approval audit was mutable.");
+    var staleApproval = false;
+    approvalCache.Save(approvalCacheKey, "sales-cart", approvalPayload);
+    try { manualApprovalService.Approve(qaManager, approvalSnapshot, "BANK-1234", "رسید فیزیکی و مبلغ پرداخت بررسی شد."); }
+    catch (InvalidOperationException) { staleApproval = true; }
+    Require(staleApproval, "A stale recovery snapshot was approved.");
+    Console.WriteLine("PASS | manager-only immutable manual payment recovery approval");
+    Console.WriteLine("PASS | approval preserves exact payment split and creates no sale/payment/stock mutation");
+    Console.WriteLine("PASS | stale snapshot approval rejected");
+
 
 
     // Manager recovery review notes must be append-only audit entries and must not mutate snapshots.
