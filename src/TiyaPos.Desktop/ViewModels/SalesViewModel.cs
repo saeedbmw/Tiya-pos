@@ -31,6 +31,10 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
     private string? _pendingManualReference;
     private long? _pendingManualAmount;
     private bool _manualRecoveryNeedsReview;
+    private bool _manualPaymentApproved;
+    private List<PaymentAllocation>? _pendingManualPayments;
+    private ManualPaymentRecoveryApproval? _manualPaymentApproval;
+    private readonly ManualPaymentRecoveryService _manualPaymentRecovery;
     private SaleRecoveryContext? _saleRecoveryContext;
     public CustomerRecord? SelectedCustomer { get => _selectedCustomer; private set { _selectedCustomer = value; OnPropertyChanged(); OnPropertyChanged(nameof(CustomerDisplay)); } }
     public string CustomerDisplay => SelectedCustomer is null ? "بدون مشتری انتخاب‌شده" : $"{SelectedCustomer.FullName} | {SelectedCustomer.Mobile}";
@@ -63,7 +67,7 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
 
     public SalesViewModel(PosDatabase database)
     {
-        _database = database; _sales = new SalesService(database); _openCarts = new OpenCartService(database); _recovery = new RecoveryCacheService(database); _recoveryKey = $"sales-cart-user-{App.CurrentUser.UserId}"; _customerService = new CustomerService(database); _shiftService = new ShiftService(database); _activeShiftId = _shiftService.GetOpenShiftId(App.CurrentUser.UserId);
+        _database = database; _sales = new SalesService(database); _openCarts = new OpenCartService(database); _recovery = new RecoveryCacheService(database); _recoveryKey = $"sales-cart-user-{App.CurrentUser.UserId}"; _customerService = new CustomerService(database); _manualPaymentRecovery = new ManualPaymentRecoveryService(database); _shiftService = new ShiftService(database); _activeShiftId = _shiftService.GetOpenShiftId(App.CurrentUser.UserId);
         AddProductCommand = new RelayCommand(p => ChooseVariant((ProductGroup)p!));
         IncreaseCommand = new RelayCommand(p => ChangeQuantity((CartLine)p!, 1));
         DecreaseCommand = new RelayCommand(p => ChangeQuantity((CartLine)p!, -1));
@@ -211,7 +215,20 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
 
     private void OpenPaymentDialog()
     {
-        if (_manualRecoveryNeedsReview) { Status = "پرداخت قبلی نیازمند رسیدگی است؛ تا تطبیق اقلام و موجودی امکان ثبت فروش وجود ندارد."; return; }
+        // Manager approval reuses the saved payment split and never requests another card swipe.
+        if (_manualRecoveryNeedsReview && TryApplyManualPaymentApproval())
+        {
+            if (_pendingManualPayments is null) { Status = "ترکیب پرداخت تأییدشده موجود نیست؛ ثبت فروش مسدود است."; return; }
+            Checkout(_pendingManualPayments);
+            return;
+        }
+        if (_manualRecoveryNeedsReview) { Status = "پرداخت قبلی نیازمند رسیدگی مدیر است؛ ثبت فروش مسدود است."; return; }
+        if (_manualPaymentApproved)
+        {
+            if (_pendingManualPayments is null) { Status = "ترکیب پرداخت تأییدشده موجود نیست؛ ثبت فروش مسدود است."; return; }
+            Checkout(_pendingManualPayments);
+            return;
+        }
         if (Cart.Count == 0) { Status = "سبد خرید خالی است."; return; }
         var settings = new StoreSettingsService(App.Database).Load();
         var dialog = new PaymentWindow(Total, settings) { Owner = Application.Current.MainWindow };
@@ -221,7 +238,9 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
 
     private void Checkout(IReadOnlyList<PaymentAllocation> payments)
     {
-        if (_manualRecoveryNeedsReview) { Status = "پرداخت قبلی نیازمند رسیدگی است؛ ثبت فروش مسدود است."; return; }
+        if (_manualRecoveryNeedsReview) { Status = "پرداخت قبلی نیازمند رسیدگی مدیر است؛ ثبت فروش مسدود است."; return; }
+        if (_manualPaymentApproved && (_manualPaymentApproval is null || !PaymentAllocationsMatch(payments, _manualPaymentApproval.Payments)))
+        { Status = "ترکیب پرداخت با تأیید مدیر مطابقت ندارد؛ ثبت فروش مسدود است."; return; }
         string? committedInvoice = null;
         try
         {
@@ -246,6 +265,7 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
                     // If the app closes after a successful swipe but before the reference is saved,
                     // recovery sees the amount-only marker and blocks checkout for manager reconciliation.
                     _pendingManualAmount = cardAmount;
+                    _pendingManualPayments = payments.ToList();
                     if (!SaveRecoverySnapshot())
                     {
                         _pendingManualAmount = null;
@@ -297,6 +317,9 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
             _operationKey = Guid.NewGuid().ToString("N");
             _pendingManualReference = null;
             _pendingManualAmount = null;
+            _pendingManualPayments = null;
+            _manualPaymentApproval = null;
+            _manualPaymentApproved = false;
             _saleRecoveryContext = null;
             _restoringRecovery = true;
             try { Cart.Clear(); Discount = 0; SelectedCustomer = null; }
@@ -379,12 +402,12 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
         return dialog.ShowDialog() == true ? reasonBox.Text.Trim() : null;
     }
 
-    private sealed record RecoveryLine(long VariantId, int Quantity);
-    private sealed record SalesRecoveryPayload(List<RecoveryLine> Lines, long DiscountToman, string? OperationKey = null, long? CustomerId = null, string? PendingManualReference = null, long? PendingManualAmount = null, SaleRecoveryContext? Recovery = null);
+    private sealed record RecoveryLine(long VariantId, int Quantity, long? UnitPriceToman = null);
+    private sealed record SalesRecoveryPayload(List<RecoveryLine> Lines, long DiscountToman, string? OperationKey = null, long? CustomerId = null, string? PendingManualReference = null, long? PendingManualAmount = null, SaleRecoveryContext? Recovery = null, List<PaymentAllocation>? PendingManualPayments = null);
 
     private bool SaveRecoverySnapshot()
     {
-        if (_restoringRecovery) return true;
+        if (_restoringRecovery || _manualPaymentApproved) return true;
         try
         {
             if (Cart.Count == 0)
@@ -397,7 +420,7 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
                 }
                 return true;
             }
-            var payload = new SalesRecoveryPayload(Cart.Select(x => new RecoveryLine(x.Variant.Id, x.Quantity)).ToList(), Discount, _operationKey, SelectedCustomer?.Id, _pendingManualReference, _pendingManualAmount, _saleRecoveryContext);
+            var payload = new SalesRecoveryPayload(Cart.Select(x => new RecoveryLine(x.Variant.Id, x.Quantity, x.UnitPrice)).ToList(), Discount, _operationKey, SelectedCustomer?.Id, _pendingManualReference, _pendingManualAmount, _saleRecoveryContext, _pendingManualPayments);
             _recovery.Save(_recoveryKey, "sales-cart", payload);
             return true;
         }
@@ -413,6 +436,21 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
             var payload = _recovery.Deserialize<SalesRecoveryPayload>(snapshot);
             if (payload is null) { _manualRecoveryNeedsReview = true; Status = "اطلاعات بازیابی قابل خواندن نیست؛ برای جلوگیری از ثبت فروش تکراری، فروش مسدود شد."; return; }
             var hasPendingManualPayment = payload.PendingManualReference is not null || payload.PendingManualAmount is not null;
+            _pendingManualPayments = payload.PendingManualPayments;
+            if (hasPendingManualPayment)
+            {
+                var approval = _manualPaymentRecovery.GetApproval(snapshot);
+                if (approval is not null)
+                {
+                    _manualPaymentApproval = approval;
+                    _manualPaymentApproved = true;
+                    _manualRecoveryNeedsReview = false;
+                    _pendingManualReference = approval.BankReference;
+                    _pendingManualAmount = approval.CardAmountToman;
+                    _pendingManualPayments = approval.Payments.ToList();
+                    _saleRecoveryContext = approval.RecoveryContext;
+                }
+            }
             if (payload.Lines.Count == 0)
             {
                 if (hasPendingManualPayment)
@@ -435,17 +473,23 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
                 // A seller-entered receipt reference is an attestation, not provider verification.
                 // Until the manager's recovery decision policy is approved and implemented,
                 // every recovered manual-payment attempt must remain blocked from checkout.
-                _manualRecoveryNeedsReview =
-                    SalesRecoveryManualPaymentPolicy.RequiresManagerReviewAfterRecovery(hasPendingManualPayment);
-                Status = hasValidManualPayment
-                    ? "رسید موفق پرداخت دستی قبلی ثبت شده است؛ شماره پیگیری و اقلام باید توسط مدیر تطبیق شوند. ثبت فروش تا آن زمان مسدود است."
-                    : "پرداخت کارتخوان شروع شده اما مبلغ یا شماره پیگیری معتبر و کامل نیست؛ فاکتور برای تطبیق مدیر بازیابی می‌شود و ثبت فروش مسدود می‌ماند.";
+                if (!_manualPaymentApproved)
+                {
+                    _manualRecoveryNeedsReview =
+                        SalesRecoveryManualPaymentPolicy.RequiresManagerReviewAfterRecovery(hasPendingManualPayment);
+                    Status = hasValidManualPayment
+                        ? "رسید موفق پرداخت دستی قبلی ثبت شده است؛ شماره پیگیری و اقلام باید توسط مدیر تطبیق شوند. ثبت فروش تا آن زمان مسدود است."
+                        : "پرداخت کارتخوان شروع شده اما مبلغ یا شماره پیگیری معتبر و کامل نیست؛ فاکتور برای تطبیق مدیر بازیابی می‌شود و ثبت فروش مسدود می‌ماند.";
+                }
+                else Status = "مدیر پرداخت قبلی را تأیید کرده است؛ با ثبت فروش همان پرداخت بدون کشیدن دوباره کارت نهایی می‌شود.";
             }
             var answer = MessageBox.Show(
                 hasPendingManualPayment
-                    ? (hasValidManualPayment
-                        ? "برای این فاکتور شماره پیگیری پرداخت دستی ثبت شده است، اما این اطلاعات تأیید الکترونیکی کارتخوان نیست. بازیابی اجباری است؛ مدیر باید رسید، مبلغ و اقلام را بررسی کند. تا آن زمان ثبت فروش مسدود می‌ماند. ادامه می‌دهید؟"
-                        : "برای این فاکتور یک تلاش پرداخت دستی کارتخوان ثبت شده اما اطلاعات رسید کامل یا معتبر نیست. مبلغ و اقلام فاکتور برای تطبیق مدیر بازیابی می‌شوند؛ دوباره کارت نکشید. بازیابی اجباری است و ثبت فروش تا تعیین تکلیف مسدود می‌ماند.")
+                    ? (_manualPaymentApproved
+                        ? "مدیر رسید، مبلغ و اقلام را تأیید کرده است. با ثبت فروش، همان پرداخت نهایی می‌شود و کارتخوان دوباره استفاده نمی‌شود."
+                        : hasValidManualPayment
+                            ? "شماره پیگیری پرداخت دستی ثبت شده است، اما تأیید الکترونیکی provider نیست. مدیر باید رسید، مبلغ و اقلام را بررسی کند. تا آن زمان فروش مسدود است."
+                            : "تلاش پرداخت دستی ناقص است؛ مدیر باید رسید را بررسی کند. دوباره کارت نکشید و تا تعیین تکلیف، فروش مسدود است.")
                     : "یک سبد فروش نیمه‌تمام از اجرای قبلی پیدا شد. آیا بازیابی شود؟",
                 "بازیابی عملیات نیمه‌تمام",
                 hasPendingManualPayment ? MessageBoxButton.OK : MessageBoxButton.YesNo,
@@ -462,8 +506,11 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
             // before the recovery cache was cleared, retry returns that invoice instead
             // of creating a second sale or decrementing stock again.
             if (!string.IsNullOrWhiteSpace(payload.OperationKey)) _operationKey = payload.OperationKey;
-            _pendingManualReference = payload.PendingManualReference;
-            _pendingManualAmount = payload.PendingManualAmount;
+            if (!_manualPaymentApproved)
+            {
+                _pendingManualReference = payload.PendingManualReference;
+                _pendingManualAmount = payload.PendingManualAmount;
+            }
             var recoveryLines = SalesRecoveryLinePolicy.Normalize(payload.Lines.Select(line => (line.VariantId, line.Quantity)));
             _restoringRecovery = true;
             using var db = _database.OpenConnection();
@@ -477,7 +524,10 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
                     if (hasPendingManualPayment) throw new InvalidOperationException("یکی از کالاهای فاکتور پرداخت‌شده دیگر فعال نیست؛ برای جلوگیری از مغایرت مالی، بازیابی خودکار متوقف شد.");
                     continue;
                 }
-                var variant = new ProductVariant(r.GetInt64(0),r.GetInt64(1),r.GetString(2),r.GetString(3),r.IsDBNull(4)?null:r.GetString(4),r.IsDBNull(5)?null:r.GetString(5),r.GetInt64(6),r.GetInt32(7));
+                if (hasPendingManualPayment && line.UnitPriceToman is null)
+                    throw new InvalidOperationException("قیمت اصلی یکی از اقلام در snapshot پرداخت ذخیره نشده است؛ برای جلوگیری از تغییر مبلغ، تأیید و ثبت این پرداخت ممکن نیست.");
+                var restoredPrice = hasPendingManualPayment ? line.UnitPriceToman!.Value : r.GetInt64(6);
+                var variant = new ProductVariant(r.GetInt64(0),r.GetInt64(1),r.GetString(2),r.GetString(3),r.IsDBNull(4)?null:r.GetString(4),r.IsDBNull(5)?null:r.GetString(5),restoredPrice,r.GetInt32(7));
                 if (hasPendingManualPayment && variant.StockQuantity < line.Quantity)
                     throw new InvalidOperationException($"موجودی کالای «{variant.Name}» برای فاکتور پرداخت‌شده کافی نیست؛ برای جلوگیری از تغییر مبلغ و اقلام، بازیابی خودکار متوقف شد.");
                 if (variant.StockQuantity > 0) Cart.Add(new CartLine { Variant = variant, Quantity = hasPendingManualPayment ? line.Quantity : Math.Min(line.Quantity, variant.StockQuantity) });
@@ -497,9 +547,11 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
             }
             else
             {
-                Status = _manualRecoveryNeedsReview
-                    ? $"فاکتور دارای تلاش پرداخت دستی ({Cart.Count} ردیف) بازیابی شد؛ ثبت فروش قفل است و تطبیق مدیر لازم است."
-                    : $"سبد نیمه‌تمام بازیابی شد ({Cart.Count} ردیف).";
+                Status = _manualPaymentApproved
+                    ? $"مدیر پرداخت قبلی را تأیید کرده است؛ فاکتور ({Cart.Count} ردیف) آماده ثبت نهایی بدون کشیدن دوباره کارت است."
+                    : _manualRecoveryNeedsReview
+                        ? $"فاکتور دارای تلاش پرداخت دستی ({Cart.Count} ردیف) بازیابی شد؛ ثبت فروش قفل است و تطبیق مدیر لازم است."
+                        : $"سبد نیمه‌تمام بازیابی شد ({Cart.Count} ردیف).";
                 SaveRecoverySnapshot();
             }
         }
@@ -513,6 +565,39 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
             Status = "بازیابی عملیات نیمه‌تمام متوقف شد: " + ex.Message;
             MessageBox.Show(Status + "\nاطلاعات بازیابی حفظ شده و تا بررسی مدیر، ثبت فروش جدید مسدود است.", "تطبیق عملیات", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
+    }
+
+    private bool TryApplyManualPaymentApproval()
+    {
+        try
+        {
+            var snapshot = _recovery.Get(_recoveryKey);
+            if (snapshot is null || snapshot.OperationType != "sales-cart") return false;
+            var approval = _manualPaymentRecovery.GetApproval(snapshot);
+            if (approval is null) return false;
+            _manualPaymentApproval = approval;
+            _manualPaymentApproved = true;
+            _manualRecoveryNeedsReview = false;
+            _pendingManualReference = approval.BankReference;
+            _pendingManualAmount = approval.CardAmountToman;
+            _pendingManualPayments = approval.Payments.ToList();
+            _saleRecoveryContext = approval.RecoveryContext;
+            Status = "مدیر پرداخت قبلی را تأیید کرده است؛ همان پرداخت بدون کشیدن دوباره کارت آماده ثبت نهایی است.";
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Status = "تأیید مدیر قابل استفاده نیست؛ فروش مسدود باقی ماند: " + ex.Message;
+            return false;
+        }
+    }
+
+    private static bool PaymentAllocationsMatch(IReadOnlyList<PaymentAllocation> actual, IReadOnlyList<PaymentAllocation> expected)
+    {
+        var left = actual.OrderBy(x => x.Method, StringComparer.Ordinal).ToArray();
+        var right = expected.OrderBy(x => x.Method, StringComparer.Ordinal).ToArray();
+        return left.Length == right.Length && left.Zip(right).All(pair =>
+            pair.First.Method == pair.Second.Method && pair.First.AmountToman == pair.Second.AmountToman);
     }
 
     private void RefreshTotals() { OnPropertyChanged(nameof(Subtotal)); OnPropertyChanged(nameof(Total)); OnPropertyChanged(nameof(SubtotalDisplay)); OnPropertyChanged(nameof(TotalDisplay)); OnPropertyChanged(nameof(DiscountDisplay)); }
