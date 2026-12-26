@@ -11,6 +11,20 @@ public sealed class SalesService(PosDatabase database)
     public string CommitSale(IReadOnlyCollection<CartLine> lines, long discountToman, IReadOnlyList<TiyaPos.PaymentAllocation> payments, string operationKey, long? customerId = null, long? shiftId = null, string createdBy = "local-operator")
         => CommitSaleCore(lines, discountToman, payments, operationKey, customerId, shiftId, createdBy);
 
+    // Explicit operator-attested fallback. This does not claim provider authentication.
+    public string CommitManualCardSale(IReadOnlyCollection<CartLine> lines, long discountToman, IReadOnlyList<TiyaPos.PaymentAllocation> payments, string operationKey, string bankReference, long? customerId, long? shiftId, string createdBy)
+    {
+        ArgumentNullException.ThrowIfNull(payments);
+        var cards = payments.Where(x => x.Method == "کارتخوان").ToArray();
+        if (cards.Length != 1 || cards[0].AmountToman <= 0) throw new InvalidOperationException("مبلغ کارتخوان دستی باید مثبت باشد.");
+        var reference = (bankReference ?? "").Trim().ToUpperInvariant();
+        if (reference.Length is < 4 or > 64 || reference.Any(c => !char.IsAsciiLetterOrDigit(c) && c != '-'))
+            throw new InvalidOperationException("شماره پیگیری معتبر را از رسید موفق وارد کنید (۴ تا ۶۴ حرف یا رقم).");
+        // Prefix separates operator attestations from provider identifiers; unique evidence blocks reuse.
+        var evidence = new VerifiedCardApproval(operationKey, cards[0].AmountToman, "MANUAL:" + reference);
+        return CommitSaleCore(lines, discountToman, payments, operationKey, customerId, shiftId, createdBy, evidence);
+    }
+
     // Not exposed to the UI until an authenticated provider adapter and durable evidence store exist.
     internal string CommitVerifiedCardSale(IReadOnlyCollection<CartLine> lines, long discountToman, IReadOnlyList<TiyaPos.PaymentAllocation> payments, string operationKey, VerifiedCardApproval approval, long? customerId, long? shiftId, string createdBy)
     {
