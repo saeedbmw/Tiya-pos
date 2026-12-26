@@ -105,4 +105,33 @@ Check(Scalar("SELECT COUNT(*) FROM sales WHERE operation_key='receipt-failure'")
 var recovered=new List<string>();
 WithReceipt("receipt-failure",Approval("receipt-failure",100,"sim-receipt-failure"),recovered.Add);
 Check(recovered.Count==1 && Scalar("SELECT COUNT(*) FROM sales WHERE operation_key='receipt-failure'")==1,"receipt retry recovers without duplicate sale");
+// Manual terminal fallback: operator attestation, not provider authentication.
+string Manual(string key,string reference,IReadOnlyList<TiyaPos.PaymentAllocation>? allocations=null) =>
+ service.CommitManualCardSale(new[]{line},0,allocations??card,key,reference,null,shift,"qa");
+Reject(()=>Manual("manual-blank","  "),"manual blank reference rejected");
+Reject(()=>Manual("manual-short","12"),"manual short reference rejected");
+Reject(()=>Manual("manual-invalid","ABC/123"),"manual invalid characters rejected");
+Reject(()=>Manual("manual-zero","ABC123",new[]{new TiyaPos.PaymentAllocation("کارتخوان",0)}),"manual zero amount rejected");
+Reject(()=>Manual("manual-wrong-total","ABC123",wrongAmount),"manual wrong invoice total rejected");
+Reject(()=>Manual("manual-no-shift","ABC123",card),"manual invalid amount rejected before persistence");
+Check(Scalar("SELECT COUNT(*) FROM sales WHERE operation_key LIKE 'manual-%'")==0,"invalid manual attempts leave no sales");
+var manualInvoice=Manual("manual-ok"," ab12-3456 ");
+Check(!string.IsNullOrWhiteSpace(manualInvoice),"manual operator attestation commits invoice");
+Check(Manual("manual-ok","AB12-3456")==manualInvoice,"normalized identical manual retry returns same invoice");
+Check(Scalar("SELECT COUNT(*) FROM verified_card_sale_evidence WHERE operation_key='manual-ok' AND provider_transaction_id='MANUAL:AB12-3456' AND amount_toman=100")==1,"manual reference persisted with distinct namespace");
+Check(Scalar("SELECT COUNT(*) FROM sale_payments p JOIN sales s ON s.id=p.sale_id WHERE s.operation_key='manual-ok' AND p.status='ثبت_دستی_بدون_تأیید_دستگاه'")==1,"manual payment remains operator attested");
+Reject(()=>Manual("manual-ok","DIFFERENT99"),"changed manual reference rejected on retry");
+Reject(()=>Manual("manual-replay","ab12-3456"),"manual reference replay across operations rejected");
+Check(Scalar("SELECT COUNT(*) FROM sales WHERE operation_key='manual-replay'")==0,"manual replay creates no sale");
+var mixed=new[]{new TiyaPos.PaymentAllocation("نقدی",40),new TiyaPos.PaymentAllocation("کارتخوان",60)};
+var mixedInvoice=Manual("manual-mixed","MIXED12345",mixed);
+Check(!string.IsNullOrWhiteSpace(mixedInvoice),"mixed cash and manual card sale commits");
+Check(Scalar("SELECT COUNT(*) FROM sale_payments p JOIN sales s ON s.id=p.sale_id WHERE s.operation_key='manual-mixed'")==2,"mixed manual sale persists two payment allocations");
+Check(Scalar("SELECT COUNT(*) FROM verified_card_sale_evidence WHERE operation_key='manual-mixed' AND amount_toman=60")==1,"manual evidence records card portion only");
+var stockBeforeManualFailure=Scalar($"SELECT stock_quantity FROM variants WHERE id={id}");
+Exec($"UPDATE variants SET stock_quantity=0 WHERE id={id}");
+Reject(()=>Manual("manual-stock-failure","STOCK12345"),"manual stock failure rejects sale");
+Check(Scalar("SELECT COUNT(*) FROM sales WHERE operation_key='manual-stock-failure'")==0 && Scalar("SELECT COUNT(*) FROM verified_card_sale_evidence WHERE operation_key='manual-stock-failure'")==0,"manual stock failure rolls back sale and evidence");
+Exec($"UPDATE variants SET stock_quantity={stockBeforeManualFailure} WHERE id={id}");
+Check(!string.IsNullOrWhiteSpace(Manual("manual-stock-failure","STOCK12345")),"manual sale recovers after stock restoration");
 Console.WriteLine("Production SQLite verified-card gate integration passed with simulated evidence only. No provider authentication or receipt printing tested.");
