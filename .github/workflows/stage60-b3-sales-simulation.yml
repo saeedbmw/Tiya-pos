@@ -1,0 +1,17 @@
+name: Stage60 B3 Sales Simulation
+on:
+  push:
+    branches: [qa/stage60-b3-sales-simulation]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  sales-simulation:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Run Stage60 B3 sales simulation
+        run: dotnet run --configuration Release --project tests/Stage60.SalesSimulation/Stage60.SalesSimulation.csproj
