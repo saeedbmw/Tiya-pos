@@ -1,0 +1,70 @@
+using System.Text.Json;
+using Microsoft.Data.Sqlite;
+
+namespace TiyaPos.Services;
+
+/// <summary>
+/// Appends a manager's non-destructive review note to the audit log.
+/// This service never clears or changes a recovery snapshot and never finalizes a sale.
+/// </summary>
+public sealed class RecoveryReviewService(PosDatabase database)
+{
+    public void RecordReviewNote(UserSession actor, string cacheKey, string note)
+    {
+        if (actor is null || !actor.IsManager)
+            throw new UnauthorizedAccessException("ثبت یادداشت تطبیق فقط برای مدیر مجاز است.");
+        if (string.IsNullOrWhiteSpace(cacheKey))
+            throw new ArgumentException("شناسه عملیات بازیابی الزامی است.", nameof(cacheKey));
+
+        var normalizedNote = note?.Trim();
+        if (string.IsNullOrWhiteSpace(normalizedNote) || normalizedNote.Length < 10 || normalizedNote.Length > 1000)
+            throw new ArgumentException("یادداشت باید بین ۱۰ تا ۱۰۰۰ نویسه باشد.", nameof(note));
+
+        using var db = database.OpenConnection();
+        using var tx = db.BeginTransaction();
+        using var read = db.CreateCommand();
+        read.Transaction = tx;
+        read.CommandText = "SELECT operation_type,payload_json,updated_at FROM recovery_cache WHERE cache_key=$key";
+        read.Parameters.AddWithValue("$key", cacheKey);
+        using var reader = read.ExecuteReader();
+        if (!reader.Read())
+            throw new InvalidOperationException("این عملیات دیگر در فهرست بازیابی وجود ندارد؛ فهرست را به‌روزرسانی کنید.");
+        var operationType = reader.GetString(0);
+        var payloadJson = reader.GetString(1);
+        var updatedAt = reader.GetString(2);
+        reader.Close();
+
+        var details = JsonSerializer.Serialize(new
+        {
+            cacheKey,
+            operationType,
+            snapshotUpdatedAt = updatedAt,
+            note = normalizedNote,
+            effect = "note_only_snapshot_unchanged"
+        });
+
+        using var audit = db.CreateCommand();
+        audit.Transaction = tx;
+        audit.CommandText = """
+            INSERT INTO audit_log(actor,action,entity_type,entity_id,details_json)
+            VALUES($actor,'recovery_review_note','recovery_snapshot',$entity,$details)
+            """;
+        audit.Parameters.AddWithValue("$actor", actor.Username);
+        audit.Parameters.AddWithValue("$entity", cacheKey);
+        audit.Parameters.AddWithValue("$details", details);
+        audit.ExecuteNonQuery();
+
+        // Re-read within the same transaction to assert this note was attached to a still-present snapshot.
+        using var verify = db.CreateCommand();
+        verify.Transaction = tx;
+        verify.CommandText = "SELECT COUNT(*) FROM recovery_cache WHERE cache_key=$key AND operation_type=$type AND payload_json=$payload AND updated_at=$updated";
+        verify.Parameters.AddWithValue("$key", cacheKey);
+        verify.Parameters.AddWithValue("$type", operationType);
+        verify.Parameters.AddWithValue("$payload", payloadJson);
+        verify.Parameters.AddWithValue("$updated", updatedAt);
+        if (Convert.ToInt64(verify.ExecuteScalar()) != 1)
+            throw new InvalidOperationException("اطلاعات عملیات هنگام ثبت یادداشت تغییر کرده است؛ دوباره تلاش کنید.");
+
+        tx.Commit();
+    }
+}
