@@ -1,0 +1,36 @@
+name: Stage60 WPF Windows Smoke
+on:
+  push:
+    branches: [qa/stage60-b3-sales-simulation]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  wpf-window-smoke:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      TIYA_DB_PATH: ${{ runner.temp }}\tiya-wpf-smoke.db
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Restore WPF smoke harness
+        run: dotnet restore tests/Stage60.WpfSmoke/Stage60.WpfSmoke.csproj
+      - name: Build desktop WPF application
+        run: dotnet build src/TiyaPos.Desktop/TiyaPos.Desktop.csproj --configuration Release --no-restore
+      - name: Build WPF smoke harness
+        run: dotnet build tests/Stage60.WpfSmoke/Stage60.WpfSmoke.csproj --configuration Release
+      - name: Instantiate and lay out WPF LoginWindow on STA
+        run: dotnet run --configuration Release --no-build --project tests/Stage60.WpfSmoke/Stage60.WpfSmoke.csproj
+      - name: Validate XAML files are well-formed XML
+        shell: pwsh
+        run: |
+          $files = Get-ChildItem src/TiyaPos.Desktop -Recurse -Filter *.xaml
+          if ($files.Count -eq 0) { throw "No WPF XAML files found." }
+          foreach ($file in $files) {
+            try { [xml](Get-Content -Raw $file.FullName) | Out-Null }
+            catch { throw "Invalid XAML XML: $($file.FullName): $($_.Exception.Message)" }
+          }
+          Write-Host "PASS | Parsed $($files.Count) WPF XAML files as XML."
