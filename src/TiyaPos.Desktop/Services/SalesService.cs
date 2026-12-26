@@ -124,6 +124,8 @@ public sealed class SalesService(PosDatabase database)
                 reader.Close();
                 if (!sameHeader || !ExistingLinesMatch(db, tx, priorId, lines) || !ExistingPaymentsMatch(db, tx, priorId, payments))
                     throw new InvalidOperationException("شناسه عملیات فروش قبلاً با اطلاعات متفاوت استفاده شده است؛ ثبت مجدد متوقف شد.");
+                if (recovery?.ActorRole == "seller")
+                    ValidateSellerRecoveryActor(db, tx, recovery, createdBy);
                 if (approval is not null) ValidateCardEvidence(db, tx, priorId, approval, true);
                 if (manualReference is not null) ValidateManualEvidence(db, tx, priorId, operationKey, manualReference, payments.Single(x => x.Method == "کارتخوان").AmountToman, true);
                 ValidateExistingRecoveryAudit(db, tx, priorId, recovery);
@@ -131,6 +133,8 @@ public sealed class SalesService(PosDatabase database)
                 return priorInvoice;
             }
         }
+        if (recovery?.ActorRole == "seller")
+            ValidateSellerRecoveryActor(db, tx, recovery, createdBy);
         if (manualReference is not null && recovery is not null
             && recovery.SourceType == "crash_snapshot" && !recovery.RequiresManagerPaymentApproval
             && HasPendingManualPaymentSnapshot(db, tx, recovery.SourceId))
@@ -260,6 +264,21 @@ public sealed class SalesService(PosDatabase database)
         cmd.ExecuteNonQuery();
     }
 
+    private static void ValidateSellerRecoveryActor(
+        SqliteConnection db, SqliteTransaction tx, SaleRecoveryContext recovery, string createdBy)
+    {
+        if (recovery.ActorRole != "seller" || recovery.ActorUserId <= 0
+            || string.IsNullOrWhiteSpace(recovery.ActorUsername)
+            || !string.Equals(recovery.ActorUsername, createdBy, StringComparison.OrdinalIgnoreCase))
+            throw new UnauthorizedAccessException("بازیابی این فاکتور فقط توسط همان فروشنده اصلی مجاز است.");
+        using var actor = db.CreateCommand(); actor.Transaction = tx;
+        actor.CommandText = "SELECT COUNT(*) FROM app_users WHERE id=$id AND username=$username COLLATE NOCASE AND role='seller' AND is_active=1";
+        actor.Parameters.AddWithValue("$id", recovery.ActorUserId);
+        actor.Parameters.AddWithValue("$username", recovery.ActorUsername);
+        if (Convert.ToInt64(actor.ExecuteScalar()) != 1)
+            throw new UnauthorizedAccessException("حساب فعال فروشنده اصلی با نشست فعلی مطابقت ندارد.");
+    }
+
     private static bool HasPendingManualPaymentSnapshot(SqliteConnection db, SqliteTransaction tx, string cacheKey)
     {
         using var cmd = db.CreateCommand(); cmd.Transaction = tx;
@@ -289,21 +308,13 @@ public sealed class SalesService(PosDatabase database)
         string operationKey, string reference, long cardAmount, IReadOnlyList<TiyaPos.PaymentAllocation> payments,
         long totalToman, IReadOnlyCollection<CartLine> lines, long discountToman, long? customerId, string createdBy)
     {
-        if (recovery.ActorUserId <= 0 || string.IsNullOrWhiteSpace(recovery.ActorUsername)
-            || !string.Equals(recovery.ActorUsername, createdBy, StringComparison.OrdinalIgnoreCase)
-            || string.IsNullOrWhiteSpace(recovery.SourceId) || recovery.SourceId.Length > 128)
-            throw new UnauthorizedAccessException("بازیابی پرداخت دستی باید توسط همان کاربر واردشده و با شناسه عملیات اصلی انجام شود.");
-
-        using (var actor = db.CreateCommand())
-        {
-            actor.Transaction = tx;
-            actor.CommandText = "SELECT COUNT(*) FROM app_users WHERE id=$id AND username=$username COLLATE NOCASE AND role=$role AND is_active=1";
-            actor.Parameters.AddWithValue("$id", recovery.ActorUserId);
-            actor.Parameters.AddWithValue("$username", recovery.ActorUsername);
-            actor.Parameters.AddWithValue("$role", recovery.ActorRole);
-            if (Convert.ToInt64(actor.ExecuteScalar()) != 1)
-                throw new UnauthorizedAccessException("حساب فعال بازیابی‌کننده با نشست فعلی مطابقت ندارد.");
-        }
+        if (recovery.ActorRole == "seller")
+            ValidateSellerRecoveryActor(db, tx, recovery, createdBy);
+        else if (recovery.ActorUserId <= 0 || string.IsNullOrWhiteSpace(recovery.ActorUsername)
+            || !string.Equals(recovery.ActorUsername, createdBy, StringComparison.OrdinalIgnoreCase))
+            throw new UnauthorizedAccessException("بازیابی پرداخت دستی باید توسط همان کاربر واردشده انجام شود.");
+        if (string.IsNullOrWhiteSpace(recovery.SourceId) || recovery.SourceId.Length > 128)
+            throw new UnauthorizedAccessException("شناسه منبع بازیابی معتبر نیست.");
 
         string snapshotJson;
         using (var snapshot = db.CreateCommand())
