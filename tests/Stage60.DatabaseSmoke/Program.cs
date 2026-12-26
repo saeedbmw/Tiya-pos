@@ -124,6 +124,8 @@ try
         "Cash sale did not decrement stock exactly once.");
     Require(Scalar(database, "SELECT COUNT(*) FROM stock_movements m JOIN sales s ON s.id=m.reference_id WHERE s.operation_key='qa-cash-001' AND m.movement_type='sale' AND m.quantity_delta=-1") == 1,
         "Cash sale stock movement is missing.");
+    Require(Scalar(database, "SELECT COUNT(*) FROM audit_log a JOIN sales s ON a.entity_id=CAST(s.id AS TEXT) WHERE s.operation_key='qa-cash-001' AND a.actor='qa-operator' AND a.action='sale.created' AND a.entity_type='sale'") == 1,
+        "Cash sale audit entry is missing.");
     Console.WriteLine("PASS | cash sale, invoice, payment, stock movement and audit transaction");
 
     // Mixed payment retry must be idempotent even if allocation order changes and the shift closes.
