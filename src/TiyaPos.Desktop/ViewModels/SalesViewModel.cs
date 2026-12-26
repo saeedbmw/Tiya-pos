@@ -532,8 +532,6 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
                 else _recovery.Clear(_recoveryKey);
                 return;
             }
-            var hasValidManualPayment = SalesRecoveryManualPaymentPolicy.IsValid(
-                payload.PendingManualAmount, payload.PendingManualReference);
             if (hasPendingManualPayment)
             {
                 _pendingManualReference = payload.PendingManualReference?.Trim().ToUpperInvariant();
@@ -593,7 +591,8 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
                 hasPendingManualPayment ? MessageBoxButton.OK : MessageBoxButton.YesNo,
                 hasPendingManualPayment ? MessageBoxImage.Warning : MessageBoxImage.Question);
             if (!hasPendingManualPayment && answer != MessageBoxResult.Yes) { _recovery.Clear(_recoveryKey); return; }
-            if (payload.Recovery is not null) _saleRecoveryContext = payload.Recovery;
+            if (!hasPendingManualPayment && payload.Recovery is not null)
+                _saleRecoveryContext = payload.Recovery;
             else if (!hasPendingManualPayment)
             {
                 var reason = PromptRecoveryReason();
