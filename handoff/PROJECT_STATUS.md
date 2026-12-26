@@ -37,3 +37,12 @@ The Stage57 archive, Stage59 candidate archive, and Stage60 WIP4 branch file con
 4. Locate a real Stage58 source artifact.
 5. Extract and diff Stage59 vs Stage60 WIP4.
 6. Build and run on the target Windows environment before release claims.
+
+
+## Additional Stage60 import audit
+- Recursive tree at the Stage60 WIP4 commit contains 13 entries: scaffold, workflow, importer and archive; the full extracted source tree is not present.
+- README-declared archive SHA-256: `d5fc0931751f46883eb9b46c14f506f80bf96c03c689a98018195bcadd07562a`.
+- Import script expected SHA-256: `828eef76970761cccec5a85af4faf5760518e74c8eec0fa43bdb4ac42ffcb02f`.
+- The mismatch may cause the importer to reject the archive. Actual ZIP bytes have not yet been independently hashed.
+- The write-enabled workflow was inspected but not dispatched or modified.
+- Full audit: `history/Stage60/IMPORT_AUDIT.md`.
