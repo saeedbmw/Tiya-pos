@@ -206,17 +206,22 @@ var sellerSession = new UserSession(1, "qa", "QA", "seller");
 var managerSession = new UserSession(2, "manager-qa", "مدیر آزمون", "manager");
 RejectType<UnauthorizedAccessException>(() => reviewService.RecordReviewNote(sellerSession, "qa-sales-cart", "بررسی اولیه توسط فروشنده"), "seller cannot append manager recovery review note");
 RejectType<ArgumentException>(() => reviewService.RecordReviewNote(managerSession, "qa-sales-cart", "   "), "blank manager review note rejected");
+RejectType<ArgumentException>(() => reviewService.RecordReviewNote(managerSession, "qa-sales-cart", "کوتاه"), "manager review note rejects fewer than ten characters");
+RejectType<ArgumentException>(() => reviewService.RecordReviewNote(managerSession, "qa-sales-cart", new string('ن', 1001)), "manager review note rejects more than one thousand characters");
 Reject(() => reviewService.RecordReviewNote(managerSession, "missing-recovery", "این عملیات دیگر وجود ندارد"), "review note rejects missing recovery snapshot");
 recovery.Save("qa-non-sales-operation", "backup", recoveryPayload);
 Reject(() => reviewService.RecordReviewNote(managerSession, "qa-non-sales-operation", "این مورد مربوط به فروش نیست"), "manager recovery review rejects non-sales snapshots");
 Check(Scalar("SELECT COUNT(*) FROM audit_log WHERE entity_id='qa-non-sales-operation' AND action='recovery_review_note'")==0, "non-sales snapshot creates no recovery review audit entry");
 
-reviewService.RecordReviewNote(managerSession, "qa-sales-cart", "رسید بررسی شد؛ نیازمند تطبیق نهایی مدیر است.");
+reviewService.RecordReviewNote(managerSession, "qa-sales-cart", "  رسید بررسی شد؛ نیازمند تطبیق نهایی مدیر است.  ");
 Check(Scalar("SELECT COUNT(*) FROM audit_log WHERE actor='manager-qa' AND action='recovery_review_note' AND entity_type='recovery_snapshot' AND entity_id='qa-sales-cart'")==1, "manager recovery note is appended to audit log with manager identity");
+Check(Scalar("SELECT COUNT(*) FROM audit_log WHERE entity_id='qa-sales-cart' AND action='recovery_review_note' AND details_json LIKE '%رسید بررسی شد؛ نیازمند تطبیق نهایی مدیر است.%'")==1, "manager review note is trimmed and persisted in audit details");
 Check(Scalar("SELECT COUNT(*) FROM audit_log WHERE actor='qa' AND action='recovery_review_note'")==0, "unauthorized seller creates no recovery review audit entry");
-Check(recovery.Get("qa-sales-cart")?.PayloadJson == savedRecovery!.PayloadJson, "audit-only manager note leaves recovery snapshot payload unchanged");
-Check(recovery.Get("qa-sales-cart")?.UpdatedAt == savedRecovery!.UpdatedAt, "audit-only manager note leaves recovery snapshot timestamp unchanged");
-Check(Scalar("SELECT COUNT(*) FROM audit_log WHERE entity_id='qa-sales-cart' AND details_json LIKE '%note_only_snapshot_unchanged%'")==1, "audit record explicitly states that note did not change recovery snapshot");
+reviewService.RecordReviewNote(managerSession, "qa-sales-cart", "تطبیق دوم انجام شد؛ تصمیم نهایی هنوز ثبت نشده است.");
+Check(Scalar("SELECT COUNT(*) FROM audit_log WHERE actor='manager-qa' AND action='recovery_review_note' AND entity_id='qa-sales-cart'")==2, "subsequent manager reviews append without overwriting earlier audit notes");
+Check(recovery.Get("qa-sales-cart")?.PayloadJson == savedRecovery!.PayloadJson, "audit-only manager notes leave recovery snapshot payload unchanged");
+Check(recovery.Get("qa-sales-cart")?.UpdatedAt == savedRecovery!.UpdatedAt, "audit-only manager notes leave recovery snapshot timestamp unchanged");
+Check(Scalar("SELECT COUNT(*) FROM audit_log WHERE entity_id='qa-sales-cart' AND details_json LIKE '%note_only_snapshot_unchanged%'")==2, "each audit record explicitly states that note did not change recovery snapshot");
 
 var restoredRecovery = recovery.Deserialize<RecoveryTestPayload>(savedRecovery!);
 Check(restoredRecovery is not null && restoredRecovery.Lines.Length == 2 && restoredRecovery.Lines[0].Quantity == 2 && restoredRecovery.DiscountToman == 50 && restoredRecovery.OperationKey == "recover-operation-001" && restoredRecovery.CustomerId == 42 && restoredRecovery.PendingManualReference == "AB12-3456" && restoredRecovery.PendingManualAmount == 100, "unfinished sales cart snapshot deserializes with pending manual card reference and amount");
