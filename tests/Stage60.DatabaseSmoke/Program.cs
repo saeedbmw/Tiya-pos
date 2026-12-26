@@ -318,6 +318,31 @@ try
     Console.WriteLine("PASS | manager-only immutable manual payment recovery approval");
     Console.WriteLine("PASS | approval preserves exact payment split and creates no sale/payment/stock mutation");
     Console.WriteLine("PASS | stale snapshot approval rejected");
+    var finalizedInvoice = sales.CommitManualCardSale(
+        [Line(approvalVariant)], 0, approvedPayment.Payments, approvedPayment.OperationKey,
+        approvedPayment.BankReference, null, shiftId, "qa-operator", approvedPayment.RecoveryContext);
+    Require(Scalar(database, "SELECT COUNT(*) FROM sales WHERE operation_key=$op AND invoice_number=$invoice",
+        ("$op", approvalOperationKey), ("$invoice", finalizedInvoice)) == 1,
+        "Manager-approved recovered sale was not finalized with its original operation key.");
+    Require(Scalar(database, "SELECT COUNT(*) FROM sale_payments p JOIN sales s ON s.id=p.sale_id WHERE s.operation_key=$op AND p.method='کارتخوان' AND p.amount_toman=$amount AND p.status='ثبت_دستی_بدون_تأیید_دستگاه'",
+        ("$op", approvalOperationKey), ("$amount", approvalVariant.SalePriceToman)) == 1,
+        "Finalized recovery did not preserve the original manual card payment.");
+    Require(Scalar(database, "SELECT COUNT(*) FROM sale_recovery_audit a JOIN sales s ON s.id=a.sale_id WHERE s.operation_key=$op AND a.tag='بازیابی' AND a.actor_user_id=$manager",
+        ("$op", approvalOperationKey), ("$manager", managerId)) == 1,
+        "Finalized recovery did not retain the manager approval attribution.");
+    var stockAfterFinalization = LoadVariant(database, approvalVariant.Id).StockQuantity;
+    Require(stockAfterFinalization == approvalStockBefore - 1, "Finalized recovery did not decrement stock exactly once.");
+    var retryInvoice = sales.CommitManualCardSale(
+        [Line(approvalVariant)], 0, approvedPayment.Payments, approvedPayment.OperationKey,
+        approvedPayment.BankReference, null, shiftId, "qa-operator", approvedPayment.RecoveryContext);
+    Require(retryInvoice == finalizedInvoice, "Retry after manager approval did not return the same invoice.");
+    Require(LoadVariant(database, approvalVariant.Id).StockQuantity == stockAfterFinalization,
+        "Retry after manager approval decremented stock a second time.");
+    Require(Scalar(database, "SELECT COUNT(*) FROM manual_card_sale_evidence WHERE operation_key=$op",
+        ("$op", approvalOperationKey)) == 1, "Retry duplicated the manual card evidence.");
+    Console.WriteLine("PASS | manager-approved recovery finalizes original sale and payment without a second card transaction");
+    Console.WriteLine("PASS | finalization retry is idempotent and decrements stock once");
+
 
 
 
