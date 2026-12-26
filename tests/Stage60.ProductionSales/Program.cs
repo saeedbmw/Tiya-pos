@@ -213,14 +213,25 @@ recovery.Save("qa-non-sales-operation", "backup", recoveryPayload);
 Reject(() => reviewService.RecordReviewNote(managerSession, "qa-non-sales-operation", "این مورد مربوط به فروش نیست"), "manager recovery review rejects non-sales snapshots");
 Check(Scalar("SELECT COUNT(*) FROM audit_log WHERE entity_id='qa-non-sales-operation' AND action='recovery_review_note'")==0, "non-sales snapshot creates no recovery review audit entry");
 
+// Exercise both inclusive note-length boundaries on an isolated sales recovery snapshot.
+recovery.Save("qa-boundary-note", "sales-cart", recoveryPayload);
+var boundarySnapshot = recovery.Get("qa-boundary-note")!;
+reviewService.RecordReviewNote(managerSession, "qa-boundary-note", new string('ن', 10));
+Check(ReadReviewNote("manager-qa", "qa-boundary-note").Length == 10, "manager note accepts exactly ten characters");
+reviewService.RecordReviewNote(managerSession, "qa-boundary-note", new string('ن', 1000));
+Check(ReadReviewNote("manager-qa", "qa-boundary-note").Length == 1000, "manager note accepts exactly one thousand characters");
+Check(Scalar("SELECT COUNT(*) FROM audit_log WHERE actor='manager-qa' AND action='recovery_review_note' AND entity_id='qa-boundary-note'")==2, "both valid boundary notes are retained independently");
+Check(recovery.Get("qa-boundary-note")?.PayloadJson == boundarySnapshot.PayloadJson, "boundary note writes do not mutate recovery payload");
+
 reviewService.RecordReviewNote(managerSession, "qa-sales-cart", "  رسید بررسی شد؛ نیازمند تطبیق نهایی مدیر است.  ");
 Check(Scalar("SELECT COUNT(*) FROM audit_log WHERE actor='manager-qa' AND action='recovery_review_note' AND entity_type='recovery_snapshot' AND entity_id='qa-sales-cart'")==1, "manager recovery note is appended to audit log with manager identity");
-string ReadReviewNote(string actor)
+string ReadReviewNote(string actor, string cacheKey = "qa-sales-cart")
 {
     using var connection = db.OpenConnection();
     using var command = connection.CreateCommand();
-    command.CommandText = "SELECT details_json FROM audit_log WHERE actor=$actor AND action='recovery_review_note' AND entity_id='qa-sales-cart' ORDER BY id DESC LIMIT 1";
+    command.CommandText = "SELECT details_json FROM audit_log WHERE actor=$actor AND action='recovery_review_note' AND entity_id=$entity ORDER BY id DESC LIMIT 1";
     command.Parameters.AddWithValue("$actor", actor);
+    command.Parameters.AddWithValue("$entity", cacheKey);
     var json = (string)command.ExecuteScalar()!;
     using var document = System.Text.Json.JsonDocument.Parse(json);
     return document.RootElement.GetProperty("note").GetString()!;
