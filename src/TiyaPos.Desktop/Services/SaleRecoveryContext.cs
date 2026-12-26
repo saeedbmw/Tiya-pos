@@ -7,4 +7,5 @@ public sealed record SaleRecoveryContext(
     string ActorRole,
     string SourceType,
     string SourceId,
-    string Reason);
+    string Reason,
+    bool RequiresManagerPaymentApproval = false);
