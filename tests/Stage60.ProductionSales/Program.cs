@@ -204,29 +204,29 @@ Check(savedRecovery is not null && savedRecovery.OperationType == "sales-cart", 
 var reviewService = new RecoveryReviewService(db);
 var sellerSession = new UserSession(1, "qa", "QA", "seller");
 var managerSession = new UserSession(2, "manager-qa", "مدیر آزمون", "manager");
-RejectType<UnauthorizedAccessException>(() => reviewService.RecordReviewNote(sellerSession, "qa-sales-cart", "بررسی اولیه توسط فروشنده"), "seller cannot append manager recovery review note");
-RejectType<UnauthorizedAccessException>(() => reviewService.RecordReviewNote(null!, "qa-sales-cart", "یادداشت مدیر برای آزمون دسترسی"), "missing actor cannot append manager recovery review note");
-RejectType<UnauthorizedAccessException>(() => reviewService.RecordReviewNote(new UserSession(3, "   ", "مدیر آزمون", "manager"), "qa-sales-cart", "مدیر بدون شناسه معتبر"), "manager session with blank username cannot create anonymous audit entry");
-RejectType<ArgumentException>(() => reviewService.RecordReviewNote(managerSession, "   ", "شناسه عملیات بازیابی نامعتبر است"), "blank recovery cache key rejected before audit write");
-RejectType<ArgumentException>(() => reviewService.RecordReviewNote(managerSession, "qa-sales-cart", "   "), "blank manager review note rejected");
-RejectType<ArgumentException>(() => reviewService.RecordReviewNote(managerSession, "qa-sales-cart", "کوتاه"), "manager review note rejects fewer than ten characters");
-RejectType<ArgumentException>(() => reviewService.RecordReviewNote(managerSession, "qa-sales-cart", new string('ن', 1001)), "manager review note rejects more than one thousand characters");
-Reject(() => reviewService.RecordReviewNote(managerSession, "missing-recovery", "این عملیات دیگر وجود ندارد"), "review note rejects missing recovery snapshot");
+RejectType<UnauthorizedAccessException>(() => reviewService.RecordReviewNote(sellerSession, recovery.Get("qa-sales-cart")!, "بررسی اولیه توسط فروشنده"), "seller cannot append manager recovery review note");
+RejectType<UnauthorizedAccessException>(() => reviewService.RecordReviewNote(null!, recovery.Get("qa-sales-cart")!, "یادداشت مدیر برای آزمون دسترسی"), "missing actor cannot append manager recovery review note");
+RejectType<UnauthorizedAccessException>(() => reviewService.RecordReviewNote(new UserSession(3, "   ", "مدیر آزمون", "manager"), recovery.Get("qa-sales-cart")!, "مدیر بدون شناسه معتبر"), "manager session with blank username cannot create anonymous audit entry");
+RejectType<ArgumentException>(() => reviewService.RecordReviewNote(managerSession, new RecoverySnapshot("   ", "sales-cart", "{}", DateTime.MinValue), "شناسه عملیات بازیابی نامعتبر است"), "blank recovery cache key rejected before audit write");
+RejectType<ArgumentException>(() => reviewService.RecordReviewNote(managerSession, recovery.Get("qa-sales-cart")!, "   "), "blank manager review note rejected");
+RejectType<ArgumentException>(() => reviewService.RecordReviewNote(managerSession, recovery.Get("qa-sales-cart")!, "کوتاه"), "manager review note rejects fewer than ten characters");
+RejectType<ArgumentException>(() => reviewService.RecordReviewNote(managerSession, recovery.Get("qa-sales-cart")!, new string('ن', 1001)), "manager review note rejects more than one thousand characters");
+Reject(() => reviewService.RecordReviewNote(managerSession, new RecoverySnapshot("missing-recovery", "sales-cart", "{}", DateTime.MinValue), "این عملیات دیگر وجود ندارد"), "review note rejects missing recovery snapshot");
 recovery.Save("qa-non-sales-operation", "backup", recoveryPayload);
-Reject(() => reviewService.RecordReviewNote(managerSession, "qa-non-sales-operation", "این مورد مربوط به فروش نیست"), "manager recovery review rejects non-sales snapshots");
+Reject(() => reviewService.RecordReviewNote(managerSession, recovery.Get("qa-non-sales-operation")!, "این مورد مربوط به فروش نیست"), "manager recovery review rejects non-sales snapshots");
 Check(Scalar("SELECT COUNT(*) FROM audit_log WHERE entity_id='qa-non-sales-operation' AND action='recovery_review_note'")==0, "non-sales snapshot creates no recovery review audit entry");
 
 // Exercise both inclusive note-length boundaries on an isolated sales recovery snapshot.
 recovery.Save("qa-boundary-note", "sales-cart", recoveryPayload);
 var boundarySnapshot = recovery.Get("qa-boundary-note")!;
-reviewService.RecordReviewNote(managerSession, "qa-boundary-note", new string('ن', 10));
+reviewService.RecordReviewNote(managerSession, recovery.Get("qa-boundary-note")!, new string('ن', 10));
 Check(ReadReviewNote("manager-qa", "qa-boundary-note").Length == 10, "manager note accepts exactly ten characters");
-reviewService.RecordReviewNote(managerSession, "qa-boundary-note", new string('ن', 1000));
+reviewService.RecordReviewNote(managerSession, recovery.Get("qa-boundary-note")!, new string('ن', 1000));
 Check(ReadReviewNote("manager-qa", "qa-boundary-note").Length == 1000, "manager note accepts exactly one thousand characters");
 Check(Scalar("SELECT COUNT(*) FROM audit_log WHERE actor='manager-qa' AND action='recovery_review_note' AND entity_id='qa-boundary-note'")==2, "both valid boundary notes are retained independently");
 Check(recovery.Get("qa-boundary-note")?.PayloadJson == boundarySnapshot.PayloadJson, "boundary note writes do not mutate recovery payload");
 
-reviewService.RecordReviewNote(managerSession, "qa-sales-cart", "  رسید بررسی شد؛ نیازمند تطبیق نهایی مدیر است.  ");
+reviewService.RecordReviewNote(managerSession, recovery.Get("qa-sales-cart")!, "  رسید بررسی شد؛ نیازمند تطبیق نهایی مدیر است.  ");
 Check(Scalar("SELECT COUNT(*) FROM audit_log WHERE actor='manager-qa' AND action='recovery_review_note' AND entity_type='recovery_snapshot' AND entity_id='qa-sales-cart'")==1, "manager recovery note is appended to audit log with manager identity");
 string ReadReviewNote(string actor, string cacheKey = "qa-sales-cart")
 {
@@ -257,7 +257,7 @@ using (var details = System.Text.Json.JsonDocument.Parse(ReadReviewDetails("qa-s
     Check(root.GetProperty("effect").GetString() == "note_only_snapshot_unchanged", "audit details explicitly declare non-mutating review effect");
 }
 Check(Scalar("SELECT COUNT(*) FROM audit_log WHERE actor='qa' AND action='recovery_review_note'")==0, "unauthorized seller creates no recovery review audit entry");
-reviewService.RecordReviewNote(managerSession, "qa-sales-cart", "تطبیق دوم انجام شد؛ تصمیم نهایی هنوز ثبت نشده است.");
+reviewService.RecordReviewNote(managerSession, recovery.Get("qa-sales-cart")!, "تطبیق دوم انجام شد؛ تصمیم نهایی هنوز ثبت نشده است.");
 Check(Scalar("SELECT COUNT(*) FROM audit_log WHERE actor='manager-qa' AND action='recovery_review_note' AND entity_id='qa-sales-cart'")==2, "subsequent manager reviews append without overwriting earlier audit notes");
 Check(ReadReviewNote("manager-qa") == "تطبیق دوم انجام شد؛ تصمیم نهایی هنوز ثبت نشده است.", "latest manager review note is independently readable");
 Check(recovery.Get("qa-sales-cart")?.PayloadJson == savedRecovery!.PayloadJson, "audit-only manager notes leave recovery snapshot payload unchanged");
