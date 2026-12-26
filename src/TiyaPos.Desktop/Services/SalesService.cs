@@ -8,11 +8,11 @@ public sealed class SalesService(PosDatabase database)
     public string CommitSale(IReadOnlyCollection<CartLine> lines, long discountToman, string paymentMethod, long receivedToman, string operationKey)
         => CommitSale(lines, discountToman, [new TiyaPos.PaymentAllocation(paymentMethod, receivedToman)], operationKey);
 
-    public string CommitSale(IReadOnlyCollection<CartLine> lines, long discountToman, IReadOnlyList<TiyaPos.PaymentAllocation> payments, string operationKey, long? customerId = null, long? shiftId = null, string createdBy = "local-operator")
-        => CommitSaleCore(lines, discountToman, payments, operationKey, customerId, shiftId, createdBy);
+    public string CommitSale(IReadOnlyCollection<CartLine> lines, long discountToman, IReadOnlyList<TiyaPos.PaymentAllocation> payments, string operationKey, long? customerId = null, long? shiftId = null, string createdBy = "local-operator", SaleRecoveryContext? recovery = null)
+        => CommitSaleCore(lines, discountToman, payments, operationKey, customerId, shiftId, createdBy, recovery: recovery);
 
     // Explicit operator-attested fallback. This does not claim provider authentication.
-    public string CommitManualCardSale(IReadOnlyCollection<CartLine> lines, long discountToman, IReadOnlyList<TiyaPos.PaymentAllocation> payments, string operationKey, string bankReference, long? customerId, long? shiftId, string createdBy)
+    public string CommitManualCardSale(IReadOnlyCollection<CartLine> lines, long discountToman, IReadOnlyList<TiyaPos.PaymentAllocation> payments, string operationKey, string bankReference, long? customerId, long? shiftId, string createdBy, SaleRecoveryContext? recovery = null)
     {
         ArgumentNullException.ThrowIfNull(payments);
         var cards = payments.Where(x => x.Method == "کارتخوان").ToArray();
@@ -21,7 +21,7 @@ public sealed class SalesService(PosDatabase database)
         if (reference.Length is < 4 or > 64 || reference.Any(c => !char.IsAsciiLetterOrDigit(c) && c != '-'))
             throw new InvalidOperationException("شماره پیگیری معتبر را از رسید موفق وارد کنید (۴ تا ۶۴ حرف یا رقم).");
         // Prefix separates operator attestations from provider identifiers; unique evidence blocks reuse.
-        return CommitSaleCore(lines, discountToman, payments, operationKey, customerId, shiftId, createdBy, manualReference: reference);
+        return CommitSaleCore(lines, discountToman, payments, operationKey, customerId, shiftId, createdBy, manualReference: reference, recovery: recovery);
     }
 
     // Not exposed to the UI until an authenticated provider adapter and durable evidence store exist.
@@ -53,11 +53,12 @@ public sealed class SalesService(PosDatabase database)
         return invoice;
     }
 
-    private string CommitSaleCore(IReadOnlyCollection<CartLine> lines, long discountToman, IReadOnlyList<TiyaPos.PaymentAllocation> payments, string operationKey, long? customerId, long? shiftId, string createdBy, VerifiedCardApproval? approval = null, string? manualReference = null)
+    private string CommitSaleCore(IReadOnlyCollection<CartLine> lines, long discountToman, IReadOnlyList<TiyaPos.PaymentAllocation> payments, string operationKey, long? customerId, long? shiftId, string createdBy, VerifiedCardApproval? approval = null, string? manualReference = null, SaleRecoveryContext? recovery = null)
     {
         if (approval is null && manualReference is null && payments.Any(x => x.Method == "کارتخوان"))
             throw new InvalidOperationException("پرداخت کارتخوان تا زمان اتصال و تأیید پاسخ معتبر در دسترس نیست؛ فروش ثبت نشد.");
         if (lines.Count == 0) throw new InvalidOperationException("سبد خرید خالی است.");
+        ValidateRecoveryContext(recovery);
         if (string.IsNullOrWhiteSpace(operationKey) || operationKey.Length > 128) throw new InvalidOperationException("شناسه یکتای عملیات فروش معتبر نیست.");
         if (payments.Count is < 1 or > 3 || payments.Any(x => x.AmountToman <= 0 || x.Method is not ("نقدی" or "کارتخوان" or "نسیه"))) throw new InvalidOperationException("روش پرداخت معتبر نیست.");
         long subtotal = 0;
@@ -121,6 +122,7 @@ public sealed class SalesService(PosDatabase database)
                     throw new InvalidOperationException("شناسه عملیات فروش قبلاً با اطلاعات متفاوت استفاده شده است؛ ثبت مجدد متوقف شد.");
                 if (approval is not null) ValidateCardEvidence(db, tx, priorId, approval, true);
                 if (manualReference is not null) ValidateManualEvidence(db, tx, priorId, operationKey, manualReference, payments.Single(x => x.Method == "کارتخوان").AmountToman, true);
+                ValidateExistingRecoveryAudit(db, tx, priorId, recovery);
                 tx.Commit();
                 return priorInvoice;
             }
@@ -185,8 +187,67 @@ public sealed class SalesService(PosDatabase database)
             audit.Transaction = tx; audit.CommandText = "INSERT INTO audit_log(actor,action,entity_type,entity_id,details_json) VALUES($actor,'sale.created','sale',$id,$details)"; audit.Parameters.AddWithValue("$actor", createdBy); audit.Parameters.AddWithValue("$id", saleId.ToString()); audit.Parameters.AddWithValue("$details", System.Text.Json.JsonSerializer.Serialize(new { invoice, totalToman = total, payments })); audit.ExecuteNonQuery();
         }
         if (approval is not null) InsertCardEvidence(db, tx, saleId, approval);
+        if (recovery is not null) InsertRecoveryAudit(db, tx, saleId, recovery);
         if (manualReference is not null) { using var manual = db.CreateCommand(); manual.Transaction = tx; manual.CommandText = "INSERT INTO manual_card_sale_evidence(sale_id,operation_key,bank_reference,amount_toman,recorded_by) VALUES($sale,$op,$ref,$amount,$actor)"; manual.Parameters.AddWithValue("$sale", saleId); manual.Parameters.AddWithValue("$op", operationKey); manual.Parameters.AddWithValue("$ref", manualReference); manual.Parameters.AddWithValue("$amount", payments.Single(x => x.Method == "کارتخوان").AmountToman); manual.Parameters.AddWithValue("$actor", createdBy); manual.ExecuteNonQuery(); }
         tx.Commit(); return invoice;
+    }
+
+
+    private static void ValidateRecoveryContext(SaleRecoveryContext? recovery)
+    {
+        if (recovery is null) return;
+        if (recovery.ActorUserId <= 0 || string.IsNullOrWhiteSpace(recovery.ActorUsername)
+            || recovery.ActorUsername.Length > 64 || recovery.ActorRole is not ("manager" or "seller")
+            || recovery.SourceType is not ("saved_cart" or "crash_snapshot")
+            || string.IsNullOrWhiteSpace(recovery.SourceId) || recovery.SourceId.Length > 128
+            || string.IsNullOrWhiteSpace(recovery.Reason) || recovery.Reason.Trim().Length is < 3 or > 1000)
+            throw new InvalidOperationException("اطلاعات ثبت بازیابی فاکتور کامل یا معتبر نیست.");
+    }
+
+    private static void ValidateExistingRecoveryAudit(SqliteConnection db, SqliteTransaction tx, long saleId, SaleRecoveryContext? recovery)
+    {
+        using var cmd = db.CreateCommand(); cmd.Transaction = tx;
+        cmd.CommandText = "SELECT tag,source_type,source_id,actor_user_id,actor_username,actor_role,reason FROM sale_recovery_audit WHERE sale_id=$sale";
+        cmd.Parameters.AddWithValue("$sale", saleId);
+        using var reader = cmd.ExecuteReader();
+        if (recovery is null)
+        {
+            if (reader.Read()) throw new InvalidOperationException("این عملیات قبلاً به‌عنوان بازیابی ثبت شده است؛ اطلاعات بازیابی اصلی باید برای تلاش مجدد حفظ شود.");
+            return;
+        }
+        if (!reader.Read()
+            || reader.GetString(0) != "بازیابی"
+            || reader.GetString(1) != recovery.SourceType
+            || reader.GetString(2) != recovery.SourceId
+            || reader.GetInt64(3) != recovery.ActorUserId
+            || !string.Equals(reader.GetString(4), recovery.ActorUsername, StringComparison.OrdinalIgnoreCase)
+            || reader.GetString(5) != recovery.ActorRole
+            || reader.GetString(6) != recovery.Reason.Trim())
+            throw new InvalidOperationException("اطلاعات بازیابی این فاکتور با تلاش قبلی مطابقت ندارد؛ ثبت مجدد متوقف شد.");
+    }
+
+    private static void InsertRecoveryAudit(SqliteConnection db, SqliteTransaction tx, long saleId, SaleRecoveryContext recovery)
+    {
+        using (var actor = db.CreateCommand())
+        {
+            actor.Transaction = tx;
+            actor.CommandText = "SELECT COUNT(*) FROM app_users WHERE id=$id AND username=$username COLLATE NOCASE AND role=$role AND is_active=1";
+            actor.Parameters.AddWithValue("$id", recovery.ActorUserId);
+            actor.Parameters.AddWithValue("$username", recovery.ActorUsername);
+            actor.Parameters.AddWithValue("$role", recovery.ActorRole);
+            if (Convert.ToInt64(actor.ExecuteScalar()) != 1)
+                throw new UnauthorizedAccessException("کاربر بازیابی‌کننده با نشست فعال احراز هویت مطابقت ندارد.");
+        }
+        using var cmd = db.CreateCommand(); cmd.Transaction = tx;
+        cmd.CommandText = "INSERT INTO sale_recovery_audit(sale_id,tag,source_type,source_id,actor_user_id,actor_username,actor_role,reason) VALUES($sale,'بازیابی',$source,$sourceId,$actorId,$actor,$role,$reason)";
+        cmd.Parameters.AddWithValue("$sale", saleId);
+        cmd.Parameters.AddWithValue("$source", recovery.SourceType);
+        cmd.Parameters.AddWithValue("$sourceId", recovery.SourceId);
+        cmd.Parameters.AddWithValue("$actorId", recovery.ActorUserId);
+        cmd.Parameters.AddWithValue("$actor", recovery.ActorUsername);
+        cmd.Parameters.AddWithValue("$role", recovery.ActorRole);
+        cmd.Parameters.AddWithValue("$reason", recovery.Reason.Trim());
+        cmd.ExecuteNonQuery();
     }
 
     private static void ValidateManualEvidence(SqliteConnection db, SqliteTransaction tx, long? saleId, string operationKey, string reference, long amount, bool retry)
