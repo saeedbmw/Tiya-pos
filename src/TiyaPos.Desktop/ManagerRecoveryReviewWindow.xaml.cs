@@ -189,6 +189,7 @@ public sealed class ManagerRecoveryReviewWindow : Window
         }
         catch (Exception ex)
         {
+            _approvePaymentButton.IsEnabled = false;
             output.AppendLine("خواندن جزئیات ممکن نیست؛ داده اصلی حفظ شده است.");
             output.AppendLine(ex.Message);
         }
