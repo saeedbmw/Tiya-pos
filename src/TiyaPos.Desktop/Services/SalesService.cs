@@ -77,6 +77,22 @@ public sealed class SalesService(PosDatabase database)
         {
             throw new InvalidOperationException("مبلغ فاکتور از محدودهٔ مجاز بیشتر است.");
         }
+        // One invoice line per identical variant and unit price, even when callers supply
+        // repeated cart rows. Preserve distinct prices and let the database enforce stock.
+        try
+        {
+            lines = lines.GroupBy(x => (x.Variant.Id, x.UnitPrice)).Select(group =>
+            {
+                var first = group.First();
+                var quantity = group.Aggregate(0, (sum, line) => checked(sum + line.Quantity));
+                var variant = first.Variant with { StockQuantity = Math.Max(first.AvailableStock, quantity) };
+                return new CartLine { Variant = variant, Quantity = quantity };
+            }).ToArray();
+        }
+        catch (OverflowException)
+        {
+            throw new InvalidOperationException("تعداد تجمیع‌شده کالا از محدودهٔ مجاز بیشتر است.");
+        }
         if (discountToman < 0 || discountToman > subtotal) throw new InvalidOperationException("مبلغ تخفیف معتبر نیست.");
         var total = subtotal - discountToman;
         long paymentTotal;
