@@ -6,6 +6,9 @@ namespace TiyaPos.Services;
 /// </summary>
 public static class SalesRecoveryManualPaymentPolicy
 {
+    public static bool RequiresManagerReviewAfterRecovery(bool hasPendingManualPayment) =>
+        hasPendingManualPayment;
+
     public static bool IsValid(long? amountToman, string? reference)
     {
         if (amountToman is null or <= 0 || string.IsNullOrWhiteSpace(reference))
