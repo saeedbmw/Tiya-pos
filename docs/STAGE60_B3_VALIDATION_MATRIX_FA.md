@@ -6,19 +6,19 @@
 
 - شاخه: `qa/stage60-b3-sales-simulation`
 - محدوده فعال: Stage 60 – B3
-- آخرین commit مستندشده با هر دو workflow موفق: `0deb298b9e7881d7be000b4870054e7953019cf2` (برای commitهای بعدی، CI تازه در حال اجراست).
+- آخرین commit مستندشده با هر دو workflow موفق: `9fc2087cca81d78e062dc6c9e18e6d4386bf3fd3`.
 - Stage 61 تا زمان تکمیل و تأیید Stage 60 شروع نمی‌شود.
 
 ## آخرین اجرای تأییدشده CI
 
-روی commit `0deb298b`، هر دو workflow با نتیجه موفق تکمیل شدند:
+روی commit `9fc2087c`، هر دو workflow با نتیجه موفق تکمیل شدند:
 
 | کنترل | شناسه اجرای GitHub Actions | نتیجه |
 |---|---:|---|
-| Production Build و Production SQLite integration | [52013802742](https://github.com/saeedbmw/Tiya-pos/actions/runs/52013802742) | موفق |
-| Sales Simulation و Hardware Smoke Simulation | [52013802834](https://github.com/saeedbmw/Tiya-pos/actions/runs/52013802834) | موفق |
+| Production Build و Production SQLite integration | [52014023960](https://github.com/saeedbmw/Tiya-pos/actions/runs/52014023960) | موفق |
+| Sales Simulation و Hardware Smoke Simulation | [52014023965](https://github.com/saeedbmw/Tiya-pos/actions/runs/52014023965) | موفق |
 
-در اجرای Production، Restore، Build دسکتاپ و SQLite integration موفق بودند. در اجرای Sales، شبیه‌سازی فروش Stage 60 و Hardware Smoke Simulation موفق بودند. این نتایج فقط شواهد خودکار CI هستند؛ Hardware Smoke همچنان شبیه‌سازی است و موارد فیزیکی فهرست‌شده در بخش معیارهای پذیرش باقی‌مانده، انجام‌شده محسوب نمی‌شوند.
+در اجرای Production، Restore، Build دسکتاپ و SQLite integration موفق بودند. در اجرای Sales، شبیه‌سازی فروش Stage 60 و Hardware Smoke Simulation موفق بودند. هر دو اجرای فوق روی HEAD مستندشده `9fc2087c` انجام شده‌اند. این نتایج فقط شواهد خودکار CI هستند؛ Hardware Smoke همچنان شبیه‌سازی است و موارد فیزیکی فهرست‌شده در بخش معیارهای پذیرش باقی‌مانده، انجام‌شده محسوب نمی‌شوند.
 
 ## تغییرات و شواهد تست
 
