@@ -188,6 +188,21 @@ public sealed class PosDatabase
           recorded_by TEXT NOT NULL,
           recorded_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
         );
+        -- Durable marker for invoices created from an explicitly recovered cart.
+        -- Kept separate from financial rows: recording/reviewing recovery never mutates money or stock.
+        CREATE TABLE IF NOT EXISTS sale_recovery_audit (
+          sale_id INTEGER PRIMARY KEY REFERENCES sales(id) ON DELETE RESTRICT,
+          tag TEXT NOT NULL CHECK(tag='بازیابی'),
+          source_type TEXT NOT NULL CHECK(source_type IN ('saved_cart','crash_snapshot')),
+          source_id TEXT NOT NULL,
+          actor_user_id INTEGER NOT NULL REFERENCES app_users(id),
+          actor_username TEXT NOT NULL,
+          actor_role TEXT NOT NULL CHECK(actor_role IN ('manager','seller')),
+          reason TEXT NOT NULL CHECK(length(trim(reason)) BETWEEN 3 AND 1000),
+          recovered_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE INDEX IF NOT EXISTS ix_sale_recovery_tag_date ON sale_recovery_audit(tag,recovered_at DESC);
+        CREATE INDEX IF NOT EXISTS ix_sale_recovery_actor ON sale_recovery_audit(actor_username,recovered_at DESC);
         CREATE TABLE IF NOT EXISTS customers (
           id INTEGER PRIMARY KEY, mobile TEXT NOT NULL UNIQUE, full_name TEXT NOT NULL,
           birth_date TEXT, note TEXT, deposit_balance_toman INTEGER NOT NULL DEFAULT 0,
