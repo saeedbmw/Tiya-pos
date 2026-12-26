@@ -172,6 +172,14 @@ public sealed class PosDatabase
           reference TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
         );
         CREATE INDEX IF NOT EXISTS ix_sale_payments_sale ON sale_payments(sale_id);
+        -- Internal evidence for the experimental verified-card path. Existing manual payments remain separate.
+        CREATE TABLE IF NOT EXISTS verified_card_sale_evidence (
+          sale_id INTEGER PRIMARY KEY REFERENCES sales(id) ON DELETE RESTRICT,
+          provider_transaction_id TEXT NOT NULL COLLATE BINARY UNIQUE,
+          operation_key TEXT NOT NULL COLLATE BINARY UNIQUE,
+          amount_toman INTEGER NOT NULL CHECK(amount_toman > 0),
+          recorded_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
         CREATE TABLE IF NOT EXISTS customers (
           id INTEGER PRIMARY KEY, mobile TEXT NOT NULL UNIQUE, full_name TEXT NOT NULL,
           birth_date TEXT, note TEXT, deposit_balance_toman INTEGER NOT NULL DEFAULT 0,
