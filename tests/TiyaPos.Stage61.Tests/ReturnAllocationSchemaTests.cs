@@ -80,6 +80,20 @@ public sealed class ReturnAllocationSchemaTests
         finally
         {
             Environment.SetEnvironmentVariable("TIYA_DB_PATH", previous);
+
+            // Microsoft.Data.Sqlite pools connections by connection string.
+            // Clear only this temporary database's pool before deleting its files.
+            var poolConnectionString = new SqliteConnectionStringBuilder
+            {
+                DataSource = path,
+                ForeignKeys = true,
+                Mode = SqliteOpenMode.ReadWriteCreate
+            }.ToString();
+            using (var poolConnection = new SqliteConnection(poolConnectionString))
+            {
+                SqliteConnection.ClearPool(poolConnection);
+            }
+
             foreach (var suffix in new[] { "", "-wal", "-shm" })
             {
                 var file = path + suffix;
