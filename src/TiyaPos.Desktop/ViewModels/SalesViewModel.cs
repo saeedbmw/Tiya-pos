@@ -170,14 +170,23 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
             if (Cart.Count > 0)
             {
                 if (_openCartId is null) { Status = "ابتدا فاکتور جاری را ذخیره کنید تا اطلاعات آن از بین نرود."; return; }
+                if (string.Equals(_openCartId, SelectedOpenCart.Id, StringComparison.Ordinal))
+                {
+                    Status = "این فاکتور هم‌اکنون در سبد جاری باز است.";
+                    return;
+                }
                 _openCartId = _openCarts.Save(Cart.ToArray(), Discount, _openCartId);
             }
             var reason = PromptRecoveryReason();
             if (reason is null) return;
             var saved = _openCarts.Load(SelectedOpenCart.Id);
             if (saved is null) { RefreshOpenCarts(); Status = "فاکتور انتخاب‌شده دیگر وجود ندارد."; return; }
+            _restoringRecovery = true;
+            try { Cart.Clear(); Discount = 0; SelectedCustomer = null; }
+            finally { _restoringRecovery = false; }
             foreach (var line in saved.Value.Lines) Cart.Add(line);
             _openCartId = saved.Value.Id;
+            _operationKey = Guid.NewGuid().ToString("N");
             _saleRecoveryContext = new SaleRecoveryContext(App.CurrentUser.UserId, App.CurrentUser.Username, App.CurrentUser.Role, "saved_cart", saved.Value.Id, reason);
             Discount = Math.Min(saved.Value.Discount, Subtotal);
             SaveRecoverySnapshot();
