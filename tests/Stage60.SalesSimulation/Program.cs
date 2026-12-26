@@ -17,6 +17,17 @@ Check("new approved operation settles once", sales.Pay("approved") == PaymentRes
 Check("duplicate approval does not duplicate sale or receipt", sales.Pay("approved") == PaymentResult.Approved && sales.SaleCount == 1 && printer.Count == 1);
 Check("changed amount rejected", sales.Scan("456") && sales.Pay("approved") == PaymentResult.Conflict && sales.SaleCount == 1);
 Check("empty cart rejected", new SaleFlow(catalog, terminal, printer).Pay("empty") == PaymentResult.Invalid);
+
+var calls = 0;
+string Commit() { calls++; return "invoice"; }
+bool Blocked(TiyaPos.Services.VerifiedCardApproval? a, long amount=3500) { try { TiyaPos.Services.VerifiedCardSaleGate.Commit("gate-1",amount,a,Commit); return false; } catch (InvalidOperationException) { return true; } }
+Check("gate blocks missing approval", Blocked(null) && calls == 0);
+Check("gate blocks wrong operation", Blocked(new("other",3500,"provider-1")) && calls == 0);
+Check("gate blocks wrong amount", Blocked(new("gate-1",1,"provider-1")) && calls == 0);
+Check("gate blocks blank provider id", Blocked(new("gate-1",3500," ")) && calls == 0);
+Check("gate blocks zero amount", Blocked(new("gate-1",0,"provider-1"),0) && calls == 0);
+Check("gate invokes commit only after matching approval", TiyaPos.Services.VerifiedCardSaleGate.Commit("gate-1",3500,new("gate-1",3500,"provider-1"),Commit) == "invoice" && calls == 1);
+
 Environment.ExitCode = failures.Count == 0 ? 0 : 1;
 enum PaymentResult { Approved, Declined, Unknown, Conflict, Invalid }
 sealed class FakeTerminal {
