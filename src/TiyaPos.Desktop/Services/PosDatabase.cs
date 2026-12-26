@@ -219,6 +219,17 @@ public sealed class PosDatabase
           amount_toman INTEGER NOT NULL CHECK(amount_toman >= 0),
           created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
         );
+        CREATE TABLE IF NOT EXISTS return_customer_allocations (
+          return_id INTEGER PRIMARY KEY REFERENCES sales_returns(id),
+          customer_id INTEGER NOT NULL REFERENCES customers(id),
+          debt_before_toman INTEGER NOT NULL CHECK(debt_before_toman >= 0),
+          debt_applied_toman INTEGER NOT NULL CHECK(debt_applied_toman >= 0 AND debt_applied_toman <= debt_before_toman),
+          excess_method TEXT CHECK(excess_method IS NULL OR excess_method IN ('اعتبار مشتری','بازپرداخت نقدی')),
+          excess_amount_toman INTEGER NOT NULL CHECK(excess_amount_toman >= 0),
+          actor_user_id INTEGER NOT NULL REFERENCES app_users(id),
+          actor_username TEXT NOT NULL,
+          created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
         """;
         cmd.ExecuteNonQuery();
         using (var salesColumns = db.CreateCommand())
