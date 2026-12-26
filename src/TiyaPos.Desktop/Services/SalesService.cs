@@ -21,8 +21,7 @@ public sealed class SalesService(PosDatabase database)
         if (reference.Length is < 4 or > 64 || reference.Any(c => !char.IsAsciiLetterOrDigit(c) && c != '-'))
             throw new InvalidOperationException("شماره پیگیری معتبر را از رسید موفق وارد کنید (۴ تا ۶۴ حرف یا رقم).");
         // Prefix separates operator attestations from provider identifiers; unique evidence blocks reuse.
-        var evidence = new VerifiedCardApproval(operationKey, cards[0].AmountToman, "MANUAL:" + reference);
-        return CommitSaleCore(lines, discountToman, payments, operationKey, customerId, shiftId, createdBy, evidence);
+        return CommitSaleCore(lines, discountToman, payments, operationKey, customerId, shiftId, createdBy, manualReference: reference);
     }
 
     // Not exposed to the UI until an authenticated provider adapter and durable evidence store exist.
@@ -54,9 +53,9 @@ public sealed class SalesService(PosDatabase database)
         return invoice;
     }
 
-    private string CommitSaleCore(IReadOnlyCollection<CartLine> lines, long discountToman, IReadOnlyList<TiyaPos.PaymentAllocation> payments, string operationKey, long? customerId, long? shiftId, string createdBy, VerifiedCardApproval? approval = null)
+    private string CommitSaleCore(IReadOnlyCollection<CartLine> lines, long discountToman, IReadOnlyList<TiyaPos.PaymentAllocation> payments, string operationKey, long? customerId, long? shiftId, string createdBy, VerifiedCardApproval? approval = null, string? manualReference = null)
     {
-        if (approval is null && payments.Any(x => x.Method == "کارتخوان"))
+        if (approval is null && manualReference is null && payments.Any(x => x.Method == "کارتخوان"))
             throw new InvalidOperationException("پرداخت کارتخوان تا زمان اتصال و تأیید پاسخ معتبر در دسترس نیست؛ فروش ثبت نشد.");
         if (lines.Count == 0) throw new InvalidOperationException("سبد خرید خالی است.");
         if (string.IsNullOrWhiteSpace(operationKey) || operationKey.Length > 128) throw new InvalidOperationException("شناسه یکتای عملیات فروش معتبر نیست.");
@@ -87,11 +86,13 @@ public sealed class SalesService(PosDatabase database)
                 if (!sameHeader || !ExistingLinesMatch(db, tx, priorId, lines) || !ExistingPaymentsMatch(db, tx, priorId, payments))
                     throw new InvalidOperationException("شناسه عملیات فروش قبلاً با اطلاعات متفاوت استفاده شده است؛ ثبت مجدد متوقف شد.");
                 if (approval is not null) ValidateCardEvidence(db, tx, priorId, approval, true);
+                if (manualReference is not null) ValidateManualEvidence(db, tx, priorId, operationKey, manualReference, payments.Single(x => x.Method == "کارتخوان").AmountToman, true);
                 tx.Commit();
                 return priorInvoice;
             }
         }
         if (approval is not null) ValidateCardEvidence(db, tx, null, approval, false);
+        if (manualReference is not null) ValidateManualEvidence(db, tx, null, operationKey, manualReference, payments.Single(x => x.Method == "کارتخوان").AmountToman, false);
         // Only a genuinely new operation is checked against current shift/settings state.
         // A retry of an already committed sale must remain replayable after the shift closes.
         if (shiftId is null) throw new InvalidOperationException("برای ثبت فروش باید شیفت خود را باز کنید.");
@@ -129,7 +130,7 @@ public sealed class SalesService(PosDatabase database)
         {
             using var pay = db.CreateCommand(); pay.Transaction = tx; pay.CommandText = "INSERT INTO sale_payments(sale_id,method,amount_toman,status) VALUES($sale,$method,$amount,$status)";
             pay.Parameters.AddWithValue("$sale", saleId); pay.Parameters.AddWithValue("$method", payment.Method); pay.Parameters.AddWithValue("$amount", payment.AmountToman);
-            pay.Parameters.AddWithValue("$status", payment.Method == "کارتخوان" ? "ثبت_دستی_بدون_تأیید_دستگاه" : "ثبت_شده"); pay.ExecuteNonQuery();
+            pay.Parameters.AddWithValue("$status", payment.Method != "کارتخوان" ? "ثبت_شده" : manualReference is not null ? "ثبت_دستی_بدون_تأیید_دستگاه" : "تأیید_الکترونیکی_کارتخوان"); pay.ExecuteNonQuery();
         }
         if (creditAmount > 0)
         {
@@ -150,7 +151,20 @@ public sealed class SalesService(PosDatabase database)
             audit.Transaction = tx; audit.CommandText = "INSERT INTO audit_log(actor,action,entity_type,entity_id,details_json) VALUES($actor,'sale.created','sale',$id,$details)"; audit.Parameters.AddWithValue("$actor", createdBy); audit.Parameters.AddWithValue("$id", saleId.ToString()); audit.Parameters.AddWithValue("$details", System.Text.Json.JsonSerializer.Serialize(new { invoice, totalToman = total, payments })); audit.ExecuteNonQuery();
         }
         if (approval is not null) InsertCardEvidence(db, tx, saleId, approval);
+        if (manualReference is not null) { using var manual = db.CreateCommand(); manual.Transaction = tx; manual.CommandText = "INSERT INTO manual_card_sale_evidence(sale_id,operation_key,bank_reference,amount_toman,recorded_by) VALUES($sale,$op,$ref,$amount,$actor)"; manual.Parameters.AddWithValue("$sale", saleId); manual.Parameters.AddWithValue("$op", operationKey); manual.Parameters.AddWithValue("$ref", manualReference); manual.Parameters.AddWithValue("$amount", payments.Single(x => x.Method == "کارتخوان").AmountToman); manual.Parameters.AddWithValue("$actor", createdBy); manual.ExecuteNonQuery(); }
         tx.Commit(); return invoice;
+    }
+
+    private static void ValidateManualEvidence(SqliteConnection db, SqliteTransaction tx, long? saleId, string operationKey, string reference, long amount, bool retry)
+    {
+        using var cmd = db.CreateCommand(); cmd.Transaction = tx;
+        cmd.CommandText = retry
+            ? "SELECT COUNT(*) FROM manual_card_sale_evidence WHERE sale_id=$sale AND operation_key=$op AND bank_reference=$ref AND amount_toman=$amount"
+            : "SELECT (SELECT COUNT(*) FROM manual_card_sale_evidence WHERE operation_key=$op OR bank_reference=$ref) + (SELECT COUNT(*) FROM verified_card_sale_evidence WHERE operation_key=$op)";
+        cmd.Parameters.AddWithValue("$op", operationKey); cmd.Parameters.AddWithValue("$ref", reference);
+        if (retry) { cmd.Parameters.AddWithValue("$sale", saleId!.Value); cmd.Parameters.AddWithValue("$amount", amount); }
+        var count = Convert.ToInt64(cmd.ExecuteScalar());
+        if (retry ? count != 1 : count != 0) throw new InvalidOperationException("Manual card evidence is missing, mismatched, or already used.");
     }
 
     private static void ValidateCardEvidence(SqliteConnection db, SqliteTransaction tx, long? saleId, VerifiedCardApproval approval, bool retry)
