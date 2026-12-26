@@ -1,0 +1,19 @@
+name: Stage60 B3 Production Build
+on:
+  push:
+    branches: [qa/stage60-b3-sales-simulation]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  production-build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Restore desktop
+        run: dotnet restore src/TiyaPos.Desktop/TiyaPos.Desktop.csproj
+      - name: Build desktop
+        run: dotnet build src/TiyaPos.Desktop/TiyaPos.Desktop.csproj --configuration Release --no-restore
