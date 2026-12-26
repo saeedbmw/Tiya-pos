@@ -6,19 +6,19 @@
 
 - شاخه: `qa/stage60-b3-sales-simulation`
 - محدوده فعال: Stage 60 – B3
-- HEAD تأییدشده در آخرین بررسی: `ba4443a433a92b3eec2c064fa21d3fded7c8d0f9`.
+- HEAD تأییدشده در آخرین بررسی: `50859f57460bcb49b675abd02b7811432a9673d0`.
 - هر دو workflow مربوط به Stage 60 روی همین HEAD با نتیجه `success` و وضعیت `completed` ثبت شده‌اند.
 - Stage 60 همچنان باز است؛ CI خودکار جای آزمون تعاملی WPF و سخت‌افزار فیزیکی را نمی‌گیرد.
 - Stage 61 تا زمان تکمیل و تأیید Stage 60 شروع نمی‌شود.
 
 ## آخرین اجرای تأییدشده CI
 
-روی HEAD فعلی `ba4443a433a92b3eec2c064fa21d3fded7c8d0f9`، هر دو workflow با نتیجه موفق و وضعیت تکمیل‌شده ثبت شده‌اند:
+روی HEAD فعلی `50859f57460bcb49b675abd02b7811432a9673d0`، هر دو workflow با نتیجه موفق و وضعیت تکمیل‌شده ثبت شده‌اند:
 
 | کنترل | شناسه اجرای GitHub Actions | نتیجه |
 |---|---:|---|
-| Production Build، Restore، Build دسکتاپ و Production SQLite integration | [52018492620](https://github.com/saeedbmw/Tiya-pos/actions/runs/52018492620) | موفق |
-| Stage60 B3 Sales Simulation و Hardware Smoke Simulation | [52018492604](https://github.com/saeedbmw/Tiya-pos/actions/runs/52018492604) | موفق |
+| Production Build، Restore، Build دسکتاپ و Production SQLite integration | [52020162931](https://github.com/saeedbmw/Tiya-pos/actions/runs/52020162931) | موفق |
+| Stage60 B3 Sales Simulation و Hardware Smoke Simulation | [52020162946](https://github.com/saeedbmw/Tiya-pos/actions/runs/52020162946) | موفق |
 
 تمام مراحل jobهای هر دو اجرا موفق بودند. این نتایج فقط شواهد خودکار CI هستند؛ Hardware Smoke همچنان شبیه‌سازی است و جای آزمون تعاملی WPF یا دستگاه‌های فیزیکی را نمی‌گیرد.
 
@@ -97,6 +97,19 @@
 | Production SQLite integration | اجرای تست‌های یکپارچگی روی پایگاه داده آزمایشی و منطق تولیدی | صحت عملیات روی پایگاه داده واقعی فروشگاه |
 | Sales Simulation | اجرای سناریوهای فروش خودکار و قواعد ثبت فروش | رفتار کاربر در UI واقعی |
 | Hardware Smoke Simulation | اجرای مسیرهای شبیه‌سازی‌شده سخت‌افزار | اتصال یا کارکرد دستگاه فیزیکی |
+
+## آزمون‌های تکمیلی بازیابی فروشنده – HEAD 50859f57
+
+در commit `6af4d7d4` و سپس `50859f57`، تست‌های منفی بازیابی پرداخت دستی فروشنده گسترش یافتند. هر دو workflow روی HEAD نهایی `50859f57460bcb49b675abd02b7811432a9673d0` موفق شدند:
+
+- Production Build و Production SQLite integration: [52020162931](https://github.com/saeedbmw/Tiya-pos/actions/runs/52020162931) — موفق.
+- Stage60 B3 Sales Simulation و Hardware Smoke Simulation: [52020162946](https://github.com/saeedbmw/Tiya-pos/actions/runs/52020162946) — موفق.
+- فروشنده فعال دوم با هویت معتبر نمی‌تواند مالکیت snapshot یا فاکتور بازیابی‌شده فروشنده اصلی را بگیرد.
+- تغییر شماره پیگیری، ترکیب تخصیص پرداخت و تخفیف ذخیره‌شده در snapshot در مرز تراکنش رد می‌شود.
+- تغییر قیمت دو قلم در جهت مخالف، با حفظ مبلغ کل فاکتور و مبلغ کارت، رد می‌شود؛ هیچ فاکتوری برای سناریوهای ردشده ایجاد نمی‌شود.
+- گزارش‌های روزانه، هفتگی و ماهانه فاکتورهای بازیابی‌شده برای مدیر قابل مشاهده و برای فروشنده غیرمجاز هستند.
+
+این شواهد تست سرویس/SQLite هستند؛ آزمون تعاملی WPF و سخت‌افزار فیزیکی همچنان باز می‌مانند.
 
 ## معیارهای پذیرش باقی‌مانده
 
