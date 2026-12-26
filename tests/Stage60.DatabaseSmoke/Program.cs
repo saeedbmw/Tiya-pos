@@ -105,7 +105,7 @@ try
     }
 
     // Create an isolated QA operator and an open shift in the temporary database.
-    var userId = Execute(database,
+    var userId = Scalar(database,
         "INSERT INTO app_users(username,display_name,password_hash,role) VALUES('qa-operator','QA Operator','qa-only','seller'); SELECT last_insert_rowid();");
     var shiftId = CreateShift(database, userId);
     var sales = new SalesService(database);
