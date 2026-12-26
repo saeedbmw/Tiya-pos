@@ -493,7 +493,7 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
                     Status = "پرداخت دستی قبلی نیازمند رسیدگی است؛ اطلاعات بازیابی حفظ شده و ثبت فروش جدید مسدود است.";
                     MessageBox.Show(Status, "نیاز به رسیدگی پرداخت", MessageBoxButton.OK, MessageBoxImage.Warning);
                 }
-                else { _recovery.Clear(_recoveryKey); Status = "سبد قبلی قابل بازیابی نبود؛ کالاها ممکن است غیرفعال یا ناموجود شده باشند."; }
+                else { _recovery.Clear(_recoveryKey); _saleRecoveryContext = null; Status = "سبد قبلی قابل بازیابی نبود؛ کالاها ممکن است غیرفعال یا ناموجود شده باشند."; }
             }
             else
             {
