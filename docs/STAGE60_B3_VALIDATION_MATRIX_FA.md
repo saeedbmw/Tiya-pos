@@ -7,7 +7,7 @@
 - شاخه: `qa/stage60-b3-sales-simulation`
 - محدوده فعال: Stage 60 – B3
 - Stage 61 تا زمان تکمیل و تأیید Stage 60 شروع نمی‌شود.
-- آخرین commit ثبت‌شده در بازبینی CI: `df57fad0e084aba3da6412422fd7c6c64bad8713`
+- آخرین commit ثبت‌شده در بازبینی CI: `89f5a7913da0981788851f99f2657b470ea31902`
 
 ## آخرین اجرای تأییدشده CI
 
@@ -15,10 +15,13 @@
 
 | کنترل | شناسه اجرای GitHub Actions | نتیجه |
 |---|---:|---|
-| Production Build و Production SQLite integration | [51985655406](https://github.com/saeedbmw/Tiya-pos/actions/runs/51985407398) | موفق |
-| Sales Simulation و Hardware Smoke Simulation | [51985654989](https://github.com/saeedbmw/Tiya-pos/actions/runs/51985407468) | موفق |
+| Production Build و Production SQLite integration | [51989481387](https://github.com/saeedbmw/Tiya-pos/actions/runs/51989481387) | موفق |
+| Sales Simulation و Hardware Smoke Simulation | [51989481355](https://github.com/saeedbmw/Tiya-pos/actions/runs/51989481355) | موفق |
 
 این نتایج فقط شواهد خودکار CI هستند؛ Hardware Smoke همچنان شبیه‌سازی است و موارد فیزیکی فهرست‌شده در بخش معیارهای پذیرش باقی‌مانده، انجام‌شده محسوب نمی‌شوند.
+
+
+در commit `89f5a79`، کنترل انتخاب در پنجره تطبیق مدیر نیز سخت‌گیرانه‌تر شد: با حذف انتخاب، هدف یادداشت پاک و دکمه ثبت غیرفعال می‌شود. هر دو workflow این commit با نتیجه موفق تکمیل شدند.
 
 ## شواهد خودکار CI
 
