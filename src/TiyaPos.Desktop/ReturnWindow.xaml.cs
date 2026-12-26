@@ -54,9 +54,10 @@ public partial class ReturnWindow : Window
         var selected = _lines.Where(x => x.ReturnQuantity > 0).Select(x => (x.SaleLineId, x.ReturnQuantity, x.Restock)).ToArray();
         var exchange = _exchange.Select(x => (x.Source.VariantId, x.Source.Quantity)).ToArray();
         var method = (SettlementBox.SelectedItem as System.Windows.Controls.ComboBoxItem)?.Content?.ToString() ?? "نقدی";
+        var excessMethod = (ExcessSettlementBox.SelectedItem as System.Windows.Controls.ComboBoxItem)?.Content?.ToString();
         try
         {
-            var result = _returns.Commit(_sale.SaleId, selected, exchange, method, _operationKey);
+            var result = _returns.Commit(_sale.SaleId, selected, exchange, method, _operationKey, App.CurrentUser, excessMethod);
             var difference = result.DifferenceToman switch { > 0 => $"مشتری باید {result.DifferenceToman:N0} تومان پرداخت کند.", < 0 => $"مبلغ {Math.Abs(result.DifferenceToman):N0} تومان باید به مشتری بازگردانده شود.", _ => "تسویه بدون مابه‌التفاوت انجام شد." };
             MessageBox.Show($"عملیات با موفقیت ثبت شد.\nارزش مرجوعی: {result.ReturnedValueToman:N0} تومان\nارزش جایگزین: {result.ExchangeValueToman:N0} تومان\n{difference}", "ثبت مرجوعی / تعویض", MessageBoxButton.OK, MessageBoxImage.Information);
             DialogResult = true;
