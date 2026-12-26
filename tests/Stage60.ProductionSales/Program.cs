@@ -487,6 +487,9 @@ Check(Scalar($"SELECT stock_quantity FROM variants WHERE id={id}")==1,"duplicate
 Exec($"UPDATE variants SET stock_quantity=2 WHERE id={id}");
 var duplicateExactInvoice = service.CommitSale(new[]{duplicateLineA,duplicateLineB},0,duplicatePayments,"duplicate-variant-exact",null,shift,"qa");
 Check(!string.IsNullOrWhiteSpace(duplicateExactInvoice), "duplicate variant exact-stock sale returns an invoice");
+Check(Scalar("SELECT COUNT(*) FROM sale_lines l JOIN sales s ON s.id=l.sale_id WHERE s.operation_key='duplicate-variant-exact'")==1, "identical duplicate rows are consolidated into one invoice line");
+Check(Scalar("SELECT SUM(l.quantity) FROM sale_lines l JOIN sales s ON s.id=l.sale_id WHERE s.operation_key='duplicate-variant-exact'")==2, "consolidated invoice line contains combined quantity");
+Check(Scalar("SELECT SUM(l.line_total_toman) FROM sale_lines l JOIN sales s ON s.id=l.sale_id WHERE s.operation_key='duplicate-variant-exact'")==200, "consolidated invoice line preserves combined amount");
 Check(Scalar("SELECT COUNT(*) FROM sales WHERE operation_key='duplicate-variant-exact'")==1, "duplicate variant exact-stock sale commits one header");
 Check(Scalar($"SELECT stock_quantity FROM variants WHERE id={id}")==0, "duplicate variant exact-stock sale consumes the full combined quantity");
 
