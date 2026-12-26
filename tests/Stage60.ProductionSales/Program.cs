@@ -127,7 +127,7 @@ Check(Scalar("SELECT COUNT(*) FROM verified_card_sale_evidence WHERE operation_k
 Check(Scalar("SELECT COUNT(*) FROM manual_card_sale_evidence WHERE operation_key='manual-ok' AND recorded_by='qa'")==1,"manual evidence records operator");
 Reject(()=>Manual("manual-ok","DIFFERENT99"),"changed manual reference rejected on retry");
 Reject(()=>service.CommitSale(new[]{line},0,card,"manual-ok",null,shift,"qa"),"public card path cannot bypass manual evidence");
-Reject(()=>service.CommitVerifiedCardSale(new[]{line},0,card,"manual-ok",Approval("manual-ok",100,"sim-manual-cross-mode"),null,shift,"qa"),"manual operation cannot be replayed as verified");
+Reject(()=>Verified("manual-ok",Approval("manual-ok",100,"sim-manual-cross-mode")),"manual operation cannot be replayed as verified");
 Reject(()=>Manual("receipt-failure","CROSSMODE123"),"verified operation cannot be replayed as manual");
 Check(Scalar("SELECT COUNT(*) FROM verified_card_sale_evidence WHERE operation_key='manual-ok'")==0 && Scalar("SELECT COUNT(*) FROM manual_card_sale_evidence WHERE operation_key='receipt-failure'")==0,"cross-mode retries leave evidence unchanged");
 Reject(()=>Manual("manual-replay","ab12-3456"),"manual reference replay across operations rejected");
