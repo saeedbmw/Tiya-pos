@@ -534,6 +534,12 @@ Check(Scalar("SELECT SUM(l.line_total_toman) FROM sale_lines l JOIN sales s ON s
 Check(Scalar($"SELECT stock_quantity FROM variants WHERE id={id}")==0, "different prices consume shared stock");
 Check(service.CommitSale(new[]{priceB,priceA},0,pricePayments,"duplicate-different-price",null,shift,"qa")==priceInvoice, "different price retry returns original invoice");
 Check(Scalar($"SELECT stock_quantity FROM variants WHERE id={id}")==0, "different price retry preserves stock");
+var changedPrice = new CartLine { Variant = new ProductVariant(id,1,"QA","TIYA-DEMO-001",null,null,140,2) };
+Reject(()=>service.CommitSale(new[]{priceA,changedPrice},0,new[]{new TiyaPos.PaymentAllocation("نقدی",240)},"duplicate-different-price",null,shift,"qa"),"changed unit price retry is rejected");
+Check(Scalar("SELECT COUNT(*) FROM sales WHERE operation_key='duplicate-different-price'")==1, "changed price retry leaves one original invoice");
+Check(Scalar("SELECT SUM(l.line_total_toman) FROM sale_lines l JOIN sales s ON s.id=l.sale_id WHERE s.operation_key='duplicate-different-price'")==250, "changed price retry preserves original invoice amount");
+Check(Scalar($"SELECT stock_quantity FROM variants WHERE id={id}")==0, "changed price retry preserves stock");
+
 
 // Re-initialize the production database as a fresh application start would; durable manual and verified evidence must survive.
 var manualEvidenceBeforeRestart=Scalar("SELECT COUNT(*) FROM manual_card_sale_evidence");
