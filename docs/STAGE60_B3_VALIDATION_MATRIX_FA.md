@@ -6,21 +6,21 @@
 
 - شاخه: `qa/stage60-b3-sales-simulation`
 - محدوده فعال: Stage 60 – B3
-- آخرین commit بررسی‌شده: `dc7692bfc10984ce7755ae8b8a3c114f49c56234`
+- آخرین commit بررسی‌شده: `809aabc9aff79fa2be38978eb617a8a489199f83`
 - Stage 61 تا زمان تکمیل و تأیید Stage 60 شروع نمی‌شود.
 
 ## آخرین اجرای تأییدشده CI
 
-در commit بالا، هر دو workflow با نتیجه موفق و تمام گام‌های job تکمیل‌شده بررسی شدند:
+روی commit `809aabc9aff79fa2be38978eb617a8a489199f83`، هر دو workflow با نتیجه موفق و تمام گام‌های job تکمیل‌شده بررسی شدند:
 
 | کنترل | شناسه اجرای GitHub Actions | نتیجه |
 |---|---:|---|
-| Production Build و Production SQLite integration | [51995328958](https://github.com/saeedbmw/Tiya-pos/actions/runs/51995328958) | موفق |
-| Sales Simulation و Hardware Smoke Simulation | [51995328960](https://github.com/saeedbmw/Tiya-pos/actions/runs/51995328960) | موفق |
+| Production Build و Production SQLite integration | [51995489974](https://github.com/saeedbmw/Tiya-pos/actions/runs/51995328958) | موفق |
+| Sales Simulation و Hardware Smoke Simulation | [51995489937](https://github.com/saeedbmw/Tiya-pos/actions/runs/51995328960) | موفق |
 
 این نتایج فقط شواهد خودکار CI هستند؛ Hardware Smoke همچنان شبیه‌سازی است و موارد فیزیکی فهرست‌شده در بخش معیارهای پذیرش باقی‌مانده، انجام‌شده محسوب نمی‌شوند.
 
-در commit `41fedc7`، ارتقای timestamp رکوردهای قدیمی بازیابی از دقت ثانیه‌ای به میلی‌ثانیه‌ای با حفظ ترتیب زمانی آزموده شد. در commit `dc7692b`، رفتار monotonic timestamp هنگام عقب‌رفتن ساعت سیستم و جلوگیری از پاک‌سازی snapshot جدید توسط نسخه قدیمی نیز آزموده شد. هر دو workflow روی commit نهایی این سند موفق شدند.
+در commit `41fedc7`، ارتقای timestamp رکوردهای قدیمی بازیابی از دقت ثانیه‌ای به میلی‌ثانیه‌ای با حفظ ترتیب زمانی آزموده شد. در commit `dc7692b`، رفتار monotonic timestamp هنگام عقب‌رفتن ساعت سیستم و جلوگیری از پاک‌سازی snapshot جدید توسط نسخه قدیمی آزموده شد. commit مستندات `809aabc9` شواهد را به‌روزرسانی کرد و هر دو workflow روی همین HEAD موفق شدند.
 
 ## شواهد خودکار CI
 
