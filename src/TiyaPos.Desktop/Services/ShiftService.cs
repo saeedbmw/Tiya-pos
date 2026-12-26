@@ -27,10 +27,10 @@ public sealed class ShiftService(PosDatabase database)
             if (Convert.ToInt32(existing.ExecuteScalar()) > 0) throw new InvalidOperationException("برای این کاربر شیفت باز وجود دارد.");
         }
         using var cmd = db.CreateCommand(); cmd.Transaction = tx;
-        cmd.CommandText = "INSERT INTO shift_sessions(user_id,opened_by,opening_cash_toman,note) VALUES($u,$a,$c,$n)";
+        cmd.CommandText = "INSERT INTO shift_sessions(user_id,opened_by,opening_cash_toman,note) VALUES($u,$a,$c,$n); SELECT last_insert_rowid();";
         cmd.Parameters.AddWithValue("$u", actor.UserId); cmd.Parameters.AddWithValue("$a", actor.Username);
-        cmd.Parameters.AddWithValue("$c", openingCashToman); cmd.Parameters.AddWithValue("$n", (object?)note ?? DBNull.Value); cmd.ExecuteNonQuery();
-        var id = db.LastInsertRowId;
+        cmd.Parameters.AddWithValue("$c", openingCashToman); cmd.Parameters.AddWithValue("$n", (object?)note ?? DBNull.Value); var id = Convert.ToInt64(cmd.ExecuteScalar());
+        
         Audit(db, tx, actor.Username, "shift.opened", id, new { openingCashToman, note }); tx.Commit(); return id;
     }
 
