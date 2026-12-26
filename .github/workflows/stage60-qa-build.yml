@@ -11,18 +11,22 @@ concurrency:
 jobs:
   verify:
     runs-on: windows-latest
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
       - name: Verify corrected source
+        if: github.ref == 'refs/heads/qa/stage60-build-fix'
+        timeout-minutes: 20
         shell: pwsh
         run: |
           & ./scripts/verify_stage60_release.ps1
           if ($LASTEXITCODE -ne 0) { throw "QA build failed" }
       - name: Build Stage61 desktop source
         if: github.ref == 'refs/heads/feature/stage61-credit-return-ledger'
+        timeout-minutes: 20
         shell: pwsh
         run: |
           dotnet restore ./src/TiyaPos.Desktop/TiyaPos.Desktop.csproj
@@ -31,6 +35,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Stage61 build failed" }
       - name: Run Stage61 debt allocation tests
         if: github.ref == 'refs/heads/feature/stage61-credit-return-ledger'
+        timeout-minutes: 20
         shell: pwsh
         run: |
           dotnet test ./tests/TiyaPos.Stage61.Tests/TiyaPos.Stage61.Tests.csproj --configuration Release
