@@ -237,7 +237,7 @@ public sealed class SalesService(PosDatabase database)
         var actual = new List<(long Variant, int Qty, long Price, long Total)>();
         using (var r = cmd.ExecuteReader()) while (r.Read()) actual.Add((r.GetInt64(0), r.GetInt32(1), r.GetInt64(2), r.GetInt64(3)));
         var expected = lines.Select(x => (Variant: x.Variant.Id, Qty: x.Quantity, Price: x.UnitPrice, Total: x.LineTotal)).ToList();
-        return actual.Count == expected.Count && actual.OrderBy(x => x.Variant).ThenBy(x => x.Qty).SequenceEqual(expected.OrderBy(x => x.Variant).ThenBy(x => x.Qty));
+        return actual.Count == expected.Count && actual.OrderBy(x => x.Variant).ThenBy(x => x.Qty).ThenBy(x => x.Price).ThenBy(x => x.Total).SequenceEqual(expected.OrderBy(x => x.Variant).ThenBy(x => x.Qty).ThenBy(x => x.Price).ThenBy(x => x.Total));
     }
 
     private static bool ExistingPaymentsMatch(SqliteConnection db, SqliteTransaction tx, long saleId, IReadOnlyList<TiyaPos.PaymentAllocation> payments)
