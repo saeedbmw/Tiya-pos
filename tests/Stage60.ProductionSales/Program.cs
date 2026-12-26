@@ -31,7 +31,7 @@ void Reject(Action a,string name) { try { a(); } catch(InvalidOperationException
 
 // Recovery line normalization: duplicate variants must be combined before stock validation.
 var normalizedRecoveryLines = SalesRecoveryLinePolicy.Normalize(new[] { (VariantId: 7L, Quantity: 2), (VariantId: 7L, Quantity: 3), (VariantId: 8L, Quantity: 1) });
-Check(normalizedRecoveryLines.Length == 2 && normalizedRecoveryLines[0] == (7L, 5) && normalizedRecoveryLines[1] == (8L, 1), "duplicate recovery variants are aggregated");
+Check(normalizedRecoveryLines.Count == 2 && normalizedRecoveryLines[0] == (7L, 5) && normalizedRecoveryLines[1] == (8L, 1), "duplicate recovery variants are aggregated");
 Reject(() => SalesRecoveryLinePolicy.Normalize(new[] { (VariantId: 0L, Quantity: 1) }), "recovery rejects invalid variant ID");
 Reject(() => SalesRecoveryLinePolicy.Normalize(new[] { (VariantId: 7L, Quantity: 0) }), "recovery rejects zero quantity");
 Reject(() => SalesRecoveryLinePolicy.Normalize(new[] { (VariantId: 7L, Quantity: -1) }), "recovery rejects negative quantity");
