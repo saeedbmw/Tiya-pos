@@ -569,6 +569,18 @@ catch (InvalidOperationException) { competingReferenceRejected = true; }
 Check(competingReferenceRejected && Scalar("SELECT COUNT(*) FROM sales WHERE operation_key='qa-competing-payment-operation'") == 0,
     "manager-approved receipt reference is reserved against competing sales");
 
+var alteredApprovedLinesRejected = false;
+var alteredPriceLine = new CartLine { Variant = line.Variant with { SalePriceToman = approvalPrice / 2 }, Quantity = 2 };
+try
+{
+    service.CommitManualCardSale(new[] { alteredPriceLine }, 0, managerApprovedPayment.Payments,
+        managerApprovedPayment.OperationKey, managerApprovedPayment.BankReference, null, shift, "qa",
+        managerApprovedPayment.RecoveryContext);
+}
+catch (InvalidOperationException) { alteredApprovedLinesRejected = true; }
+Check(alteredApprovedLinesRejected && Scalar($"SELECT COUNT(*) FROM sales WHERE operation_key='{approvalOperationKey}'") == 0,
+    "sale transaction rejects changed item prices or quantities even when the invoice total is unchanged");
+
 var forgedApprovalRejected = false;
 try
 {
