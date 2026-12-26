@@ -209,6 +209,76 @@ try
     Require(closedShiftRejected && Scalar(database, "SELECT COUNT(*) FROM sales WHERE operation_key='qa-closed-shift-001'") == 0,
         "A new sale was accepted against a closed shift.");
     Console.WriteLine("PASS | invalid payment total and closed-shift rejection");
+    // Manager recovery review notes must be append-only audit entries and must not mutate snapshots.
+    var recovery = new RecoveryCacheService(database);
+    const string recoveryKey = "qa-recovery-review-001";
+    Require(recovery.TryReserve(recoveryKey, "sales-cart", new { marker = "pending-review" }),
+        "A new recovery snapshot could not be reserved.");
+    Require(!recovery.TryReserve(recoveryKey, "sales-cart", new { marker = "replacement-must-not-overwrite" }),
+        "TryReserve overwrote an unresolved recovery snapshot.");
+    var selectedSnapshot = recovery.Get(recoveryKey)
+        ?? throw new InvalidOperationException("Reserved recovery snapshot could not be read.");
+    var manager = new UserSession(99, "qa-manager", "QA Manager", "manager");
+    var seller = new UserSession(userId, "qa-operator", "QA Operator", "seller");
+
+    var sellerDenied = false;
+    try { new RecoveryReviewService(database).RecordReviewNote(seller, selectedSnapshot, "بررسی توسط فروشنده"); }
+    catch (UnauthorizedAccessException) { sellerDenied = true; }
+    Require(sellerDenied, "A seller was allowed to append a manager recovery review note.");
+    Require(Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='recovery_review_note' AND entity_id=$key",
+        ("$key", recoveryKey)) == 0, "Unauthorized recovery review created an audit row.");
+
+    var shortNoteRejected = false;
+    try { new RecoveryReviewService(database).RecordReviewNote(manager, selectedSnapshot, "کوتاه"); }
+    catch (ArgumentException) { shortNoteRejected = true; }
+    Require(shortNoteRejected, "A too-short manager review note was accepted.");
+
+    const string reviewNote = "رسید و اقلام برای بررسی مدیر تطبیق داده شد";
+    new RecoveryReviewService(database).RecordReviewNote(manager, selectedSnapshot, reviewNote);
+    Require(Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='recovery_review_note' AND entity_type='recovery_snapshot' AND entity_id=$key AND actor='qa-manager'",
+        ("$key", recoveryKey)) == 1, "Manager recovery review note was not audited exactly once.");
+    using (var auditDb = database.OpenConnection())
+    using (var auditCommand = auditDb.CreateCommand())
+    {
+        auditCommand.CommandText = "SELECT details_json FROM audit_log WHERE action='recovery_review_note' AND entity_id=$key";
+        auditCommand.Parameters.AddWithValue("$key", recoveryKey);
+        var details = Convert.ToString(auditCommand.ExecuteScalar()) ?? "";
+        Require(details.Contains(reviewNote, StringComparison.Ordinal)
+            && details.Contains("note_only_snapshot_unchanged", StringComparison.Ordinal),
+            "Recovery review audit details do not describe the non-mutating note.");
+    }
+    var afterReview = recovery.Get(recoveryKey)
+        ?? throw new InvalidOperationException("Manager review unexpectedly removed the recovery snapshot.");
+    Require(afterReview.PayloadJson == selectedSnapshot.PayloadJson
+        && afterReview.UpdatedAtStorage == selectedSnapshot.UpdatedAtStorage,
+        "Manager review changed the durable recovery snapshot.");
+    var staleSnapshot = selectedSnapshot with { PayloadJson = selectedSnapshot.PayloadJson + " " };
+    var staleReviewRejected = false;
+    try { new RecoveryReviewService(database).RecordReviewNote(manager, staleSnapshot, "یادداشت برای نسخه قدیمی"); }
+    catch (InvalidOperationException) { staleReviewRejected = true; }
+    Require(staleReviewRejected, "A stale recovery snapshot was accepted for manager review.");
+
+    Execute(database, """
+        CREATE TRIGGER qa_recovery_review_audit_fail
+        BEFORE INSERT ON audit_log
+        WHEN NEW.action='recovery_review_note'
+        BEGIN SELECT RAISE(ABORT, 'qa forced audit failure'); END
+        """);
+    var auditFailureRolledBack = false;
+    try { new RecoveryReviewService(database).RecordReviewNote(manager, afterReview, "یادداشت برای آزمون rollback"); }
+    catch (SqliteException) { auditFailureRolledBack = true; }
+    Execute(database, "DROP TRIGGER qa_recovery_review_audit_fail");
+    Require(auditFailureRolledBack, "Forced audit insert failure did not propagate.");
+    Require(Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='recovery_review_note' AND entity_id=$key",
+        ("$key", recoveryKey)) == 1, "Failed audit insert left a partial review entry.");
+    Require(recovery.Get(recoveryKey)?.PayloadJson == selectedSnapshot.PayloadJson,
+        "Audit failure changed or removed the recovery snapshot.");
+    Require(recovery.ClearIfMatches(staleSnapshot) == false,
+        "Stale snapshot was allowed to clear a newer recovery record.");
+    Require(recovery.ClearIfMatches(afterReview),
+        "The exact reviewed snapshot could not be cleared by its matching snapshot.");
+    Require(recovery.Get(recoveryKey) is null, "Matching recovery snapshot was not cleared.");
+    Console.WriteLine("PASS | recovery reservation is non-overwriting and manager review is authorized, audited, transactional and snapshot-preserving");
     Console.WriteLine("SCOPE | database, sale and payment service integration tests; WPF UI and physical card-terminal authorization are not exercised.");
 }
 finally
