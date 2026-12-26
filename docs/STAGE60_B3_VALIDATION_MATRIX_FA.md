@@ -7,7 +7,18 @@
 - شاخه: `qa/stage60-b3-sales-simulation`
 - محدوده فعال: Stage 60 – B3
 - Stage 61 تا زمان تکمیل و تأیید Stage 60 شروع نمی‌شود.
-- آخرین commit ثبت‌شده هنگام تهیه این سند: `0ba89394621f4f586f0cdac0f80ee151fdaf848d`
+- آخرین commit ثبت‌شده در بازبینی CI: `001dd1139f5e9565418c44348064c392e8d98c3c`
+
+## آخرین اجرای تأییدشده CI
+
+در commit بالا، هر دو workflow زیر با نتیجه موفق و تمام گام‌های job تکمیل‌شده بررسی شدند:
+
+| کنترل | شناسه اجرای GitHub Actions | نتیجه |
+|---|---:|---|
+| Production Build و Production SQLite integration | [51985407398](https://github.com/saeedbmw/Tiya-pos/actions/runs/51985407398) | موفق |
+| Sales Simulation و Hardware Smoke Simulation | [51985407468](https://github.com/saeedbmw/Tiya-pos/actions/runs/51985407468) | موفق |
+
+این نتایج فقط شواهد خودکار CI هستند؛ Hardware Smoke همچنان شبیه‌سازی است و موارد فیزیکی فهرست‌شده در بخش معیارهای پذیرش باقی‌مانده، انجام‌شده محسوب نمی‌شوند.
 
 ## شواهد خودکار CI
 
