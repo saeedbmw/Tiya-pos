@@ -15,3 +15,5 @@ jobs:
           dotnet-version: '8.0.x'
       - name: Run Stage60 B3 sales simulation
         run: dotnet run --configuration Release --project tests/Stage60.SalesSimulation/Stage60.SalesSimulation.csproj
+      - name: Run Stage60 hardware smoke simulation
+        run: dotnet run --configuration Release --project tests/Stage60.HardwareSmoke/Stage60.HardwareSmoke.csproj
