@@ -1,8 +1,8 @@
 [CmdletBinding()]
 param([string]$Root = (Split-Path -Parent $PSScriptRoot))
 $ErrorActionPreference = 'Stop'
-$reportDir = Join-Path $Root 'artifacts\\stage60-wip4'
-$project = Join-Path $Root 'src\\TiyaPos.Desktop\\TiyaPos.Desktop.csproj'
+$reportDir = Join-Path $Root 'artifacts\stage60-wip4'
+$project = Join-Path $Root 'src\TiyaPos.Desktop\TiyaPos.Desktop.csproj'
 $report = Join-Path $reportDir 'result.txt'
 $binlog = Join-Path $reportDir 'build.binlog'
 $exitCode = 1
@@ -43,10 +43,10 @@ try {
     $sdkText = & dotnet.exe --list-sdks
     if ($LASTEXITCODE -ne 0) { throw 'Cannot list SDKs' }
     $sdkText | Set-Content (Join-Path $reportDir 'sdks.txt') -Encoding utf8
-    if (-not ($sdkText -match '^10\\.')) { throw '.NET 10 SDK missing' }
+    if (-not ($sdkText -match '^10\.')) { throw '.NET 10 SDK missing' }
     Invoke-Dotnet 'restore' @('restore', ('"' + $project + '"')) 480
     Invoke-Dotnet 'build' @('build', ('"' + $project + '"'), '--configuration', 'Release', '--no-restore', ('-bl:"' + $binlog + '"')) 600
-    $runtimeFiles = @(Get-ChildItem -LiteralPath (Join-Path $Root 'src\\TiyaPos.Desktop\\bin\\Release') -Filter 'TiyaPos.Desktop.runtimeconfig.json' -File -Recurse)
+    $runtimeFiles = @(Get-ChildItem -LiteralPath (Join-Path $Root 'src\TiyaPos.Desktop\bin\Release') -Filter 'TiyaPos.Desktop.runtimeconfig.json' -File -Recurse)
     if ($runtimeFiles.Count -ne 1) { throw 'Expected exactly one desktop runtimeconfig' }
     $out = $runtimeFiles[0].DirectoryName
     foreach ($file in @('TiyaPos.Desktop.dll','TiyaPos.Desktop.deps.json')) {
