@@ -138,3 +138,121 @@ These are documentation imports only. No ZIP/source archive was imported, and no
 ## 11. Workflow run check
 
 Commit-specific workflow-run queries for the three observed pre-existing commits and the placeholder commit returned zero matching runs for the checked events (`push`, `schedule`, and `workflow_dispatch`). This does not prove that the repository has no workflows or no runs on other commits; it means no successful Windows Release build was verified in this review. The ops branch's read-only monitor workflow exists, but its existence is not a build result.
+
+## 12. Full branch-tree, archive, and CI review (2026-12-26)
+
+### 12.1 Recursive Git tree review
+
+Recursive trees were fetched for all seven branch HEADs. All returned `truncated=false`.
+
+| Branch | HEAD SHA | Tracked files |
+|---|---|---:|
+| `import/previous-account-history` | `a2b6170ff275d05cd0374a14b12e93598b5f9dfa` | 1,323 |
+| `import/stage60-wip4` | `d56afef56077f805e223326932c27e3fe47683f7` | 130 |
+| `qa/stage60-build-fix` | `cfd8d64487c43cb0ab54a407acc5af37f4c7d794` | 131 |
+| `tiya-auto-maintenance` | `b13604cda11c988f0e3ff93e32383d8ee9b48a1b` | 135 |
+| `ops/15-minute-repository-monitor` | `7f8dacd78d0cb5d06aec296075c9b1941c37da18` | 3 |
+| `main` | `8e25dff2767f35abd9a055ef4796e0affb056114` | 4 |
+| `import/account3-recovery` | `426b68f0f48808c3bbdc78f06657f43094d415ae` | 132 at the time of this tree snapshot; subsequent archive-note commits increase this count |
+
+Historical branch source snapshot counts:
+- Stage51: 154 files
+- Stage52: 156 files
+- Stage53: 158 files
+- Stage54: 160 files
+- Stage55: 162 files
+- Stage56: 162 files
+- Stage57: 165 files
+- Stage59: 172 files
+- Stage58 has no standalone source directory in this branch tree.
+
+The historical branch already contains binary ZIP archives for Stages51, 52, 53, 54, 55, 56, 57, and 59, plus Stage60 WIP4 import archives. Therefore local Stage51–Stage56 ZIPs must not be blindly uploaded again.
+
+### 12.2 Exact archive comparison
+
+GitHub's Git blob SHA was compared with the Git blob SHA computed locally from the complete ZIP bytes (Git blob hash is not the same as the ZIP's SHA-256):
+
+| Local file | Local Git blob SHA | Existing GitHub archive blob SHA | Classification |
+|---|---|---|---|
+| Stage51 ZIP | `aab1668280af7d6c082db68eb777372e854cb34e` | `3d5917a4736dfb247244c98c1f4c2edcd5df3e83` | Different archive; historical Stage51 source already archived |
+| Stage52 ZIP | `043b6ba52508dda67bf388ef7342967db63311dd` | `6c737d5d270c362c6f89ca3208ac441a46c5bf99` | Different archive; historical Stage52 source already archived |
+| Stage53 ZIP | `4f117cdef40e2986862369025107300edb0956eb` | `aa108f46f70effcb58dc8f1ffe0b1355600f69e9` | Different archive; Stage53 source already archived; local ZIP has a separate manifest not present in the Stage53 source directory |
+| Stage55 ZIP | `cc9b448711d7a0d0a06cdae841b4e193ef2ad50f` | `cc9b448711d7a0d0a06cdae841b4e193ef2ad50f` | **A — byte-identical duplicate; no re-upload** |
+| Stage56 WIP4 ZIP | `fb8f55ece4c1bf70de4781b2e526601d13f5607b` | `068dedab4abf374223c0ea7172ef94fcd2d4b871` | **D/F — distinct older WIP snapshot; not a replacement** |
+
+The Stage55 local ZIP raw SHA-256 is `3e7aaa91b97408726c95a90af500d854ad2887be86bea0f8df615cc64ce47ff5`, size 376,902 bytes. Its Git blob SHA exactly matches the existing `history/Stage55/archive/TIYA_POS_Source_Stage55.zip` object.
+
+The local Stage56 WIP4 ZIP is 359,999 bytes (raw SHA-256 `d4d8f299f59b15f19b0fba4020f01e9f2af15ab3568566a4fa6bc9369bc0b1b2`). The existing GitHub Stage56 archive is 381,937 bytes and has a different Git blob SHA. Critical WIP4 source files differ from the Stage56 source tree:
+- WIP4 `ReturnWindow.xaml.cs`: `259c30b2d9021d8a564254310437a7aea729bdb3`; archived Stage56: `9b00b612643d8b161b2322cce743f3b771a812cb`.
+- WIP4 `ReturnsService.cs`: `13bc2d4de8141303397bc669083301bcecb4d869`; archived Stage56: `f7dc733352ff3efc34be3d0025412f8c770b9ee4`.
+- WIP4 `PosDatabase.cs`: `73f48482c37cd6fc0bde67069ea416f91cbdbee7`; archived Stage56: `c01792cb2c3076acad08bf153a200df0ef045b94`.
+- WIP4 `ReturnModels.cs`: `fe4224672bb677a664637f88b5190113120f3c93`; archived Stage56: `86fbaf1da4864934479350395e05224d814c4414`.
+
+The WIP4 verifier `scripts/verify_stage56.py` is byte-identical to the verifier under the historical Stage56 source tree. The WIP4 notes and status document were not found in that source tree and have now been preserved separately below.
+
+### 12.3 Additional unique historical notes imported
+
+Three unique text artifacts from the local WIP4 ZIP were committed to the recovery branch, preserving provenance without placing them into the live source tree:
+
+| File | Commit |
+|---|---|
+| `account3-recovery/archive/Stage56-WIP4/STAGE56_WIP4_NOTES.md` | `314389306faa4fe51dfccbe0f8867e2b5bebd16d` |
+| `account3-recovery/archive/Stage56-WIP4/STAGE56_WIP3_NOTES.md` | `2186cd0aea3185f9776771cd428c760a09e58e36` |
+| `account3-recovery/archive/Stage56-WIP4/STAGE56_STATUS_FA.md` | `ccb6095d4295e42e2921c15daeeebfa8269f42f5` |
+
+These notes explicitly state that WIP4 is experimental/unbuilt and that deferred-invoice debt/credit settlement, repeated return allocation, stable retry key persistence, cancellation/approval and full exchange accounting were incomplete. They are archive notes only, not current code.
+
+### 12.4 GitHub Actions — verified run results
+
+Latest visible runs on 2026-12-26:
+
+| Run | Branch | Result | What it proves |
+|---|---|---|---|
+| [51935602952](https://github.com/saeedbmw/Tiya-pos/actions/runs/51935602952) | `qa/stage60-build-fix` | **Success** | Windows .NET 10 restore + desktop WPF Release build |
+| [51897548076](https://github.com/saeedbmw/Tiya-pos/actions/runs/51897548076) | `import/stage60-wip4` | **Failure** | Full import/build verifier failed |
+| [51905329063](https://github.com/saeedbmw/Tiya-pos/actions/runs/51905329063) | `tiya-auto-maintenance` | **Failure** | Static checks passed, full multi-project .NET 10 build failed |
+
+The successful QA run uses Windows `windows-latest`, .NET SDK 10.0.405, restores `TiyaPos.Desktop.csproj`, and builds it in Release. The downloaded artifact was ZIP-tested; `build.stdout.txt` states:
+```
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+```
+The artifact's `result.txt` states: `BUILD PASSED; RUNTIME NOT TESTED`, and explicitly says WPF launch and SQLite integration were not executed. This is a genuine desktop Release build success, not a full solution/runtime acceptance test.
+
+The Stage60 import run artifact records:
+- `FeatureProfile.cs` missing `Path`, `File`, and `InvalidDataException` imports.
+- Multiple services call `SqliteConnection.LastInsertRowId`, which is not available on the referenced SQLite connection API.
+- Restore warning NU1903: `SQLitePCLRaw.lib.e_sqlite3` 2.1.11 has a known high-severity vulnerability (GHSA-2m69-gcr7-jv3q).
+
+The automated quality gate's static validation job succeeded, but its .NET 10 build job failed for Desktop, ManagerApi, RelayAgent, and RelayServer. Its test job was skipped after build failure.
+
+### 12.5 Important main-branch discrepancy — do not silently alter
+
+A recursive tree read of `main` HEAD `8e25dff2767f35abd9a055ef4796e0affb056114` shows an empty, zero-byte file:
+`account3-recovery/TIYA_POS_Project_Handoff_Stage53_to_54.docx`
+with Git blob SHA `e69de29bb2d1d6434b8b29ae775ad8c2e48c5391`.
+
+This was an accidental placeholder created during the earlier DOCX import attempt because the first create-file call omitted the branch parameter. It is **on main**, not on the recovery branch. A later cleanup removed the corresponding path from the recovery branch only; it did not remove the main-branch object. No further change to main has been made. Because the mission explicitly prohibits direct main changes, this file is left untouched pending explicit owner authorization to remove it (or an approved PR-based cleanup).
+
+### 12.6 Updated classification summary
+
+| Class | Files/artifacts | Decision |
+|---|---|---|
+| A — identical | Stage55 ZIP | Already in GitHub; do not transfer |
+| B — missing/useful | Stage56 WIP3/WIP4 notes and status | 3 unique notes imported to recovery archive |
+| C — newer | GitHub Stage56 archived source vs local WIP4 | GitHub Stage56 source is a distinct, more developed snapshot; local WIP4 is not used to replace it |
+| D — older/unique | Stage51–53 archive variants; Stage56 WIP4 snapshot | Existing GitHub history already preserves corresponding source snapshots; keep local archives as provenance; unique Stage56 notes imported |
+| E — duplicate/unnecessary | Stage55 archive duplicate; Python bytecode caches | Not transferred |
+| F — conflict/needs approval | Empty DOCX placeholder on main | Left untouched; explicit authorization needed for cleanup |
+
+### 12.7 Updated completion totals
+
+- Seven branch trees reviewed recursively, all non-truncated.
+- Six local ZIPs validated; six passed ZIP CRC/integrity testing.
+- Stage55 ZIP proven byte-identical to the GitHub archive object.
+- Three unique Stage56 WIP notes imported, in addition to the report and handoff documents.
+- Five valid documentation artifacts in the recovery branch attributable to this account (report, historical handoff, and three WIP notes); no source ZIP was uploaded.
+- Desktop Release build on QA branch: **PASS, 0 warnings, 0 errors**; runtime and SQLite integration not tested.
+- Full Stage60 multi-project build: **FAIL**; exact issues summarized above.
+- Main-branch placeholder discrepancy identified and intentionally left untouched.
