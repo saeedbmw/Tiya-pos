@@ -102,6 +102,9 @@ public sealed class SalesService(PosDatabase database)
         if (payments.GroupBy(x => x.Method).Any(g => g.Count() > 1)) throw new InvalidOperationException("هر روش پرداخت فقط یک‌بار قابل ثبت است.");
         var invoice = $"T{DateTime.Now:yyMMddHHmmssfff}";
         using var db = database.OpenConnection(); using var tx = db.BeginTransaction();
+        if (manualReference is not null && recovery?.SourceType == "crash_snapshot")
+            ValidateManualPaymentRecoveryApproval(db, tx, recovery, operationKey, manualReference,
+                payments.Single(x => x.Method == "کارتخوان").AmountToman, payments, total);
         // Idempotent retry: if the previous commit succeeded but the caller did not receive
         // the response, return the original invoice only when the submitted sale is identical.
         using (var prior = db.CreateCommand())
@@ -248,6 +251,50 @@ public sealed class SalesService(PosDatabase database)
         cmd.Parameters.AddWithValue("$role", recovery.ActorRole);
         cmd.Parameters.AddWithValue("$reason", recovery.Reason.Trim());
         cmd.ExecuteNonQuery();
+    }
+
+    private static void ValidateManualPaymentRecoveryApproval(
+        SqliteConnection db, SqliteTransaction tx, SaleRecoveryContext recovery,
+        string operationKey, string reference, long cardAmount, IReadOnlyList<TiyaPos.PaymentAllocation> payments,
+        long totalToman)
+    {
+        if (recovery.ActorRole != "manager" || recovery.ActorUserId <= 0
+            || string.IsNullOrWhiteSpace(recovery.ActorUsername) || string.IsNullOrWhiteSpace(recovery.SourceId))
+            throw new UnauthorizedAccessException("بازیابی پرداخت دستی فقط با تأیید معتبر مدیر قابل ثبت است.");
+
+        using var cmd = db.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = """
+            SELECT operation_key,bank_reference,card_amount_toman,payments_json,total_toman,
+                   manager_user_id,manager_username,review_note
+            FROM manual_payment_recovery_approvals WHERE cache_key=$key
+            """;
+        cmd.Parameters.AddWithValue("$key", recovery.SourceId);
+        using var reader = cmd.ExecuteReader();
+        if (!reader.Read())
+            throw new InvalidOperationException("تأیید دائمی مدیر برای این بازیابی پیدا نشد؛ ثبت فروش مسدود است.");
+        var approvedOperation = reader.GetString(0);
+        var approvedReference = reader.GetString(1);
+        var approvedCardAmount = reader.GetInt64(2);
+        var approvedPaymentsJson = reader.GetString(3);
+        var approvedTotal = reader.GetInt64(4);
+        var approvedManagerId = reader.GetInt64(5);
+        var approvedManagerUsername = reader.GetString(6);
+        var approvedNote = reader.GetString(7);
+        reader.Close();
+
+        var approvedPayments = System.Text.Json.JsonSerializer.Deserialize<List<TiyaPos.PaymentAllocation>>(approvedPaymentsJson);
+        var samePayments = approvedPayments is not null
+            && approvedPayments.Count == payments.Count
+            && approvedPayments.OrderBy(x => x.Method, StringComparer.Ordinal)
+                .SequenceEqual(payments.OrderBy(x => x.Method, StringComparer.Ordinal));
+        if (approvedOperation != operationKey
+            || !string.Equals(approvedReference, reference, StringComparison.OrdinalIgnoreCase)
+            || approvedCardAmount != cardAmount || approvedTotal != totalToman
+            || approvedManagerId != recovery.ActorUserId
+            || !string.Equals(approvedManagerUsername, recovery.ActorUsername, StringComparison.OrdinalIgnoreCase)
+            || approvedNote != recovery.Reason.Trim() || !samePayments)
+            throw new InvalidOperationException("اطلاعات فروش با تأیید ثبت‌شده مدیر مطابقت ندارد؛ ثبت نهایی متوقف شد.");
     }
 
     private static void ValidateManualEvidence(SqliteConnection db, SqliteTransaction tx, long? saleId, string operationKey, string reference, long amount, bool retry)
