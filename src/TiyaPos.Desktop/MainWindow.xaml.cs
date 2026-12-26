@@ -29,6 +29,7 @@ public partial class MainWindow : Window
             ReportsButton.Visibility = Visibility.Collapsed;
             StoreSettingsButton.Visibility = Visibility.Collapsed;
             BackupButton.Visibility = Visibility.Collapsed;
+            RecoveryReviewButton.Visibility = Visibility.Collapsed;
         }
         else Title = "TIYA POS | مدیریت و فروش";
     }
@@ -69,6 +70,12 @@ public partial class MainWindow : Window
         if (!App.CurrentUser.IsManager) { MessageBox.Show("دسترسی مدیر لازم است."); return; }
         var dialog = new InventoryWindow(App.Database) { Owner = this };
         dialog.ShowDialog();
+    }
+
+    private void RecoveryReview_Click(object sender, RoutedEventArgs e)
+    {
+        if (!App.CurrentUser.IsManager) { MessageBox.Show("تطبیق عملیات بازیابی فقط برای مدیر مجاز است."); return; }
+        new ManagerRecoveryReviewWindow(new TiyaPos.Services.RecoveryCacheService(App.Database)) { Owner = this }.ShowDialog();
     }
 
     private void ReturnExchange_Click(object sender, RoutedEventArgs e)
