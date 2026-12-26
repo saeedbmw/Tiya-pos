@@ -76,6 +76,14 @@ public sealed class ReturnsService(PosDatabase database)
                 var priorReturned = prior.GetInt64(2); var priorExchange = prior.GetInt64(3);
                 var priorDifference = prior.GetInt64(4); var priorMethod = prior.GetString(5);
                 prior.Close();
+                string? priorExcessMethod = null;
+                using (var priorAllocation = db.CreateCommand())
+                {
+                    priorAllocation.Transaction = tx;
+                    priorAllocation.CommandText = "SELECT excess_method FROM return_customer_allocations WHERE return_id=$id";
+                    priorAllocation.Parameters.AddWithValue("$id", priorId);
+                    priorExcessMethod = priorAllocation.ExecuteScalar() as string;
+                }
                 var oldReturns = new List<(long LineId, int Quantity, bool Restock)>();
                 using (var old = db.CreateCommand())
                 {
@@ -92,7 +100,7 @@ public sealed class ReturnsService(PosDatabase database)
                 }
                 var requestedReturns = returned.Select(x => (x.SaleLineId, x.Quantity, x.Restock)).OrderBy(x => x.SaleLineId).ToArray();
                 var requestedExchange = exchange.Select(x => (x.VariantId, x.Quantity)).OrderBy(x => x.VariantId).ToArray();
-                if (priorSale != saleId || priorMethod != settlementMethod || !oldReturns.SequenceEqual(requestedReturns) || !oldExchange.SequenceEqual(requestedExchange))
+                if (priorSale != saleId || priorMethod != settlementMethod || priorExcessMethod != excessMethod || !oldReturns.SequenceEqual(requestedReturns) || !oldExchange.SequenceEqual(requestedExchange))
                     throw new InvalidOperationException("شناسه عملیات مرجوعی قبلاً با اطلاعات متفاوت استفاده شده است.");
                 tx.Commit();
                 return new ReturnResult(priorId, priorReturned, priorExchange, priorDifference,
