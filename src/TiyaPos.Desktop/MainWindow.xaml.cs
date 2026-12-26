@@ -30,6 +30,7 @@ public partial class MainWindow : Window
             StoreSettingsButton.Visibility = Visibility.Collapsed;
             BackupButton.Visibility = Visibility.Collapsed;
             RecoveryReviewButton.Visibility = Visibility.Collapsed;
+            RecoveredInvoicesButton.Visibility = Visibility.Collapsed;
         }
         else Title = "TIYA POS | مدیریت و فروش";
     }
@@ -74,7 +75,8 @@ public partial class MainWindow : Window
 
     private void RecoveredInvoices_Click(object sender, RoutedEventArgs e)
     {
-        new RecoveryInvoicesWindow(App.Database) { Owner = this }.ShowDialog();
+        if (!App.CurrentUser.IsManager) { MessageBox.Show("مشاهده سوابق بازیابی فقط برای مدیر مجاز است."); return; }
+        new RecoveryInvoicesWindow(App.Database, App.CurrentUser) { Owner = this }.ShowDialog();
     }
 
     private void RecoveryReview_Click(object sender, RoutedEventArgs e)
