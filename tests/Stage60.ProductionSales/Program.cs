@@ -483,6 +483,13 @@ Check(Scalar("SELECT COUNT(*) FROM sales WHERE operation_key='duplicate-variant-
 Check(Scalar("SELECT COUNT(*) FROM sale_payments p JOIN sales s ON s.id=p.sale_id WHERE s.operation_key='duplicate-variant-overdraw'")==0,"duplicate variant overdraw rolls back payment rows");
 Check(Scalar($"SELECT stock_quantity FROM variants WHERE id={id}")==1,"duplicate variant overdraw rolls back first stock decrement");
 
+// A valid repeated variant must also consume the combined quantity exactly once.
+Exec($"UPDATE variants SET stock_quantity=2 WHERE id={id}");
+var duplicateExactInvoice = service.CommitSale(new[]{duplicateLineA,duplicateLineB},0,duplicatePayments,"duplicate-variant-exact",null,shift,"qa");
+Check(!string.IsNullOrWhiteSpace(duplicateExactInvoice), "duplicate variant exact-stock sale returns an invoice");
+Check(Scalar("SELECT COUNT(*) FROM sales WHERE operation_key='duplicate-variant-exact'")==1, "duplicate variant exact-stock sale commits one header");
+Check(Scalar($"SELECT stock_quantity FROM variants WHERE id={id}")==0, "duplicate variant exact-stock sale consumes the full combined quantity");
+
 // Re-initialize the production database as a fresh application start would; durable manual and verified evidence must survive.
 var manualEvidenceBeforeRestart=Scalar("SELECT COUNT(*) FROM manual_card_sale_evidence");
 var verifiedEvidenceBeforeRestart=Scalar("SELECT COUNT(*) FROM verified_card_sale_evidence");
