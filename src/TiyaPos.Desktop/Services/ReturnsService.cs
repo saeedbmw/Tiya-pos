@@ -57,12 +57,6 @@ public sealed class ReturnsService(PosDatabase database)
         if(returned.GroupBy(x=>x.SaleLineId).Any(g=>g.Count()>1)) throw new InvalidOperationException("هر ردیف فاکتور فقط یک‌بار در عملیات مرجوعی انتخاب شود.");
         if(exchange.GroupBy(x=>x.VariantId).Any(g=>g.Count()>1)) throw new InvalidOperationException("تنوع کالای جایگزین تکراری است؛ تعدادها را ادغام کنید.");
         using var db=database.OpenConnection(); using var tx=db.BeginTransaction();
-        using (var allocationSchema = db.CreateCommand())
-        {
-            allocationSchema.Transaction = tx;
-            allocationSchema.CommandText = "CREATE TABLE IF NOT EXISTS return_customer_allocations (return_id INTEGER PRIMARY KEY REFERENCES sales_returns(id), customer_id INTEGER NOT NULL REFERENCES customers(id), debt_before_toman INTEGER NOT NULL CHECK(debt_before_toman >= 0), debt_applied_toman INTEGER NOT NULL CHECK(debt_applied_toman >= 0), excess_method TEXT CHECK(excess_method IS NULL OR excess_method IN ('اعتبار مشتری','بازپرداخت نقدی')), excess_amount_toman INTEGER NOT NULL CHECK(excess_amount_toman >= 0), actor_user_id INTEGER NOT NULL REFERENCES app_users(id), actor_username TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, CHECK(debt_applied_toman <= debt_before_toman))";
-            allocationSchema.ExecuteNonQuery();
-        }
         // Idempotent replay: an identical retry returns the committed result; key reuse with a changed payload is rejected.
         using (var duplicate = db.CreateCommand())
         {
