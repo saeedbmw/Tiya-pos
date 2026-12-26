@@ -8,7 +8,7 @@
       <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
         <TextBlock Text="از تاریخ" VerticalAlignment="Center" Margin="0,0,6,0"/><DatePicker x:Name="FromDate" Width="145" Margin="0,0,12,0"/>
         <TextBlock Text="تا تاریخ" VerticalAlignment="Center" Margin="0,0,6,0"/><DatePicker x:Name="ToDate" Width="145" Margin="0,0,12,0"/>
-        <Button Content="به‌روزرسانی" Click="Refresh_Click" Padding="18,8" Background="#B07C7C" Foreground="White"/>
+        <Button Content="روزانه" Click="Daily_Click" Padding="12,8" Margin="2" Background="#E8DFDA"/><Button Content="هفتگی" Click="Weekly_Click" Padding="12,8" Margin="2" Background="#E8DFDA"/><Button Content="ماهانه" Click="Monthly_Click" Padding="12,8" Margin="2" Background="#E8DFDA"/><Button Content="به‌روزرسانی" Click="Refresh_Click" Padding="18,8" Background="#B07C7C" Foreground="White"/>
       </StackPanel>
     </DockPanel>
     <UniformGrid Grid.Row="1" Columns="5" Rows="3" Margin="0,0,0,16">
@@ -30,6 +30,7 @@
     </UniformGrid>
     <TabControl Grid.Row="2">
       <TabItem Header="پرفروش‌ها"><DataGrid x:Name="TopProductsGrid" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False" Margin="8"><DataGrid.Columns><DataGridTextColumn Header="کالا" Binding="{Binding Name}" Width="2*"/><DataGridTextColumn Header="تنوع" Binding="{Binding Variant}" Width="*"/><DataGridTextColumn Header="تعداد خالص" Binding="{Binding Quantity}" Width="*"/><DataGridTextColumn Header="فروش خالص (تومان)" Binding="{Binding NetRevenue,StringFormat={}{0:N0}}" Width="*"/></DataGrid.Columns></DataGrid></TabItem>
+<TabItem Header="فاکتورهای بازیابی‌شده | فقط مدیر"><DataGrid x:Name="RecoveredInvoicesGrid" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False" Margin="8"><DataGrid.Columns><DataGridTextColumn Header="شماره فاکتور" Binding="{Binding InvoiceNumber}" Width="*"/><DataGridTextColumn Header="مبلغ (تومان)" Binding="{Binding TotalToman,StringFormat={}{0:N0}}" Width="*"/><DataGridTextColumn Header="برچسب" Binding="{Binding Tag}" Width="*"/><DataGridTextColumn Header="بازیابی‌کننده" Binding="{Binding ActorUsername}" Width="*"/><DataGridTextColumn Header="نقش" Binding="{Binding ActorRole}" Width="*"/><DataGridTextColumn Header="زمان بازیابی" Binding="{Binding RecoveredAt}" Width="*"/><DataGridTextColumn Header="دلیل" Binding="{Binding Reason}" Width="2*"/></DataGrid.Columns></DataGrid></TabItem>
       <TabItem Header="کمبود موجودی"><DataGrid x:Name="LowStockGrid" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False" Margin="8"><DataGrid.Columns><DataGridTextColumn Header="کالا" Binding="{Binding Name}" Width="2*"/><DataGridTextColumn Header="سایز" Binding="{Binding Size}"/><DataGridTextColumn Header="رنگ" Binding="{Binding Color}"/><DataGridTextColumn Header="موجودی" Binding="{Binding Stock}"/><DataGridTextColumn Header="حد هشدار" Binding="{Binding Minimum}"/></DataGrid.Columns></DataGrid></TabItem>
       <TabItem Header="ثبت و مشاهده هزینه‌ها">
         <DockPanel Margin="10">
