@@ -39,7 +39,7 @@ public sealed class RecoveryCacheService(PosDatabase database)
         cmd.CommandText = "SELECT cache_key,operation_type,payload_json,updated_at FROM recovery_cache WHERE cache_key=$k";
         cmd.Parameters.AddWithValue("$k", cacheKey); using var r = cmd.ExecuteReader();
         if (!r.Read()) return null;
-        DateTime.TryParse(r.GetString(3), out var updated);
+        var updated = ParseUpdatedAt(r.GetString(3));
         return new RecoverySnapshot(r.GetString(0), r.GetString(1), r.GetString(2), updated);
     }
 
@@ -50,8 +50,20 @@ public sealed class RecoveryCacheService(PosDatabase database)
         using var db = database.OpenConnection(); using var cmd = db.CreateCommand();
         cmd.CommandText = "SELECT cache_key,operation_type,payload_json,updated_at FROM recovery_cache ORDER BY updated_at DESC";
         using var r = cmd.ExecuteReader(); var items = new List<RecoverySnapshot>();
-        while (r.Read()) { DateTime.TryParse(r.GetString(3), out var updated); items.Add(new(r.GetString(0),r.GetString(1),r.GetString(2),updated)); }
+        while (r.Read()) { var updated = ParseUpdatedAt(r.GetString(3)); items.Add(new(r.GetString(0),r.GetString(1),r.GetString(2),updated)); }
         return items;
+    }
+
+    // SQLite CURRENT_TIMESTAMP is stored in a canonical UTC-like text format without an offset.
+    // Parse it invariantly and fail closed; silently substituting DateTime.MinValue could make
+    // a corrupted recovery record appear to have a legitimate review timestamp.
+    private static DateTime ParseUpdatedAt(string value)
+    {
+        if (!DateTime.TryParseExact(value, "yyyy-MM-dd HH:mm:ss",
+            System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.None, out var updated))
+            throw new InvalidDataException("زمان ذخیره عملیات بازیابی خراب یا نامعتبر است؛ این رکورد را بدون بررسی مدیر پاک نکنید.");
+        return updated;
     }
 
     // Compare the complete selected snapshot, including its timestamp, before deleting.
