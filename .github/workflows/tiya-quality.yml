@@ -1,0 +1,142 @@
+name: TIYA POS - Automated Quality Gate
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - tiya-auto-maintenance
+    paths:
+      - 'src/**'
+      - 'scripts/**'
+      - 'config/**'
+      - '.github/workflows/tiya-quality.yml'
+  pull_request:
+    branches:
+      - tiya-auto-maintenance
+    paths:
+      - 'src/**'
+      - 'scripts/**'
+      - 'config/**'
+      - '.github/workflows/tiya-quality.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tiya-quality-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  static-validation:
+    name: Static validation
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Compile Python verification scripts
+        shell: pwsh
+        run: |
+          $files = Get-ChildItem scripts -Filter '*.py' -File
+          if ($files.Count -eq 0) { throw 'No Python verification scripts found.' }
+          python -m py_compile $files.FullName
+          if ($LASTEXITCODE -ne 0) { throw 'Python syntax validation failed.' }
+      - name: Validate project XML and target frameworks
+        shell: pwsh
+        run: |
+          $projects = Get-ChildItem src -Filter '*.csproj' -Recurse -File
+          if ($projects.Count -eq 0) { throw 'No .NET projects found under src.' }
+          foreach ($project in $projects) {
+            try { [xml]$xml = Get-Content -LiteralPath $project.FullName -Raw }
+            catch { throw "Invalid project XML: $($project.FullName)" }
+            $tfm = $xml.Project.PropertyGroup.TargetFramework
+            if ([string]::IsNullOrWhiteSpace($tfm)) { throw "TargetFramework missing: $($project.FullName)" }
+            Write-Host "PASS $($project.FullName) -> $tfm"
+          }
+      - name: Validate tracked XAML XML
+        shell: pwsh
+        run: |
+          $files = Get-ChildItem src -Filter '*.xaml' -Recurse -File
+          foreach ($file in $files) {
+            try { [xml](Get-Content -LiteralPath $file.FullName -Raw) | Out-Null }
+            catch { throw "Invalid XAML XML: $($file.FullName)" }
+          }
+          Write-Host "Validated $($files.Count) XAML files."
+
+  dotnet-build:
+    name: .NET 10 build
+    runs-on: windows-latest
+    needs: static-validation
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Restore and build every project
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force artifacts/quality | Out-Null
+          $projects = Get-ChildItem src -Filter '*.csproj' -Recurse -File
+          if ($projects.Count -eq 0) { throw 'No .NET projects found.' }
+          $failed = @()
+          foreach ($project in $projects) {
+            $safeName = ($project.BaseName -replace '[^A-Za-z0-9_.-]', '_')
+            $log = "artifacts/quality/$safeName.log"
+            Write-Host "=== BUILD $($project.FullName) ==="
+            dotnet restore $project.FullName 2>&1 | Tee-Object -FilePath $log
+            if ($LASTEXITCODE -ne 0) { $failed += "$($project.FullName) (restore)"; continue }
+            dotnet build $project.FullName --configuration Release --no-restore 2>&1 | Tee-Object -FilePath $log -Append
+            if ($LASTEXITCODE -ne 0) { $failed += "$($project.FullName) (build)" }
+          }
+          if ($failed.Count -gt 0) {
+            $failed | Set-Content artifacts/quality/failed-projects.txt
+            throw ("Build failures: " + ($failed -join '; '))
+          }
+          "Successfully built $($projects.Count) project(s)." | Set-Content artifacts/quality/result.txt
+      - name: Run .NET tests when test projects exist
+        shell: pwsh
+        run: |
+          $tests = Get-ChildItem -Path . -Filter '*Tests.csproj' -Recurse -File | Where-Object { $_.FullName -notmatch '\\(bin|obj)\\' }
+          if ($tests.Count -eq 0) {
+            'No dedicated *Tests.csproj projects currently exist.' | Set-Content artifacts/quality/test-discovery.txt
+            Write-Host 'No dedicated test projects found; build verification completed.'
+            exit 0
+          }
+          foreach ($test in $tests) {
+            dotnet test $test.FullName --configuration Release --no-restore
+            if ($LASTEXITCODE -ne 0) { throw "Test failure: $($test.FullName)" }
+          }
+      - name: Upload quality reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tiya-quality-reports
+          path: artifacts/quality/
+          if-no-files-found: warn
+          retention-days: 14
+
+  summary:
+    name: Quality gate summary
+    runs-on: windows-latest
+    if: always()
+    needs:
+      - static-validation
+      - dotnet-build
+    steps:
+      - name: Write summary
+        shell: pwsh
+        run: |
+          @(
+            '# TIYA POS quality gate',
+            '',
+            "Static validation: ${{ needs.static-validation.result }}",
+            ".NET build and tests: ${{ needs.dotnet-build.result }}",
+            '',
+            'This workflow validates source syntax, project/XAML XML, .NET restore/build, and discovered test projects.',
+            'It does not modify application source code or merge branches automatically.'
+          ) | Add-Content $env:GITHUB_STEP_SUMMARY
