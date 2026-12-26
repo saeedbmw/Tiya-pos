@@ -121,8 +121,10 @@ Check(Scalar("SELECT COUNT(*) FROM sales WHERE operation_key LIKE 'manual-%'")==
 var manualInvoice=Manual("manual-ok"," ab12-3456 ");
 Check(!string.IsNullOrWhiteSpace(manualInvoice),"manual operator attestation commits invoice");
 Check(Manual("manual-ok","AB12-3456")==manualInvoice,"normalized identical manual retry returns same invoice");
-Check(Scalar("SELECT COUNT(*) FROM verified_card_sale_evidence WHERE operation_key='manual-ok' AND provider_transaction_id='MANUAL:AB12-3456' AND amount_toman=100")==1,"manual reference persisted with distinct namespace");
+Check(Scalar("SELECT COUNT(*) FROM manual_card_sale_evidence WHERE operation_key='manual-ok' AND bank_reference='AB12-3456' AND amount_toman=100")==1,"manual reference persisted with manual evidence table");
 Check(Scalar("SELECT COUNT(*) FROM sale_payments p JOIN sales s ON s.id=p.sale_id WHERE s.operation_key='manual-ok' AND p.status='ثبت_دستی_بدون_تأیید_دستگاه'")==1,"manual payment remains operator attested");
+Check(Scalar("SELECT COUNT(*) FROM verified_card_sale_evidence WHERE operation_key='manual-ok'")==0,"manual sale never creates verified provider evidence");
+Check(Scalar("SELECT COUNT(*) FROM manual_card_sale_evidence WHERE operation_key='manual-ok' AND recorded_by='admin'")==1,"manual evidence records operator");
 Reject(()=>Manual("manual-ok","DIFFERENT99"),"changed manual reference rejected on retry");
 Reject(()=>Manual("manual-replay","ab12-3456"),"manual reference replay across operations rejected");
 Check(Scalar("SELECT COUNT(*) FROM sales WHERE operation_key='manual-replay'")==0,"manual replay creates no sale");
@@ -130,11 +132,11 @@ var mixed=new[]{new TiyaPos.PaymentAllocation("نقدی",40),new TiyaPos.Payment
 var mixedInvoice=Manual("manual-mixed","MIXED12345",mixed);
 Check(!string.IsNullOrWhiteSpace(mixedInvoice),"mixed cash and manual card sale commits");
 Check(Scalar("SELECT COUNT(*) FROM sale_payments p JOIN sales s ON s.id=p.sale_id WHERE s.operation_key='manual-mixed'")==2,"mixed manual sale persists two payment allocations");
-Check(Scalar("SELECT COUNT(*) FROM verified_card_sale_evidence WHERE operation_key='manual-mixed' AND amount_toman=60")==1,"manual evidence records card portion only");
+Check(Scalar("SELECT COUNT(*) FROM manual_card_sale_evidence WHERE operation_key='manual-mixed' AND amount_toman=60")==1,"manual evidence records card portion only");
 var stockBeforeManualFailure=Scalar($"SELECT stock_quantity FROM variants WHERE id={id}");
 Exec($"UPDATE variants SET stock_quantity=0 WHERE id={id}");
 Reject(()=>Manual("manual-stock-failure","STOCK12345"),"manual stock failure rejects sale");
-Check(Scalar("SELECT COUNT(*) FROM sales WHERE operation_key='manual-stock-failure'")==0 && Scalar("SELECT COUNT(*) FROM verified_card_sale_evidence WHERE operation_key='manual-stock-failure'")==0,"manual stock failure rolls back sale and evidence");
+Check(Scalar("SELECT COUNT(*) FROM sales WHERE operation_key='manual-stock-failure'")==0 && Scalar("SELECT COUNT(*) FROM manual_card_sale_evidence WHERE operation_key='manual-stock-failure'")==0,"manual stock failure rolls back sale and evidence");
 Exec($"UPDATE variants SET stock_quantity={stockBeforeManualFailure} WHERE id={id}");
 Check(!string.IsNullOrWhiteSpace(Manual("manual-stock-failure","STOCK12345")),"manual sale recovers after stock restoration");
 Console.WriteLine("Production SQLite verified-card gate integration passed with simulated evidence only. No provider authentication or receipt printing tested.");
