@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - tiya-auto-maintenance
+      - import/stage60-wip4
     paths:
       - 'src/**'
       - 'scripts/**'
