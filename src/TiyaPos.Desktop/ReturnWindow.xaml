@@ -27,8 +27,10 @@
         <StackPanel><TextBlock x:Name="CalculationText" Text="ارزش مرجوعی: ۰ | ارزش جایگزین: ۰" FontWeight="SemiBold"/><TextBlock x:Name="DifferenceText" Text="مابه‌التفاوت: ۰ تومان" Foreground="{StaticResource Muted}" Margin="0,4,0,0"/></StackPanel>
         <StackPanel Grid.Column="1" Margin="8,0" Width="190">
           <ComboBox x:Name="SettlementBox" Height="34" SelectedIndex="0"><ComboBoxItem Content="نقدی"/><ComboBoxItem Content="کارت‌به‌کارت"/><ComboBoxItem Content="تعویض"/></ComboBox>
-          <TextBlock Text="روش مازاد مرجوعی نسیه" FontSize="11" Foreground="{StaticResource Muted}" Margin="0,4,0,2"/>
-          <ComboBox x:Name="ExcessSettlementBox" Height="34" SelectedIndex="-1" ToolTip="اگر مبلغ مرجوعی از بدهی باقی‌مانده بیشتر باشد، یکی از دو روش را انتخاب کنید."><ComboBoxItem Content="اعتبار مشتری"/><ComboBoxItem Content="بازپرداخت نقدی"/></ComboBox>
+          <StackPanel x:Name="ExcessSettlementPanel" Visibility="Collapsed">
+            <TextBlock Text="روش مازاد مرجوعی نسیه" FontSize="11" Foreground="{StaticResource Muted}" Margin="0,4,0,2"/>
+            <ComboBox x:Name="ExcessSettlementBox" Height="34" SelectedIndex="-1" ToolTip="اگر مبلغ مرجوعی از بدهی باقی‌مانده بیشتر باشد، یکی از دو روش را انتخاب کنید."><ComboBoxItem Content="اعتبار مشتری"/><ComboBoxItem Content="بازپرداخت نقدی"/></ComboBox>
+          </StackPanel>
         </StackPanel>
         <Button Grid.Column="2" Content="ثبت مرجوعی / تعویض" Background="{StaticResource Brand}" Foreground="White" Padding="18,8" Margin="8,0" Click="Commit_Click"/>
         <Button Grid.Column="3" Content="بستن" Padding="18,8" Click="Close_Click"/>
