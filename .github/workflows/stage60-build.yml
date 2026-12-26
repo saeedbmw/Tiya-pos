@@ -1,36 +1,53 @@
-name: Stage60 desktop build verification
+name: Stage60 import and build
 on:
   workflow_dispatch:
   push:
     branches: [import/stage60-wip4]
     paths:
+      - 'TIYA_POS_GitHub_Import_Stage60_WIP4.zip'
       - 'src/**'
-      - 'config/**'
-      - 'scripts/verify_stage60_release.ps1'
+      - 'scripts/**'
       - '.github/workflows/stage60-build.yml'
 permissions:
-  contents: read
+  contents: write
 jobs:
-  desktop-build:
+  verify:
     runs-on: windows-latest
-    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Import verified archive
+        shell: pwsh
+        run: |
+          python scripts/import_stage60_archive.py TIYA_POS_GitHub_Import_Stage60_WIP4.zip
+          if ($LASTEXITCODE -ne 0) { throw "Import failed" }
+      - name: Commit extracted files
+        shell: pwsh
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- src config scripts
+          if ($LASTEXITCODE -ne 0) { throw "Staging failed" }
+          git diff --cached --quiet
+          if ($LASTEXITCODE -eq 1) {
+            git commit -m "Import verified Stage60 source"
+            if ($LASTEXITCODE -ne 0) { throw "Commit failed" }
+            git push
+            if ($LASTEXITCODE -ne 0) { throw "Push failed" }
+          } elseif ($LASTEXITCODE -ne 0) { throw "Diff failed" }
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
-      - name: Verify desktop Release build
+      - name: Build verification
         shell: pwsh
         run: |
-          if (!(Test-Path src/TiyaPos.Desktop/TiyaPos.Desktop.csproj)) { throw "Source not fully imported" }
-          if (!(Test-Path scripts/verify_stage60_release.ps1)) { throw "Stage60 verifier missing" }
           & ./scripts/verify_stage60_release.ps1
-          if ($LASTEXITCODE -ne 0) { throw "Release verification failed; inspect artifact logs" }
-      - name: Upload build logs
+          if ($LASTEXITCODE -ne 0) { throw "Build verification failed" }
+      - uses: actions/upload-artifact@v4
         if: always()
-        uses: actions/upload-artifact@v4
         with:
           name: stage60-build-logs
           path: artifacts/stage60-wip4/
           if-no-files-found: warn
-          retention-days: 7
