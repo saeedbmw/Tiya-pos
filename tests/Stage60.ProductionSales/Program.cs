@@ -211,6 +211,40 @@ Reject(()=>Manual("manual-stock-failure","STOCK12345"),"manual stock failure rej
 Check(Scalar("SELECT COUNT(*) FROM sales WHERE operation_key='manual-stock-failure'")==0 && Scalar("SELECT COUNT(*) FROM manual_card_sale_evidence WHERE operation_key='manual-stock-failure'")==0,"manual stock failure rolls back sale and evidence");
 Exec($"UPDATE variants SET stock_quantity={stockBeforeManualFailure} WHERE id={id}");
 Check(!string.IsNullOrWhiteSpace(Manual("manual-stock-failure","STOCK12345")),"manual sale recovers after stock restoration");
+// Recovered invoice audit: seller and manager recovery are tagged and searchable.
+Exec("UPDATE variants SET stock_quantity=10 WHERE id="+id);
+Exec("INSERT INTO app_users(username,display_name,role) VALUES('qa-manager','QA Manager','manager'); INSERT INTO shift_sessions(user_id,opened_by,opening_cash_toman) SELECT id,'qa-manager',0 FROM app_users WHERE username='qa-manager';");
+var sellerUserId=Scalar("SELECT id FROM app_users WHERE username='qa'");
+var managerUserId=Scalar("SELECT id FROM app_users WHERE username='qa-manager'");
+var managerShift=Scalar("SELECT id FROM shift_sessions WHERE opened_by='qa-manager'");
+var sellerRecovery=new SaleRecoveryContext(sellerUserId,"qa","seller","saved_cart","open-cart-seller-1","مشتری پس از بستن برنامه درخواست ادامه فاکتور را داد");
+Reject(()=>service.CommitSale(new[]{line},0,cash,"recovery-empty-reason",null,shift,"qa",sellerRecovery with { Reason = " " }),"recovery reason is mandatory");
+Check(Scalar("SELECT COUNT(*) FROM sales WHERE operation_key='recovery-empty-reason'")==0,"invalid recovery reason creates no sale");
+var sellerRecoveredInvoice=service.CommitSale(new[]{line},0,cash,"recovery-seller-1",null,shift,"qa",sellerRecovery);
+Check(Scalar("SELECT COUNT(*) FROM sale_recovery_audit a JOIN sales s ON s.id=a.sale_id WHERE s.operation_key='recovery-seller-1' AND a.tag='بازیابی' AND a.actor_username='qa' AND a.actor_role='seller' AND a.reason='مشتری پس از بستن برنامه درخواست ادامه فاکتور را داد'")==1,"seller recovery stores permanent tag and authenticated actor metadata");
+var sellerRecoveryStock=Scalar("SELECT stock_quantity FROM variants WHERE id="+id);
+Check(service.CommitSale(new[]{line},0,cash,"recovery-seller-1",null,shift,"qa",sellerRecovery)==sellerRecoveredInvoice,"seller recovery retry returns original invoice");
+Check(Scalar("SELECT COUNT(*) FROM sale_recovery_audit a JOIN sales s ON s.id=a.sale_id WHERE s.operation_key='recovery-seller-1'")==1 && Scalar("SELECT stock_quantity FROM variants WHERE id="+id)==sellerRecoveryStock,"seller recovery retry neither duplicates audit nor decrements stock");
+Reject(()=>service.CommitSale(new[]{line},0,cash,"recovery-seller-1",null,shift,"qa",sellerRecovery with { Reason = "دلیل متفاوت" }),"recovery retry cannot rewrite original reason");
+Reject(()=>service.CommitSale(new[]{line},0,cash,"recovery-seller-1",null,shift,"qa"),"recovery retry cannot omit original recovery metadata");
+var managerRecovery=new SaleRecoveryContext(managerUserId,"qa-manager","manager","crash_snapshot","sales-cart-user-manager","برنامه هنگام ثبت فاکتور بسته شد و سبد از نسخه امن بازگردانی شد");
+var managerRecoveredInvoice=service.CommitSale(new[]{line},0,cash,"recovery-manager-1",null,managerShift,"qa-manager",managerRecovery);
+Check(Scalar("SELECT COUNT(*) FROM sale_recovery_audit a JOIN sales s ON s.id=a.sale_id WHERE s.operation_key='recovery-manager-1' AND a.tag='بازیابی' AND a.actor_role='manager'")==1,"manager recovery stores manager role");
+var recoveryAudit=new RecoveryAuditService(db);
+var foundRecovery=recoveryAudit.Search("qa-manager");
+Check(foundRecovery.Count==1 && foundRecovery[0].InvoiceNumber==managerRecoveredInvoice && foundRecovery[0].Reason==managerRecovery.Reason,"recovered invoice history is searchable by actor and exposes reason");
+var foundByTag=recoveryAudit.Search("بازیابی");
+Check(foundByTag.Count==2 && foundByTag.Any(x=>x.InvoiceNumber==sellerRecoveredInvoice),"recovered invoices are searchable by permanent tag");
+var financialStateBeforeRead=Scalar("SELECT COUNT(*) FROM sales")*1000000+Scalar("SELECT COUNT(*) FROM sale_payments")*1000+Scalar("SELECT stock_quantity FROM variants WHERE id="+id);
+_ = recoveryAudit.Search("فاکتور");
+var financialStateAfterRead=Scalar("SELECT COUNT(*) FROM sales")*1000000+Scalar("SELECT COUNT(*) FROM sale_payments")*1000+Scalar("SELECT stock_quantity FROM variants WHERE id="+id);
+Check(financialStateBeforeRead==financialStateAfterRead,"searching recovery history does not mutate sales, payments, or stock");
+Exec("UPDATE variants SET stock_quantity=0 WHERE id="+id);
+var beforeRecoveryRollbackAudit=Scalar("SELECT COUNT(*) FROM sale_recovery_audit");
+Reject(()=>service.CommitSale(new[]{line},0,cash,"recovery-rollback",null,shift,"qa",sellerRecovery with { SourceId = "rollback-source" }),"recovered sale stock failure is rejected");
+Check(Scalar("SELECT COUNT(*) FROM sales WHERE operation_key='recovery-rollback'")==0 && Scalar("SELECT COUNT(*) FROM sale_recovery_audit")==beforeRecoveryRollbackAudit,"failed recovered sale rolls back tag and audit atomically");
+Exec("UPDATE variants SET stock_quantity=10 WHERE id="+id);
+
 // Durable unfinished-cart recovery: persist, reload, reserve safely, and clear explicitly.
 var recovery = new RecoveryCacheService(db);
 var firstReservationPayload = new { Marker = "first-reservation" };
