@@ -59,9 +59,10 @@ public partial class CustomerWindow : Window
                 if (dialog.ShowDialog() != true) return;
                 pending = new Pending(SelectedCustomer!.Id, dialog.AmountToman, "", Guid.NewGuid().ToString("N"), _actor.Username);
                 if (!_recovery.TryReserve(cacheKey, "customer-deposit-v59", pending)) throw new InvalidOperationException("عملیات ناتمام دیگری وجود دارد؛ دوباره تلاش کنید.");
+                snapshot = _recovery.Get(cacheKey) ?? throw new InvalidOperationException("نسخه پایدار بیعانه پس از رزرو قابل خواندن نیست.");
             }
             _customers.AddDeposit(pending.CustomerId, pending.Amount, "ثبت از پرونده مشتری", pending.Key, _actor);
-            _recovery.ClearIfMatches(cacheKey, "customer-deposit-v59", pending);
+            _recovery.ClearIfMatches(snapshot!);
             Refresh(); UpdatePendingStatus(); MessageBox.Show("بیعانه ثبت شد.");
         }
         catch (Exception ex) { UpdatePendingStatus(); MessageBox.Show(ex.Message + " برای بررسی عملیات ناتمام دوباره اقدام کنید.", "خطا", MessageBoxButton.OK, MessageBoxImage.Warning); }
@@ -88,9 +89,10 @@ public partial class CustomerWindow : Window
                 var method = dialog.PaymentMethod ?? throw new InvalidOperationException("روش دریافت الزامی است.");
                 pending = new Pending(SelectedCustomer!.Id, dialog.AmountToman, method, Guid.NewGuid().ToString("N"), _actor.Username);
                 if (!_recovery.TryReserve(cacheKey, "customer-payment-v59", pending)) throw new InvalidOperationException("عملیات ناتمام دیگری وجود دارد؛ دوباره بررسی کنید.");
+                snapshot = _recovery.Get(cacheKey) ?? throw new InvalidOperationException("نسخه پایدار تسویه پس از رزرو قابل خواندن نیست.");
             }
             _customers.ReceiveDebtPayment(pending.CustomerId, pending.Amount, pending.Method, null, pending.Key, _actor);
-            _recovery.ClearIfMatches(cacheKey, "customer-payment-v59", pending);
+            _recovery.ClearIfMatches(snapshot!);
             Refresh(); UpdatePendingStatus(); MessageBox.Show("دریافت بدهی ثبت شد.");
         }
         catch (Exception ex) { UpdatePendingStatus(); MessageBox.Show(ex.Message + " در صورت وجود عملیات ناتمام، برای بررسی همان مشتری دوباره اقدام کنید.", "خطا", MessageBoxButton.OK, MessageBoxImage.Warning); }
@@ -116,9 +118,10 @@ public partial class CustomerWindow : Window
                 if (dialog.ShowDialog() != true) return;
                 pending = new Pending(SelectedCustomer!.Id, dialog.AmountToman, "deposit", Guid.NewGuid().ToString("N"), _actor.Username);
                 if (!_recovery.TryReserve(cacheKey, "customer-apply-deposit-v59", pending)) throw new InvalidOperationException("عملیات ناتمام دیگری وجود دارد.");
+                snapshot = _recovery.Get(cacheKey) ?? throw new InvalidOperationException("نسخه پایدار مصرف بیعانه پس از رزرو قابل خواندن نیست.");
             }
             _customers.ApplyDepositToDebt(pending.CustomerId, pending.Amount, pending.Key, _actor);
-            _recovery.ClearIfMatches(cacheKey, "customer-apply-deposit-v59", pending);
+            _recovery.ClearIfMatches(snapshot!);
             Refresh(); UpdatePendingStatus(); MessageBox.Show("بیعانه با موفقیت برای تسویه بدهی اعمال شد.");
         }
         catch (Exception ex) { UpdatePendingStatus(); MessageBox.Show(ex.Message, "خطا", MessageBoxButton.OK, MessageBoxImage.Warning); }
