@@ -65,6 +65,13 @@ Reject(()=>service.CommitSale(new[]{line},0,card,"public-card",null,shift,"qa"),
 Reject(()=>service.CommitSale(new[]{line},0,card,"public-card"),"short overload also fails closed");
 Reject(()=>service.CommitSale(new[]{line},0,new[]{new TiyaPos.PaymentAllocation("نقدی",50),new TiyaPos.PaymentAllocation("کارتخوان",50)},"public-mixed",null,shift,"qa"),"mixed payment cannot bypass approval");
 Check(Scalar("SELECT COUNT(*) FROM sales WHERE operation_key IN ('public-card','public-mixed')")==0 && Scalar($"SELECT stock_quantity FROM variants WHERE id={id}")==stock,"unverified card attempts leave sales and stock unchanged");
+// Reject malformed and overflowing line values before any database write.
+var negativePriceLine = new CartLine { Variant = new ProductVariant(id,1,"QA","TIYA-DEMO-001",null,null,-1,stock) };
+Reject(()=>service.CommitSale(new[]{negativePriceLine},0,new[]{new TiyaPos.PaymentAllocation("نقدی",0)},"negative-price-line",null,shift,"qa"),"negative unit price rejected");
+var overflowPriceLine = new CartLine { Variant = new ProductVariant(id,1,"QA","TIYA-DEMO-001",null,null,long.MaxValue,stock) };
+overflowPriceLine.Quantity = 2;
+Reject(()=>service.CommitSale(new[]{overflowPriceLine},0,new[]{new TiyaPos.PaymentAllocation("نقدی",0)},"overflow-line-total",null,shift,"qa"),"overflowing line total rejected");
+Check(Scalar("SELECT COUNT(*) FROM sales WHERE operation_key IN ('negative-price-line','overflow-line-total')")==0 && Scalar("SELECT stock_quantity FROM variants WHERE id="+id)==stock,"invalid line values leave database unchanged");
 var invoice=service.CommitSale(new[]{line},0,cash,"cash-1",null,shift,"qa");
 Check(service.CommitSale(new[]{line},0,cash,"cash-1",null,shift,"qa")==invoice,"identical retry returns same invoice");
 Check(Scalar("SELECT COUNT(*) FROM sales WHERE operation_key='cash-1'")==1,"one persisted sale");
