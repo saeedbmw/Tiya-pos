@@ -190,22 +190,26 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
 
     private void Checkout(IReadOnlyList<PaymentAllocation> payments)
     {
+        string? committedInvoice = null;
         try
         {
             _activeShiftId = _shiftService.GetOpenShiftId(App.CurrentUser.UserId);
             if (_activeShiftId is null) throw new InvalidOperationException("برای ثبت فروش ابتدا باید شیفت خود را از دکمه «شیفت و صندوق» باز کنید.");
             var paidTotal = Total;
             var invoice = _sales.CommitSale(Cart.ToArray(), Discount, payments, _operationKey, SelectedCustomer?.Id, _activeShiftId, App.CurrentUser.Username);
+            committedInvoice = invoice;
             // The sale is already committed. Never report a cleanup failure as a failed payment.
             var completedCartId = _openCartId;
             _openCartId = null;
             _operationKey = Guid.NewGuid().ToString("N");
-            Cart.Clear(); Discount = 0; SelectedCustomer = null;
+            _restoringRecovery = true;
+            try { Cart.Clear(); Discount = 0; SelectedCustomer = null; }
+            finally { _restoringRecovery = false; }
             string? cleanupError = null;
             try
             {
-                if (completedCartId is not null) _openCarts.Delete(completedCartId);
                 _recovery.Clear(_recoveryKey);
+                if (completedCartId is not null) _openCarts.Delete(completedCartId);
                 RefreshOpenCarts();
                 Search();
             }
@@ -214,7 +218,19 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
             var warning = cleanupError is null ? "" : $"\nهشدار: فروش ثبت شده است. پاک‌سازی سبد ناموفق بود؛ قبل از استفاده مجدد از سبد ذخیره‌شده بررسی کنید.\n{cleanupError}";
             MessageBox.Show($"فاکتور {invoice} ثبت شد.\nمبلغ: {Money(paidTotal)} تومان\nروش‌ها: {string.Join("، ", payments.Select(x => $"{x.Method}: {Money(x.AmountToman)}"))}{warning}", "ثبت فروش", MessageBoxButton.OK, cleanupError is null ? MessageBoxImage.Information : MessageBoxImage.Warning);
         }
-        catch (Exception ex) { Status = ex.Message; MessageBox.Show(ex.Message, "ثبت فروش ناموفق", MessageBoxButton.OK, MessageBoxImage.Warning); }
+        catch (Exception ex)
+        {
+            if (committedInvoice is null)
+            {
+                Status = ex.Message;
+                MessageBox.Show(ex.Message, "ثبت فروش ناموفق", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+            else
+            {
+                Status = $"فاکتور {committedInvoice} ثبت شد؛ عملیات پس از ثبت نیاز به بررسی دارد.";
+                MessageBox.Show($"{Status}\n{ex.Message}", "هشدار پس از ثبت فروش", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        }
     }
 
     private sealed record RecoveryLine(long VariantId, int Quantity);
