@@ -25,6 +25,12 @@ public sealed class ManagerRecoveryReviewWindow : Window
         VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
         ToolTip = "یادداشت مدیر؛ بین ۱۰ تا ۱۰۰۰ نویسه"
     };
+    private readonly Button _saveNoteButton = new()
+    {
+        Content = "ثبت یادداشت حسابرسی", Padding = new Thickness(16,10,16,10),
+        Margin = new Thickness(12,0,0,0), VerticalAlignment = VerticalAlignment.Stretch,
+        IsEnabled = false
+    };
 
     public ManagerRecoveryReviewWindow(RecoveryCacheService recovery)
     {
@@ -48,11 +54,10 @@ public sealed class ManagerRecoveryReviewWindow : Window
         var reviewPanel = new Grid { Margin = new Thickness(0,12,0,0) };
         reviewPanel.ColumnDefinitions.Add(new ColumnDefinition());
         reviewPanel.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var saveNote = new Button { Content = "ثبت یادداشت حسابرسی", Padding = new Thickness(16,10,16,10), Margin = new Thickness(12,0,0,0), VerticalAlignment = VerticalAlignment.Stretch };
-        saveNote.Click += (_, _) => SaveReviewNote();
-        Grid.SetColumn(saveNote, 1);
+        _saveNoteButton.Click += (_, _) => SaveReviewNote();
+        Grid.SetColumn(_saveNoteButton, 1);
         reviewPanel.Children.Add(_reviewNote);
-        reviewPanel.Children.Add(saveNote);
+        reviewPanel.Children.Add(_saveNoteButton);
         DockPanel.SetDock(reviewPanel, Dock.Bottom); root.Children.Add(reviewPanel);
 
         var split = new Grid();
@@ -69,6 +74,8 @@ public sealed class ManagerRecoveryReviewWindow : Window
     private void LoadItems()
     {
         _selectedSnapshot = null;
+        _saveNoteButton.IsEnabled = false;
+        _reviewNote.Clear();
         _snapshots = _recovery.ListPending()
             .Where(x => x.OperationType == "sales-cart")
             .ToArray();
@@ -86,6 +93,7 @@ public sealed class ManagerRecoveryReviewWindow : Window
         var snapshot = _snapshots[_items.SelectedIndex];
         var previousCacheKey = _selectedSnapshot?.CacheKey;
         _selectedSnapshot = snapshot;
+        _saveNoteButton.IsEnabled = true;
         // A draft note belongs to exactly one selected recovery operation. Never carry it
         // across a selection change where it could be accidentally attached to another sale.
         if (!string.Equals(previousCacheKey, snapshot.CacheKey, StringComparison.Ordinal))
