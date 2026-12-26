@@ -380,7 +380,7 @@ Check(recovery.Get("qa-sales-cart")?.PayloadJson == System.Text.Json.JsonSeriali
 // Corrupt recovery timestamps must fail closed instead of being silently exposed as DateTime.MinValue.
 recovery.Save("qa-corrupt-timestamp", "sales-cart", recoveryPayload);
 Exec("UPDATE recovery_cache SET updated_at='not-a-timestamp' WHERE cache_key='qa-corrupt-timestamp'");
-RejectType<InvalidDataException>(() => recovery.Get("qa-corrupt-timestamp"),
+RejectType<System.IO.InvalidDataException>(() => recovery.Get("qa-corrupt-timestamp"),
     "recovery Get rejects malformed persisted timestamp");
 RejectType<InvalidDataException>(() => recovery.ListPending(),
     "manager pending list rejects malformed persisted timestamp");
