@@ -510,13 +510,13 @@ Check(Scalar($"SELECT stock_quantity FROM variants WHERE id={id}")==0, "aggregat
 Exec($"UPDATE variants SET stock_quantity=2 WHERE id={id}");
 var mixedSnapshotA = new CartLine { Variant = new ProductVariant(id,1,"QA","TIYA-DEMO-001",null,null,100,0) };
 var mixedSnapshotB = new CartLine { Variant = new ProductVariant(id,1,"QA","TIYA-DEMO-001",null,null,100,2) };
-var mixedInvoice = service.CommitSale(new[]{mixedSnapshotA,mixedSnapshotB},0,duplicatePayments,"duplicate-mixed-stock",null,shift,"qa");
-Check(!string.IsNullOrWhiteSpace(mixedInvoice), "mixed stock snapshots commit against database stock");
+var mixedSnapshotInvoice = service.CommitSale(new[]{mixedSnapshotA,mixedSnapshotB},0,duplicatePayments,"duplicate-mixed-stock",null,shift,"qa");
+Check(!string.IsNullOrWhiteSpace(mixedSnapshotInvoice), "mixed stock snapshots commit against database stock");
 Check(Scalar("SELECT COUNT(*) FROM sale_lines l JOIN sales s ON s.id=l.sale_id WHERE s.operation_key='duplicate-mixed-stock'")==1, "mixed snapshots produce one invoice line");
 Check(Scalar("SELECT SUM(l.quantity) FROM sale_lines l JOIN sales s ON s.id=l.sale_id WHERE s.operation_key='duplicate-mixed-stock'")==2, "mixed snapshots preserve combined quantity");
 Check(Scalar("SELECT SUM(l.line_total_toman) FROM sale_lines l JOIN sales s ON s.id=l.sale_id WHERE s.operation_key='duplicate-mixed-stock'")==200, "mixed snapshots preserve combined amount");
 Check(Scalar($"SELECT stock_quantity FROM variants WHERE id={id}")==0, "mixed snapshots consume authoritative stock once");
-Check(service.CommitSale(new[]{mixedSnapshotB,mixedSnapshotA},0,duplicatePayments,"duplicate-mixed-stock",null,shift,"qa")==mixedInvoice, "reordered mixed snapshots retry original invoice");
+Check(service.CommitSale(new[]{mixedSnapshotB,mixedSnapshotA},0,duplicatePayments,"duplicate-mixed-stock",null,shift,"qa")==mixedSnapshotInvoice, "reordered mixed snapshots retry original invoice");
 Check(Scalar("SELECT COUNT(*) FROM sales WHERE operation_key='duplicate-mixed-stock'")==1, "mixed snapshot retry cannot duplicate sale");
 Check(Scalar($"SELECT stock_quantity FROM variants WHERE id={id}")==0, "mixed snapshot retry cannot decrement stock again");
 
