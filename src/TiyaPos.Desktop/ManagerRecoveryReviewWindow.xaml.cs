@@ -31,6 +31,21 @@ public sealed class ManagerRecoveryReviewWindow : Window
         Margin = new Thickness(12,0,0,0), VerticalAlignment = VerticalAlignment.Stretch,
         IsEnabled = false
     };
+    private readonly TextBox _manualReference = new()
+    {
+        MinWidth = 190, Height = 36, VerticalContentAlignment = VerticalAlignment.Center,
+        ToolTip = "شماره پیگیری روی رسید فیزیکی"
+    };
+    private readonly CheckBox _approvalConfirm = new()
+    {
+        Content = "رسید فیزیکی، مبلغ و اقلام را بررسی کردم",
+        VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12,0,12,0)
+    };
+    private readonly Button _approvePaymentButton = new()
+    {
+        Content = "تأیید مدیر و آماده‌سازی ثبت نهایی",
+        Padding = new Thickness(16,10,16,10), IsEnabled = false
+    };
 
     public ManagerRecoveryReviewWindow(RecoveryCacheService recovery)
     {
@@ -51,13 +66,22 @@ public sealed class ManagerRecoveryReviewWindow : Window
         header.Children.Add(refresh);
         DockPanel.SetDock(header, Dock.Top); root.Children.Add(header);
 
-        var reviewPanel = new Grid { Margin = new Thickness(0,12,0,0) };
-        reviewPanel.ColumnDefinitions.Add(new ColumnDefinition());
-        reviewPanel.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var reviewPanel = new StackPanel { Margin = new Thickness(0,12,0,0) };
+        var approvalRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0,0,0,8) };
+        approvalRow.Children.Add(new TextBlock { Text = "شماره پیگیری رسید:", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0,0,8,0) });
+        approvalRow.Children.Add(_manualReference);
+        approvalRow.Children.Add(_approvalConfirm);
+        _approvePaymentButton.Click += (_, _) => ApproveManualPayment();
+        approvalRow.Children.Add(_approvePaymentButton);
+        reviewPanel.Children.Add(approvalRow);
+        var noteRow = new Grid();
+        noteRow.ColumnDefinitions.Add(new ColumnDefinition());
+        noteRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         _saveNoteButton.Click += (_, _) => SaveReviewNote();
         Grid.SetColumn(_saveNoteButton, 1);
-        reviewPanel.Children.Add(_reviewNote);
-        reviewPanel.Children.Add(_saveNoteButton);
+        noteRow.Children.Add(_reviewNote);
+        noteRow.Children.Add(_saveNoteButton);
+        reviewPanel.Children.Add(noteRow);
         DockPanel.SetDock(reviewPanel, Dock.Bottom); root.Children.Add(reviewPanel);
 
         var split = new Grid();
@@ -75,6 +99,9 @@ public sealed class ManagerRecoveryReviewWindow : Window
     {
         _selectedSnapshot = null;
         _saveNoteButton.IsEnabled = false;
+        _approvePaymentButton.IsEnabled = false;
+        _approvalConfirm.IsChecked = false;
+        _manualReference.Clear();
         _reviewNote.Clear();
         _snapshots = _recovery.ListPending()
             .Where(x => x.OperationType == "sales-cart")
@@ -93,6 +120,9 @@ public sealed class ManagerRecoveryReviewWindow : Window
         {
             _selectedSnapshot = null;
             _saveNoteButton.IsEnabled = false;
+            _approvePaymentButton.IsEnabled = false;
+            _approvalConfirm.IsChecked = false;
+            _manualReference.Clear();
             _reviewNote.Clear();
             _details.Text = _snapshots.Count == 0
                 ? "هیچ عملیات فروش بازیابی‌نشده‌ای پیدا نشد."
@@ -102,7 +132,9 @@ public sealed class ManagerRecoveryReviewWindow : Window
         var snapshot = _snapshots[_items.SelectedIndex];
         var previousCacheKey = _selectedSnapshot?.CacheKey;
         _selectedSnapshot = snapshot;
-        _saveNoteButton.IsEnabled = true;
+        _saveNoteButton.IsEnabled = App.CurrentUser.IsManager;
+        _approvePaymentButton.IsEnabled = App.CurrentUser.IsManager;
+        _approvalConfirm.IsChecked = false;
         // A draft note belongs to exactly one selected recovery operation. Never carry it
         // across a selection change where it could be accidentally attached to another sale.
         if (!string.Equals(previousCacheKey, snapshot.CacheKey, StringComparison.Ordinal))
@@ -127,6 +159,7 @@ public sealed class ManagerRecoveryReviewWindow : Window
             output.AppendLine("شناسه مشتری: " + Get(root, "CustomerId"));
             output.AppendLine("مبلغ تلاش کارتخوان (تومان): " + Get(root, "PendingManualAmount"));
             output.AppendLine("شماره پیگیری ثبت‌شده: " + Get(root, "PendingManualReference"));
+            _manualReference.Text = Get(root, "PendingManualReference") == "ثبت نشده" ? "" : Get(root, "PendingManualReference");
             output.AppendLine();
             output.AppendLine("JSON کامل:");
             output.AppendLine(snapshot.PayloadJson);
@@ -137,6 +170,40 @@ public sealed class ManagerRecoveryReviewWindow : Window
             output.AppendLine(ex.Message);
         }
         _details.Text = output.ToString();
+    }
+
+    private void ApproveManualPayment()
+    {
+        if (!App.CurrentUser.IsManager)
+        {
+            MessageBox.Show("تأیید پرداخت بازیابی‌شده فقط برای مدیر مجاز است.");
+            return;
+        }
+        if (_selectedSnapshot is null)
+        {
+            MessageBox.Show("ابتدا یک عملیات بازیابی‌نشده را انتخاب کنید.");
+            return;
+        }
+        if (_approvalConfirm.IsChecked != true)
+        {
+            MessageBox.Show("برای ثبت تأیید، ابتدا بررسی رسید فیزیکی، مبلغ و اقلام را صریحاً تأیید کنید.");
+            return;
+        }
+        try
+        {
+            var approval = new ManualPaymentRecoveryService(App.Database)
+                .Approve(App.CurrentUser, _selectedSnapshot, _manualReference.Text, _reviewNote.Text);
+            MessageBox.Show(
+                $"تأیید مدیر ثبت شد.\nمبلغ کارتخوان: {SalesViewModel.Money(approval.CardAmountToman)} تومان\nشماره پیگیری: {approval.BankReference}\n\nفروشنده پس از ورود به همان حساب می‌تواند «ثبت فروش» را بزند. همان ترکیب پرداخت استفاده می‌شود و کارتخوان دوباره کشیده نمی‌شود.\n\nاین اقدام هنوز فروش، پرداخت یا موجودی را ثبت/تغییر نداده است.",
+                "تأیید پرداخت بازیابی‌شده", MessageBoxButton.OK, MessageBoxImage.Information);
+            _approvePaymentButton.IsEnabled = false;
+            _approvalConfirm.IsChecked = false;
+            LoadItems();
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(ex.Message, "تأیید پرداخت ناموفق بود", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
     }
 
     private void SaveReviewNote()
