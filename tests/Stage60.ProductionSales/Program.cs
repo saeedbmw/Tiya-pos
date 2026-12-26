@@ -147,4 +147,12 @@ Reject(()=>Manual("manual-stock-failure","STOCK12345"),"manual stock failure rej
 Check(Scalar("SELECT COUNT(*) FROM sales WHERE operation_key='manual-stock-failure'")==0 && Scalar("SELECT COUNT(*) FROM manual_card_sale_evidence WHERE operation_key='manual-stock-failure'")==0,"manual stock failure rolls back sale and evidence");
 Exec($"UPDATE variants SET stock_quantity={stockBeforeManualFailure} WHERE id={id}");
 Check(!string.IsNullOrWhiteSpace(Manual("manual-stock-failure","STOCK12345")),"manual sale recovers after stock restoration");
+// Re-initialize the production database as a fresh application start would; durable manual and verified evidence must survive.
+var manualEvidenceBeforeRestart=Scalar("SELECT COUNT(*) FROM manual_card_sale_evidence");
+var verifiedEvidenceBeforeRestart=Scalar("SELECT COUNT(*) FROM verified_card_sale_evidence");
+var salesBeforeRestart=Scalar("SELECT COUNT(*) FROM sales");
+db.Initialize();
+Check(Scalar("SELECT COUNT(*) FROM manual_card_sale_evidence")==manualEvidenceBeforeRestart,"database re-initialization preserves manual card evidence");
+Check(Scalar("SELECT COUNT(*) FROM verified_card_sale_evidence")==verifiedEvidenceBeforeRestart,"database re-initialization preserves verified card evidence");
+Check(Scalar("SELECT COUNT(*) FROM sales")==salesBeforeRestart,"database re-initialization preserves committed sales");
 Console.WriteLine("Production SQLite verified-card gate integration passed with simulated evidence only. No provider authentication or receipt printing tested.");
