@@ -377,6 +377,18 @@ var staleCleanupSnapshot = savedRecovery!;
 Check(recovery.ClearIfMatches(staleCleanupSnapshot) == false, "stale cleanup cannot erase a newer cart snapshot");
 Check(recovery.Get("qa-sales-cart")?.PayloadJson == System.Text.Json.JsonSerializer.Serialize(changedRecovery), "newer cart snapshot survives stale cleanup");
 
+// Two immediate saves of an identical payload must still produce distinct snapshot versions.
+// This protects stale cleanup even when both saves happen within the same clock second/millisecond.
+recovery.Save("qa-same-tick-save", "sales-cart", recoveryPayload);
+var firstSameTickSnapshot = recovery.Get("qa-same-tick-save")!;
+recovery.Save("qa-same-tick-save", "sales-cart", recoveryPayload);
+var secondSameTickSnapshot = recovery.Get("qa-same-tick-save")!;
+Check(firstSameTickSnapshot.PayloadJson == secondSameTickSnapshot.PayloadJson, "same-tick recovery scenario uses an identical payload");
+Check(firstSameTickSnapshot.UpdatedAtStorage != secondSameTickSnapshot.UpdatedAtStorage, "repeated recovery save receives a distinct monotonic timestamp");
+Check(!recovery.ClearIfMatches(firstSameTickSnapshot), "stale same-payload snapshot cannot clear a same-tick newer save");
+Check(recovery.Get("qa-same-tick-save")?.UpdatedAtStorage == secondSameTickSnapshot.UpdatedAtStorage, "same-tick newer recovery snapshot remains durable");
+Check(recovery.ClearIfMatches(secondSameTickSnapshot), "current same-tick recovery snapshot can be cleared");
+
 // Corrupt recovery timestamps must fail closed instead of being silently exposed as DateTime.MinValue.
 recovery.Save("qa-corrupt-timestamp", "sales-cart", recoveryPayload);
 Exec("UPDATE recovery_cache SET updated_at='not-a-timestamp' WHERE cache_key='qa-corrupt-timestamp'");
