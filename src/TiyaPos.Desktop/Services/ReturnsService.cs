@@ -118,7 +118,7 @@ public sealed class ReturnsService(PosDatabase database)
             }
         }
         long customerId = 0; bool isCreditInvoice = false;
-        using(var saleInfo=db.CreateCommand()) { saleInfo.Transaction=tx; saleInfo.CommandText="SELECT COALESCE(customer_id,0),EXISTS(SELECT 1 FROM sale_payments WHERE sale_id=sales.id AND method='نسیه' AND amount_toman>0) FROM sales WHERE id=$id"; saleInfo.Parameters.AddWithValue("$id",saleId); using var reader=saleInfo.ExecuteReader(); if(!reader.Read()) throw new InvalidOperationException("فاکتور اصلی پیدا نشد."); customerId=reader.GetInt64(0); isCreditInvoice=reader.GetInt32(1)==1; }
+        using(var saleInfo=db.CreateCommand()) { saleInfo.Transaction=tx; saleInfo.CommandText="SELECT COALESCE(s.customer_id,0),EXISTS(SELECT 1 FROM sale_payments WHERE sale_id=s.id AND method='نسیه' AND amount_toman>0) FROM sales s WHERE s.id=$id"; saleInfo.Parameters.AddWithValue("$id",saleId); using var reader=saleInfo.ExecuteReader(); if(!reader.Read()) throw new InvalidOperationException("فاکتور اصلی پیدا نشد."); customerId=reader.GetInt64(0); isCreditInvoice=reader.GetInt32(1)==1; }
         long returnedValue=0, exchangeValue=0;
         var lineDetails=new List<(long LineId,long VariantId,int Qty,bool Restock,long Unit)>();
         foreach(var item in returned)
