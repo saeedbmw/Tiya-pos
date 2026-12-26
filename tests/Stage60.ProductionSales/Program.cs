@@ -218,6 +218,16 @@ Check(Scalar("SELECT COUNT(*) FROM sales WHERE operation_key='recovery-committed
 Check(Scalar($"SELECT stock_quantity FROM variants WHERE id={id}") == 9, "crash recovery retry cannot decrement stock twice");
 recovery.Clear("qa-crash-cart");
 
+// Duplicate variant lines must consume stock cumulatively inside the same transaction.
+Exec($"UPDATE variants SET stock_quantity=1 WHERE id={id}");
+var duplicateLineA = new CartLine { Variant = new ProductVariant(id,1,"QA","TIYA-DEMO-001",null,null,100,1) };
+var duplicateLineB = new CartLine { Variant = new ProductVariant(id,1,"QA","TIYA-DEMO-001",null,null,100,1) };
+var duplicatePayments = new[] { new TiyaPos.PaymentAllocation("نقدی",200) };
+Reject(()=>service.CommitSale(new[]{duplicateLineA,duplicateLineB},0,duplicatePayments,"duplicate-variant-overdraw",null,shift,"qa"),"duplicate variant lines cannot overdraw stock");
+Check(Scalar("SELECT COUNT(*) FROM sales WHERE operation_key='duplicate-variant-overdraw'")==0,"duplicate variant overdraw rolls back sale header");
+Check(Scalar("SELECT COUNT(*) FROM sale_payments p JOIN sales s ON s.id=p.sale_id WHERE s.operation_key='duplicate-variant-overdraw'")==0,"duplicate variant overdraw rolls back payment rows");
+Check(Scalar($"SELECT stock_quantity FROM variants WHERE id={id}")==1,"duplicate variant overdraw rolls back first stock decrement");
+
 // Re-initialize the production database as a fresh application start would; durable manual and verified evidence must survive.
 var manualEvidenceBeforeRestart=Scalar("SELECT COUNT(*) FROM manual_card_sale_evidence");
 var verifiedEvidenceBeforeRestart=Scalar("SELECT COUNT(*) FROM verified_card_sale_evidence");
