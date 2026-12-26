@@ -109,6 +109,21 @@ public sealed class ManualPaymentRecoveryService(PosDatabase database)
                 throw new InvalidOperationException("این عملیات قبلاً به فاکتور تبدیل شده است؛ تأیید یا ثبت مجدد مجاز نیست.");
         }
 
+        using (var usedEvidence = db.CreateCommand())
+        {
+            usedEvidence.Transaction = tx;
+            usedEvidence.CommandText = """
+                SELECT
+                  (SELECT COUNT(*) FROM manual_card_sale_evidence WHERE operation_key=$op OR bank_reference=$ref COLLATE NOCASE)
+                  +
+                  (SELECT COUNT(*) FROM verified_card_sale_evidence WHERE operation_key=$op OR provider_transaction_id=$ref COLLATE NOCASE)
+                """;
+            usedEvidence.Parameters.AddWithValue("$op", payload.OperationKey);
+            usedEvidence.Parameters.AddWithValue("$ref", reference);
+            if (Convert.ToInt64(usedEvidence.ExecuteScalar()) != 0)
+                throw new InvalidOperationException("شماره پیگیری یا شناسه عملیات قبلاً در یک فروش دیگر استفاده شده است؛ تأیید متوقف شد.");
+        }
+
         foreach (var line in payload.Lines.GroupBy(x => x.VariantId)
             .Select(group => (VariantId: group.Key, Quantity: group.Sum(x => x.Quantity))))
         {
