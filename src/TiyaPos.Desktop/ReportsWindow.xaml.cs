@@ -30,6 +30,19 @@ public partial class ReportsWindow : Window
         }
         catch(Exception ex){MessageBox.Show(ex.Message,"گزارش‌ها",MessageBoxButton.OK,MessageBoxImage.Warning);}
     }
+    private void Daily_Click(object sender,RoutedEventArgs e)
+    {
+        var today=DateTime.Today; FromDate.SelectedDate=today; ToDate.SelectedDate=today; RefreshData();
+    }
+    private void Weekly_Click(object sender,RoutedEventArgs e)
+    {
+        var today=DateTime.Today; var start=today.AddDays(-(((int)today.DayOfWeek+6)%7));
+        FromDate.SelectedDate=start; ToDate.SelectedDate=today; RefreshData();
+    }
+    private void Monthly_Click(object sender,RoutedEventArgs e)
+    {
+        var today=DateTime.Today; FromDate.SelectedDate=new DateTime(today.Year,today.Month,1); ToDate.SelectedDate=today; RefreshData();
+    }
     private void AddExpense_Click(object sender,RoutedEventArgs e)
     {
         try
