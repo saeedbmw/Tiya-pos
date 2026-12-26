@@ -30,6 +30,7 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
     private CustomerRecord? _selectedCustomer;
     private string? _pendingManualReference;
     private long? _pendingManualAmount;
+    private bool _manualRecoveryNeedsReview;
     public CustomerRecord? SelectedCustomer { get => _selectedCustomer; private set { _selectedCustomer = value; OnPropertyChanged(); OnPropertyChanged(nameof(CustomerDisplay)); } }
     public string CustomerDisplay => SelectedCustomer is null ? "بدون مشتری انتخاب‌شده" : $"{SelectedCustomer.FullName} | {SelectedCustomer.Mobile}";
     private readonly CustomerService _customerService;
@@ -122,6 +123,7 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
 
     private void Add(ProductVariant variant)
     {
+        if (_manualRecoveryNeedsReview) { Status = "پرداخت قبلی نیازمند تطبیق دستی با موجودی است؛ فروش جدید مسدود است."; return; }
         if (_pendingManualReference is not null) { Status = "پرداخت دستی کارتخوان برای این فاکتور تأیید شده است؛ افزودن کالا تا تعیین تکلیف آن مسدود است."; return; }
         if (variant.StockQuantity < 1) { Status = "این تنوع موجودی ندارد."; return; }
         var existing = Cart.FirstOrDefault(x => x.Variant.Id == variant.Id);
@@ -187,6 +189,7 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
 
     private void OpenPaymentDialog()
     {
+        if (_manualRecoveryNeedsReview) { Status = "پرداخت قبلی نیازمند رسیدگی است؛ تا تطبیق اقلام و موجودی امکان ثبت فروش وجود ندارد."; return; }
         if (Cart.Count == 0) { Status = "سبد خرید خالی است."; return; }
         var settings = new StoreSettingsService(App.Database).Load();
         var dialog = new PaymentWindow(Total, settings) { Owner = Application.Current.MainWindow };
@@ -322,9 +325,15 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
                 using var cmd = db.CreateCommand();
                 cmd.CommandText = "SELECT v.id,p.id,p.name,v.barcode,v.size,v.color,v.sale_price_toman,v.stock_quantity FROM variants v JOIN products p ON p.id=v.product_id WHERE v.id=$id AND v.is_active=1 AND p.is_active=1";
                 cmd.Parameters.AddWithValue("$id", line.VariantId); using var r = cmd.ExecuteReader();
-                if (!r.Read()) continue;
+                if (!r.Read())
+                {
+                    if (hasPendingManualPayment) throw new InvalidOperationException("یکی از کالاهای فاکتور پرداخت‌شده دیگر فعال نیست؛ برای جلوگیری از مغایرت مالی، بازیابی خودکار متوقف شد.");
+                    continue;
+                }
                 var variant = new ProductVariant(r.GetInt64(0),r.GetInt64(1),r.GetString(2),r.GetString(3),r.IsDBNull(4)?null:r.GetString(4),r.IsDBNull(5)?null:r.GetString(5),r.GetInt64(6),r.GetInt32(7));
-                if (variant.StockQuantity > 0) Cart.Add(new CartLine { Variant = variant, Quantity = Math.Min(line.Quantity, variant.StockQuantity) });
+                if (hasPendingManualPayment && variant.StockQuantity < line.Quantity)
+                    throw new InvalidOperationException($"موجودی کالای «{variant.Name}» برای فاکتور پرداخت‌شده کافی نیست؛ برای جلوگیری از تغییر مبلغ و اقلام، بازیابی خودکار متوقف شد.");
+                if (variant.StockQuantity > 0) Cart.Add(new CartLine { Variant = variant, Quantity = hasPendingManualPayment ? line.Quantity : Math.Min(line.Quantity, variant.StockQuantity) });
             }
             Discount = Math.Min(payload.DiscountToman, Subtotal);
             SelectedCustomer = payload.CustomerId is long customerId ? _customerService.GetById(customerId) : null;
@@ -340,7 +349,18 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
             }
             else { Status = $"سبد نیمه‌تمام بازیابی شد ({Cart.Count} ردیف)."; SaveRecoverySnapshot(); }
         }
-        catch (Exception ex) { _restoringRecovery = false; Status = "بازیابی سبد نیمه‌تمام ناموفق بود: " + ex.Message; }
+        catch (Exception ex)
+        {
+            _restoringRecovery = false;
+            if (!string.IsNullOrWhiteSpace(_pendingManualReference))
+            {
+                _manualRecoveryNeedsReview = true;
+                Cart.Clear();
+                Status = "بازیابی پرداخت دستی متوقف شد: " + ex.Message;
+                MessageBox.Show(Status + "\nاطلاعات بازیابی حفظ شده و تا بررسی مدیر، ثبت فروش جدید مسدود است.", "تطبیق پرداخت", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+            else Status = "بازیابی سبد نیمه‌تمام ناموفق بود: " + ex.Message;
+        }
     }
 
     private void RefreshTotals() { OnPropertyChanged(nameof(Subtotal)); OnPropertyChanged(nameof(Total)); OnPropertyChanged(nameof(SubtotalDisplay)); OnPropertyChanged(nameof(TotalDisplay)); OnPropertyChanged(nameof(DiscountDisplay)); }
