@@ -8,10 +8,19 @@ public sealed class ReturnsService(PosDatabase database)
     public ReturnableSale? FindSale(string invoiceNumber)
     {
         using var db = database.OpenConnection(); using var cmd = db.CreateCommand();
-        cmd.CommandText = "SELECT s.id,s.invoice_number,COALESCE(s.customer_id,0),COALESCE(c.full_name,''),s.total_toman,s.created_at FROM sales s LEFT JOIN customers c ON c.id=s.customer_id WHERE s.invoice_number=$invoice";
+        cmd.CommandText = """
+            SELECT s.id,s.invoice_number,COALESCE(s.customer_id,0),COALESCE(c.full_name,''),s.total_toman,s.created_at,
+                   EXISTS(SELECT 1 FROM sale_payments sp WHERE sp.sale_id=s.id AND sp.method='نسیه' AND sp.amount_toman>0),
+                   COALESCE((SELECT SUM(CASE WHEN cl.entry_type='debt' THEN cl.amount_toman
+                                             WHEN cl.entry_type='payment' THEN -cl.amount_toman
+                                             ELSE 0 END)
+                             FROM customer_ledger cl WHERE cl.customer_id=s.customer_id),0)
+            FROM sales s LEFT JOIN customers c ON c.id=s.customer_id
+            WHERE s.invoice_number=$invoice
+            """;
         cmd.Parameters.AddWithValue("$invoice", invoiceNumber.Trim());
         using var r = cmd.ExecuteReader();
-        return r.Read() ? new ReturnableSale(r.GetInt64(0), r.GetString(1), r.GetInt64(2), r.GetString(3), r.GetInt64(4), DateTime.TryParse(r.GetString(5), out var dt) ? dt : DateTime.MinValue) : null;
+        return r.Read() ? new ReturnableSale(r.GetInt64(0), r.GetString(1), r.GetInt64(2), r.GetString(3), r.GetInt64(4), DateTime.TryParse(r.GetString(5), out var dt) ? dt : DateTime.MinValue, r.GetInt32(6) == 1, Math.Max(0, r.GetInt64(7))) : null;
     }
 
     public IReadOnlyList<ReturnableLine> GetLines(long saleId)
