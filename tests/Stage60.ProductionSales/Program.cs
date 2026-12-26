@@ -219,6 +219,9 @@ Check(!SalesRecoveryManualPaymentPolicy.IsValid(-1, "AB12-3456"), "negative manu
 Check(!SalesRecoveryManualPaymentPolicy.IsValid(100, "AB/123"), "manual recovery rejects forbidden reference characters");
 Check(!SalesRecoveryManualPaymentPolicy.IsValid(100, new string('A', 65)), "manual recovery rejects oversized reference");
 Check(SalesRecoveryManualPaymentPolicy.IsValid(100, " ab12-3456 "), "manual recovery accepts trimmed valid reference");
+Check(!SalesRecoveryManualPaymentPolicy.IsValid(100, "ABC"), "manual recovery rejects references shorter than four characters");
+Check(SalesRecoveryManualPaymentPolicy.IsValid(100, new string('A', 64)), "manual recovery accepts the maximum 64-character reference");
+Check(!SalesRecoveryManualPaymentPolicy.IsValid(100, "AB۱۲-3456"), "manual recovery rejects non-ASCII numerals in terminal references");
 recovery.Clear("qa-amount-only-cart");
 Check(!recovery.TryReserve("qa-sales-cart", "sales-cart", new RecoveryTestPayload(Array.Empty<RecoveryTestLine>(), 0, "other-operation")), "reservation cannot overwrite an existing unfinished cart");
 Check(recovery.Get("qa-sales-cart")?.PayloadJson == savedRecovery!.PayloadJson, "failed reservation preserves existing recovery snapshot");
