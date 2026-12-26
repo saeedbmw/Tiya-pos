@@ -89,7 +89,16 @@ public sealed class ManagerRecoveryReviewWindow : Window
 
     private void ShowSelected()
     {
-        if (_items.SelectedIndex < 0 || _items.SelectedIndex >= _snapshots.Count) return;
+        if (_items.SelectedIndex < 0 || _items.SelectedIndex >= _snapshots.Count)
+        {
+            _selectedSnapshot = null;
+            _saveNoteButton.IsEnabled = false;
+            _reviewNote.Clear();
+            _details.Text = _snapshots.Count == 0
+                ? "هیچ عملیات فروش بازیابی‌نشده‌ای پیدا نشد."
+                : "یک مورد را از فهرست انتخاب کنید تا جزئیات آن نمایش داده شود.";
+            return;
+        }
         var snapshot = _snapshots[_items.SelectedIndex];
         var previousCacheKey = _selectedSnapshot?.CacheKey;
         _selectedSnapshot = snapshot;
