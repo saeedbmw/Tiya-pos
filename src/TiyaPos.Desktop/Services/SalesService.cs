@@ -9,6 +9,20 @@ public sealed class SalesService(PosDatabase database)
         => CommitSale(lines, discountToman, [new TiyaPos.PaymentAllocation(paymentMethod, receivedToman)], operationKey);
 
     public string CommitSale(IReadOnlyCollection<CartLine> lines, long discountToman, IReadOnlyList<TiyaPos.PaymentAllocation> payments, string operationKey, long? customerId = null, long? shiftId = null, string createdBy = "local-operator")
+        => CommitSaleCore(lines, discountToman, payments, operationKey, customerId, shiftId, createdBy);
+
+    // Not exposed to the UI until an authenticated provider adapter and durable evidence store exist.
+    internal string CommitVerifiedCardSale(IReadOnlyCollection<CartLine> lines, long discountToman, IReadOnlyList<TiyaPos.PaymentAllocation> payments, string operationKey, VerifiedCardApproval approval, long? customerId, long? shiftId, string createdBy)
+    {
+        ArgumentNullException.ThrowIfNull(lines);
+        ArgumentNullException.ThrowIfNull(payments);
+        var cards = payments.Where(x => x.Method == "کارتخوان").ToArray();
+        if (cards.Length != 1) throw new InvalidOperationException("Exactly one card allocation is required.");
+        return VerifiedCardSaleGate.Commit(operationKey, cards[0].AmountToman, approval,
+            () => CommitSaleCore(lines, discountToman, payments, operationKey, customerId, shiftId, createdBy));
+    }
+
+    private string CommitSaleCore(IReadOnlyCollection<CartLine> lines, long discountToman, IReadOnlyList<TiyaPos.PaymentAllocation> payments, string operationKey, long? customerId, long? shiftId, string createdBy)
     {
         if (lines.Count == 0) throw new InvalidOperationException("سبد خرید خالی است.");
         if (string.IsNullOrWhiteSpace(operationKey) || operationKey.Length > 128) throw new InvalidOperationException("شناسه یکتای عملیات فروش معتبر نیست.");
