@@ -334,6 +334,21 @@ try
         "The exact reviewed snapshot could not be cleared by its matching snapshot.");
     Require(recovery.Get(recoveryKey) is null, "Matching recovery snapshot was not cleared.");
     Console.WriteLine("PASS | recovery reservation is non-overwriting and manager review is authorized, audited, transactional and snapshot-preserving");
+    Require(Scalar(database, "SELECT COUNT(*) FROM pragma_index_list('verified_card_sale_evidence') WHERE name='ux_verified_card_reference_nocase' AND \"unique\"=1") == 1, "Verified evidence NOCASE index missing.");
+    Require(Scalar(database, "SELECT COUNT(*) FROM pragma_index_list('manual_card_sale_evidence') WHERE name='ux_manual_card_reference_nocase' AND \"unique\"=1") == 1, "Manual evidence NOCASE index missing.");
+    var firstSale = Scalar(database, "SELECT id FROM sales ORDER BY id LIMIT 1");
+    var secondSale = Scalar(database, "SELECT id FROM sales WHERE id<>$id ORDER BY id LIMIT 1", ("$id", firstSale));
+    const string migrationRef = "QA-MIGRATION-CASE-REF";
+    Execute(database, "INSERT INTO verified_card_sale_evidence(sale_id,operation_key,provider_transaction_id,amount_toman) VALUES($id,'qa-migration-verified',$ref,1)", ("$id", firstSale), ("$ref", migrationRef));
+    Execute(database, "INSERT INTO manual_card_sale_evidence(sale_id,operation_key,bank_reference,amount_toman,recorded_by) VALUES($id,'qa-migration-manual',$ref,1,'qa')", ("$id", secondSale), ("$ref", migrationRef.ToLowerInvariant()));
+    var ambiguousMigrationRejected = false;
+    try { database.Initialize(); } catch (InvalidOperationException ex) when (ex.Message.Contains("Ambiguous card evidence", StringComparison.Ordinal)) { ambiguousMigrationRejected = true; }
+    Require(ambiguousMigrationRejected, "Migration accepted cross-table case-variant evidence.");
+    Require(Scalar(database, "SELECT COUNT(*) FROM verified_card_sale_evidence WHERE operation_key='qa-migration-verified'") == 1
+        && Scalar(database, "SELECT COUNT(*) FROM manual_card_sale_evidence WHERE operation_key='qa-migration-manual'") == 1, "Migration deleted ambiguous evidence.");
+    Execute(database, "DELETE FROM manual_card_sale_evidence WHERE operation_key='qa-migration-manual'; DELETE FROM verified_card_sale_evidence WHERE operation_key='qa-migration-verified'");
+    database.Initialize();
+    Console.WriteLine("PASS | card evidence migration is repeatable and rejects ambiguous legacy references without deleting records");
     Console.WriteLine("SCOPE | database, sale and payment service integration tests; WPF UI and physical card-terminal authorization are not exercised.");
 }
 finally
