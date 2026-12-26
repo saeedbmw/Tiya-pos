@@ -540,6 +540,23 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
                 _pendingManualAmount = payload.PendingManualAmount;
                 if (!_manualPaymentApproved)
                 {
+                    if (payload.Recovery?.RequiresManagerPaymentApproval == true)
+                    {
+                        _manualRecoveryNeedsReview = true;
+                        Status = "این عملیات قبلاً با مسیر تأیید مدیر ثبت شده است؛ تأیید دائمی مدیر برای آن پیدا نشد و فروش مسدود می‌ماند.";
+                        MessageBox.Show(Status, "بازیابی پرداخت دستی", MessageBoxButton.OK, MessageBoxImage.Warning);
+                        return;
+                    }
+                    if (payload.Recovery is not null &&
+                        (payload.Recovery.ActorUserId != App.CurrentUser.UserId
+                         || !string.Equals(payload.Recovery.ActorUsername, App.CurrentUser.Username, StringComparison.OrdinalIgnoreCase)
+                         || payload.Recovery.ActorRole != App.CurrentUser.Role))
+                    {
+                        _manualRecoveryNeedsReview = true;
+                        Status = "این عملیات بازیابی به کاربر دیگری تعلق دارد؛ فقط همان فروشنده می‌تواند آن را ادامه دهد.";
+                        MessageBox.Show(Status, "محدودیت بازیابی", MessageBoxButton.OK, MessageBoxImage.Warning);
+                        return;
+                    }
                     if (!CanRecoverManualPayment(payload))
                     {
                         _manualRecoveryNeedsReview = true;
@@ -559,7 +576,7 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
                     _pendingManualAmount = payload.PendingManualAmount;
                     _pendingManualPayments = payload.PendingManualPayments!.ToList();
                     _manualRecoveryNeedsReview = false;
-                    _saleRecoveryContext = payload.Recovery ?? new SaleRecoveryContext(
+                    _saleRecoveryContext = new SaleRecoveryContext(
                         App.CurrentUser.UserId, App.CurrentUser.Username, App.CurrentUser.Role,
                         "crash_snapshot", snapshot.CacheKey, attestation.Value.Reason);
                     Status = "فروشنده رسید فیزیکی، مبلغ و اقلام را تأیید کرد؛ همان پرداخت اصلی بدون کشیدن دوباره کارت آماده ثبت است. این پرداخت تأیید الکترونیکی دستگاه نیست.";
@@ -589,7 +606,7 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
             if (!string.IsNullOrWhiteSpace(payload.OperationKey)) _operationKey = payload.OperationKey;
             if (!_manualPaymentApproved)
             {
-                _pendingManualReference = payload.PendingManualReference;
+                _pendingManualReference ??= payload.PendingManualReference?.Trim().ToUpperInvariant();
                 _pendingManualAmount = payload.PendingManualAmount;
             }
             var recoveryLines = hasPendingManualPayment
