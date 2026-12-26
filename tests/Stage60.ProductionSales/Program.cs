@@ -215,6 +215,12 @@ Reject(() => reviewService.RecordReviewNote(managerSession, new RecoverySnapshot
 recovery.Save("qa-non-sales-operation", "backup", recoveryPayload);
 Reject(() => reviewService.RecordReviewNote(managerSession, recovery.Get("qa-non-sales-operation")!, "این مورد مربوط به فروش نیست"), "manager recovery review rejects non-sales snapshots");
 Check(Scalar("SELECT COUNT(*) FROM audit_log WHERE entity_id='qa-non-sales-operation' AND action='recovery_review_note'")==0, "non-sales snapshot creates no recovery review audit entry");
+recovery.Save("qa-stale-review", "sales-cart", recoveryPayload);
+var staleReviewSnapshot = recovery.Get("qa-stale-review")!;
+recovery.Save("qa-stale-review", "sales-cart", recoveryPayload with { OperationKey = "replaced-operation-002" });
+Reject(() => reviewService.RecordReviewNote(managerSession, staleReviewSnapshot, "یادداشت روی نسخه قدیمی عملیات"), "manager review rejects a snapshot changed after it was selected");
+Check(Scalar("SELECT COUNT(*) FROM audit_log WHERE entity_id='qa-stale-review' AND action='recovery_review_note'")==0, "stale manager review creates no audit entry");
+
 
 // Exercise both inclusive note-length boundaries on an isolated sales recovery snapshot.
 recovery.Save("qa-boundary-note", "sales-cart", recoveryPayload);
