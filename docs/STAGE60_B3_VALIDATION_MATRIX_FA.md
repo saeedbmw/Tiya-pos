@@ -6,22 +6,21 @@
 
 - شاخه: `qa/stage60-b3-sales-simulation`
 - محدوده فعال: Stage 60 – B3
+- آخرین commit بررسی‌شده: `014a36cd0adb79117b62b3594bed1ab550a83fe9`
 - Stage 61 تا زمان تکمیل و تأیید Stage 60 شروع نمی‌شود.
-- آخرین commit ثبت‌شده در بازبینی CI: `89f5a7913da0981788851f99f2657b470ea31902`
 
 ## آخرین اجرای تأییدشده CI
 
-در commit بالا، هر دو workflow زیر با نتیجه موفق و تمام گام‌های job تکمیل‌شده بررسی شدند:
+در commit بالا، هر دو workflow با نتیجه موفق و تمام گام‌های job تکمیل‌شده بررسی شدند:
 
 | کنترل | شناسه اجرای GitHub Actions | نتیجه |
 |---|---:|---|
-| Production Build و Production SQLite integration | [51989481387](https://github.com/saeedbmw/Tiya-pos/actions/runs/51989481387) | موفق |
-| Sales Simulation و Hardware Smoke Simulation | [51989481355](https://github.com/saeedbmw/Tiya-pos/actions/runs/51989481355) | موفق |
+| Production Build و Production SQLite integration | [51989612786](https://github.com/saeedbmw/Tiya-pos/actions/runs/51989612786) | موفق |
+| Sales Simulation و Hardware Smoke Simulation | [51989612824](https://github.com/saeedbmw/Tiya-pos/actions/runs/51989612824) | موفق |
 
 این نتایج فقط شواهد خودکار CI هستند؛ Hardware Smoke همچنان شبیه‌سازی است و موارد فیزیکی فهرست‌شده در بخش معیارهای پذیرش باقی‌مانده، انجام‌شده محسوب نمی‌شوند.
 
-
-در commit `89f5a79`، کنترل انتخاب در پنجره تطبیق مدیر نیز سخت‌گیرانه‌تر شد: با حذف انتخاب، هدف یادداشت پاک و دکمه ثبت غیرفعال می‌شود. هر دو workflow این commit با نتیجه موفق تکمیل شدند.
+در commit `89f5a79`، با حذف انتخاب در پنجره تطبیق مدیر، هدف یادداشت پاک و دکمه ثبت غیرفعال می‌شود. در commit `014a36c`، سند شواهد و وضعیت CI با اجرای جدید همگام شد.
 
 ## شواهد خودکار CI
 
