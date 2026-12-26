@@ -179,7 +179,7 @@ public sealed class SalesService(PosDatabase database)
         using var cmd = db.CreateCommand(); cmd.Transaction = tx;
         cmd.CommandText = retry
             ? "SELECT COUNT(*) FROM manual_card_sale_evidence WHERE sale_id=$sale AND operation_key=$op AND bank_reference=$ref AND amount_toman=$amount"
-            : "SELECT (SELECT COUNT(*) FROM manual_card_sale_evidence WHERE operation_key=$op OR bank_reference=$ref) + (SELECT COUNT(*) FROM verified_card_sale_evidence WHERE operation_key=$op)";
+            : "SELECT (SELECT COUNT(*) FROM manual_card_sale_evidence WHERE operation_key=$op OR bank_reference=$ref) + (SELECT COUNT(*) FROM verified_card_sale_evidence WHERE operation_key=$op OR provider_transaction_id=$ref COLLATE NOCASE)";
         cmd.Parameters.AddWithValue("$op", operationKey); cmd.Parameters.AddWithValue("$ref", reference);
         if (retry) { cmd.Parameters.AddWithValue("$sale", saleId!.Value); cmd.Parameters.AddWithValue("$amount", amount); }
         var count = Convert.ToInt64(cmd.ExecuteScalar());
@@ -191,7 +191,7 @@ public sealed class SalesService(PosDatabase database)
         using var cmd = db.CreateCommand(); cmd.Transaction = tx;
         cmd.CommandText = retry
             ? "SELECT COUNT(*) FROM verified_card_sale_evidence WHERE sale_id=$sale AND operation_key=$op AND provider_transaction_id=$provider AND amount_toman=$amount"
-            : "SELECT COUNT(*) FROM verified_card_sale_evidence WHERE operation_key=$op OR provider_transaction_id=$provider";
+            : "SELECT (SELECT COUNT(*) FROM verified_card_sale_evidence WHERE operation_key=$op OR provider_transaction_id=$provider) + (SELECT COUNT(*) FROM manual_card_sale_evidence WHERE operation_key=$op OR bank_reference=$provider COLLATE NOCASE)";
         cmd.Parameters.AddWithValue("$op", approval.OperationKey);
         cmd.Parameters.AddWithValue("$provider", approval.ProviderTransactionId);
         if (retry) { cmd.Parameters.AddWithValue("$sale", saleId!.Value); cmd.Parameters.AddWithValue("$amount", approval.AmountToman); }
