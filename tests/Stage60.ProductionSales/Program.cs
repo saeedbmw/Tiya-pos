@@ -206,6 +206,10 @@ var managerSession = new UserSession(2, "manager-qa", "مدیر آزمون", "ma
 RejectType<UnauthorizedAccessException>(() => reviewService.RecordReviewNote(sellerSession, "qa-sales-cart", "بررسی اولیه توسط فروشنده"), "seller cannot append manager recovery review note");
 RejectType<ArgumentException>(() => reviewService.RecordReviewNote(managerSession, "qa-sales-cart", "   "), "blank manager review note rejected");
 Reject(() => reviewService.RecordReviewNote(managerSession, "missing-recovery", "این عملیات دیگر وجود ندارد"), "review note rejects missing recovery snapshot");
+recovery.Save("qa-non-sales-operation", "backup", recoveryPayload);
+Reject(() => reviewService.RecordReviewNote(managerSession, "qa-non-sales-operation", "این مورد مربوط به فروش نیست"), "manager recovery review rejects non-sales snapshots");
+Check(Scalar("SELECT COUNT(*) FROM audit_log WHERE entity_id='qa-non-sales-operation' AND action='recovery_review_note'")==0, "non-sales snapshot creates no recovery review audit entry");
+
 reviewService.RecordReviewNote(managerSession, "qa-sales-cart", "رسید بررسی شد؛ نیازمند تطبیق نهایی مدیر است.");
 Check(Scalar("SELECT COUNT(*) FROM audit_log WHERE actor='manager-qa' AND action='recovery_review_note' AND entity_type='recovery_snapshot' AND entity_id='qa-sales-cart'")==1, "manager recovery note is appended to audit log with manager identity");
 Check(Scalar("SELECT COUNT(*) FROM audit_log WHERE actor='qa' AND action='recovery_review_note'")==0, "unauthorized seller creates no recovery review audit entry");
