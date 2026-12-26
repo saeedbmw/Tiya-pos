@@ -6,21 +6,24 @@
 
 - شاخه: `qa/stage60-b3-sales-simulation`
 - محدوده فعال: Stage 60 – B3
-- آخرین commit بررسی‌شده: `f78501a990e9c6f410d8120a86a994aee44bfc4a`
+- آخرین commit بررسی‌شده: `1576eff6e43db792582d612b6293838637bbb8f3`
 - Stage 61 تا زمان تکمیل و تأیید Stage 60 شروع نمی‌شود.
 
 ## آخرین اجرای تأییدشده CI
 
-روی آخرین commit شاخه یعنی `f78501a990e9c6f410d8120a86a994aee44bfc4a`، هر دو workflow و تمام گام‌های job با نتیجه موفق بررسی شدند:
+روی آخرین commit شاخه یعنی `1576eff6e43db792582d612b6293838637bbb8f3`، هر دو workflow و تمام گام‌های job با نتیجه موفق بررسی شدند:
 
 | کنترل | شناسه اجرای GitHub Actions | نتیجه |
 |---|---:|---|
-| Production Build و Production SQLite integration | [51996919542](https://github.com/saeedbmw/Tiya-pos/actions/runs/51996919542) | موفق |
-| Sales Simulation و Hardware Smoke Simulation | [51996919554](https://github.com/saeedbmw/Tiya-pos/actions/runs/51996919554) | موفق |
+| Production Build و Production SQLite integration | [51997734071](https://github.com/saeedbmw/Tiya-pos/actions/runs/51997734071) | موفق |
+| Sales Simulation و Hardware Smoke Simulation | [51997734103](https://github.com/saeedbmw/Tiya-pos/actions/runs/51997734103) | موفق |
 
 در اجرای Production، Restore، Build دسکتاپ و SQLite integration موفق بودند. در اجرای Sales، شبیه‌سازی فروش Stage 60 و Hardware Smoke Simulation موفق بودند. این نتایج فقط شواهد خودکار CI هستند؛ Hardware Smoke همچنان شبیه‌سازی است و موارد فیزیکی فهرست‌شده در بخش معیارهای پذیرش باقی‌مانده، انجام‌شده محسوب نمی‌شوند.
 
 در commit `352b566d`، تست‌های رزرو غیرقابل‌جایگزینی snapshot و یادداشت تطبیق مدیر اضافه شد: رد دسترسی فروشنده، رد یادداشت کوتاه و snapshot قدیمی، ثبت audit با جزئیات، عدم تغییر snapshot، rollback تراکنش در صورت شکست درج audit و جلوگیری از پاک‌سازی با snapshot قدیمی.
+
+
+در commit `1576eff6`، ۱۳ حالت مرزی برای اعتبارسنجی اطلاعات پرداخت دستی بازیابی‌شده به DatabaseSmoke افزوده شد؛ شامل مبلغ null/صفر/منفی، reference خالی یا با طول نامعتبر، trim فاصله‌های پیرامونی، ارقام غیراَسکی، فاصله داخلی و نشانه‌گذاری پشتیبانی‌نشده. هر دو workflow روی این commit موفق شدند.
 
 در commits `bd8d9d8`، `45c7427` و `f78501a`، بازیابی هرگونه تلاش پرداخت دستی به بررسی مدیر مقید شد؛ حتی وقتی مبلغ و شماره پیگیری وارد شده‌اند. شماره پیگیری دستی صرفاً اظهار فروشنده است و تأیید provider محسوب نمی‌شود. تست policy برای الزام بررسی مدیر پس از بازیابی نیز به DatabaseSmoke افزوده شد. هر دو workflow روی آخرین commit موفق شدند.
 
