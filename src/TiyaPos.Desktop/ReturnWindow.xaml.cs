@@ -58,8 +58,15 @@ public partial class ReturnWindow : Window
         try
         {
             var result = _returns.Commit(_sale.SaleId, selected, exchange, method, _operationKey, App.CurrentUser, excessMethod);
-            var difference = result.DifferenceToman switch { > 0 => $"مشتری باید {result.DifferenceToman:N0} تومان پرداخت کند.", < 0 => $"مبلغ {Math.Abs(result.DifferenceToman):N0} تومان باید به مشتری بازگردانده شود.", _ => "تسویه بدون مابه‌التفاوت انجام شد." };
-            MessageBox.Show($"عملیات با موفقیت ثبت شد.\nارزش مرجوعی: {result.ReturnedValueToman:N0} تومان\nارزش جایگزین: {result.ExchangeValueToman:N0} تومان\n{difference}", "ثبت مرجوعی / تعویض", MessageBoxButton.OK, MessageBoxImage.Information);
+            var summary = new List<string>();
+            if (result.DebtAppliedToman > 0) summary.Add($"بدهی مشتری {result.DebtAppliedToman:N0} تومان کاهش یافت.");
+            if (result.ExcessToman > 0)
+                summary.Add(result.ExcessMethod == ReturnCustomerSettlement.CreditMethod
+                    ? $"{result.ExcessToman:N0} تومان به اعتبار مشتری افزوده شد."
+                    : $"{result.ExcessToman:N0} تومان به‌صورت نقدی به مشتری بازپرداخت شد.");
+            else if (result.DebtAppliedToman == 0)
+                summary.Add(result.DifferenceToman switch { > 0 => $"مشتری باید {result.DifferenceToman:N0} تومان پرداخت کند.", < 0 => $"مبلغ {Math.Abs(result.DifferenceToman):N0} تومان باید به مشتری بازگردانده شود.", _ => "تسویه بدون مابه‌التفاوت انجام شد." });
+            MessageBox.Show($"عملیات با موفقیت ثبت شد.\nارزش مرجوعی: {result.ReturnedValueToman:N0} تومان\nارزش جایگزین: {result.ExchangeValueToman:N0} تومان\n{string.Join("\\n", summary)}", "ثبت مرجوعی / تعویض", MessageBoxButton.OK, MessageBoxImage.Information);
             DialogResult = true;
         }
         catch (Exception ex) { MessageBox.Show(ex.Message, "ثبت ناموفق", MessageBoxButton.OK, MessageBoxImage.Warning); }
