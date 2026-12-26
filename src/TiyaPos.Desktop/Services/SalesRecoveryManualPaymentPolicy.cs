@@ -1,13 +1,14 @@
 namespace TiyaPos.Services;
 
 /// <summary>
-/// Validates durable operator-attested card payment data before recovery can
-/// be treated as a completed manual payment.
+/// Validates seller-attested card receipt data during recovery. The seller's
+/// attestation is never represented as electronic terminal/provider approval.
 /// </summary>
 public static class SalesRecoveryManualPaymentPolicy
 {
-    public static bool RequiresManagerReviewAfterRecovery(bool hasPendingManualPayment) =>
-        hasPendingManualPayment;
+    // Kept as a compatibility policy hook: manager approval is no longer a prerequisite.
+    // Recovered invoices are instead permanently tagged and manager-visible in reports.
+    public static bool RequiresManagerReviewAfterRecovery(bool hasPendingManualPayment) => false;
 
     public static bool IsValid(long? amountToman, string? reference)
     {
