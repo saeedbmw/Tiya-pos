@@ -183,6 +183,7 @@ Check(recovery.ClearIfMatches("qa-sales-cart", "sales-cart", changedRecovery), "
 Check(recovery.Get("qa-sales-cart") is null, "completed cart snapshot is removed");
 
 // Simulate process loss after a committed sale but before clearing the cart recovery snapshot.
+Exec($"UPDATE variants SET stock_quantity=10 WHERE id={id}");
 var recoverySaleLine = new CartLine { Variant = new ProductVariant(id,1,"QA","TIYA-DEMO-001",null,null,100,10) };
 var recoverySaleKey = "recovery-committed-sale";
 var recoverySaleInvoice = service.CommitSale(new[] { recoverySaleLine }, 0, cash, recoverySaleKey, null, shift, "qa");
