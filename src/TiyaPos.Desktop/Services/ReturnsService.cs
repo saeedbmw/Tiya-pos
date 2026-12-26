@@ -100,7 +100,7 @@ public sealed class ReturnsService(PosDatabase database)
                 }
                 var requestedReturns = returned.Select(x => (x.SaleLineId, x.Quantity, x.Restock)).OrderBy(x => x.SaleLineId).ToArray();
                 var requestedExchange = exchange.Select(x => (x.VariantId, x.Quantity)).OrderBy(x => x.VariantId).ToArray();
-                if (priorSale != saleId || priorMethod != settlementMethod || priorExcessMethod != excessMethod || !oldReturns.SequenceEqual(requestedReturns) || !oldExchange.SequenceEqual(requestedExchange))
+                if (priorSale != saleId || priorMethod != settlementMethod || (priorExcessMethod is not null && priorExcessMethod != excessMethod) || !oldReturns.SequenceEqual(requestedReturns) || !oldExchange.SequenceEqual(requestedExchange))
                     throw new InvalidOperationException("شناسه عملیات مرجوعی قبلاً با اطلاعات متفاوت استفاده شده است.");
                 long priorDebtApplied = 0, priorExcess = 0;
                 using (var priorAmounts = db.CreateCommand())
