@@ -32,7 +32,7 @@ public sealed class SalesService(PosDatabase database)
             {
                 var priorId = reader.GetInt64(0); var priorInvoice = reader.GetString(1);
                 var sameHeader = reader.GetInt64(2) == subtotal && reader.GetInt64(3) == discountToman &&
-                    reader.GetInt64(4) == total && reader.GetString(5) == string.Join("+", payments.Select(x => x.Method)) &&
+                    reader.GetInt64(4) == total && reader.GetString(5) == PaymentMethodKey(payments) &&
                     reader.GetInt64(6) == payments.Where(x => x.Method != "نسیه").Sum(x => x.AmountToman) &&
                     (reader.IsDBNull(7) ? customerId is null : customerId == reader.GetInt64(7));
                 reader.Close();
