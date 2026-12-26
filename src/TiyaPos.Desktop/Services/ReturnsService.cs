@@ -141,11 +141,7 @@ public sealed class ReturnsService(PosDatabase database)
                     throw new InvalidOperationException("برای مازاد مرجوعی باید اعتبار مشتری یا بازپرداخت نقدی را انتخاب کنید.");
                 selectedExcessMethod = excessMethod;
             }
-            else if (!string.IsNullOrEmpty(excessMethod))
-                throw new InvalidOperationException("برای مرجوعی بدون مازاد، روش تسویه مازاد نباید انتخاب شود.");
         }
-        else if (!string.IsNullOrEmpty(excessMethod))
-            throw new InvalidOperationException("انتخاب روش مازاد فقط برای مرجوعی فاکتور نسیه معتبر است.");
         if(settlementMethod=="تعویض" && difference!=0) throw new InvalidOperationException("مابه‌التفاوت وجود دارد؛ برای تسویه آن نقدی یا کارت‌به‌کارت را انتخاب کنید.");
         long returnId;
         using(var head=db.CreateCommand()) { head.Transaction=tx; head.CommandText="INSERT INTO sales_returns(operation_key,original_sale_id,returned_value_toman,exchange_value_toman,difference_toman,settlement_method,note,created_by) VALUES($key,$sale,$ret,$ex,$diff,$method,'مرجوعی/تعویض حضوری',$actor); SELECT last_insert_rowid();"; head.Parameters.AddWithValue("$key",operationKey); head.Parameters.AddWithValue("$sale",saleId); head.Parameters.AddWithValue("$ret",returnedValue); head.Parameters.AddWithValue("$ex",exchangeValue); head.Parameters.AddWithValue("$diff",difference); head.Parameters.AddWithValue("$method",settlementMethod); head.Parameters.AddWithValue("$actor",actor.Username); returnId = Convert.ToInt64(head.ExecuteScalar()); }
