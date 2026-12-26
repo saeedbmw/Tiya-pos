@@ -66,7 +66,7 @@ public partial class ReturnWindow : Window
                     : $"{result.ExcessToman:N0} تومان به‌صورت نقدی به مشتری بازپرداخت شد.");
             else if (result.DebtAppliedToman == 0)
                 summary.Add(result.DifferenceToman switch { > 0 => $"مشتری باید {result.DifferenceToman:N0} تومان پرداخت کند.", < 0 => $"مبلغ {Math.Abs(result.DifferenceToman):N0} تومان باید به مشتری بازگردانده شود.", _ => "تسویه بدون مابه‌التفاوت انجام شد." });
-            MessageBox.Show($"عملیات با موفقیت ثبت شد.\nارزش مرجوعی: {result.ReturnedValueToman:N0} تومان\nارزش جایگزین: {result.ExchangeValueToman:N0} تومان\n{string.Join("\\n", summary)}", "ثبت مرجوعی / تعویض", MessageBoxButton.OK, MessageBoxImage.Information);
+            MessageBox.Show($"عملیات با موفقیت ثبت شد.\nارزش مرجوعی: {result.ReturnedValueToman:N0} تومان\nارزش جایگزین: {result.ExchangeValueToman:N0} تومان\n{string.Join("\n", summary)}", "ثبت مرجوعی / تعویض", MessageBoxButton.OK, MessageBoxImage.Information);
             DialogResult = true;
         }
         catch (Exception ex) { MessageBox.Show(ex.Message, "ثبت ناموفق", MessageBoxButton.OK, MessageBoxImage.Warning); }
