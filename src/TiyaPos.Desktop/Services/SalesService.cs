@@ -130,6 +130,10 @@ public sealed class SalesService(PosDatabase database)
                 return priorInvoice;
             }
         }
+        if (manualReference is not null && recovery is not null
+            && recovery.SourceType == "crash_snapshot" && !recovery.RequiresManagerPaymentApproval)
+            ValidateSellerManualPaymentRecovery(db, tx, recovery, operationKey, manualReference,
+                payments.Single(x => x.Method == "کارتخوان").AmountToman, payments, total, lines, discountToman, customerId, createdBy);
         if (approval is not null) ValidateCardEvidence(db, tx, null, approval, false);
         if (manualReference is not null) ValidateManualEvidence(db, tx, null, operationKey, manualReference, payments.Single(x => x.Method == "کارتخوان").AmountToman, false);
         // Only a genuinely new operation is checked against current shift/settings state.
@@ -253,6 +257,101 @@ public sealed class SalesService(PosDatabase database)
         cmd.Parameters.AddWithValue("$reason", recovery.Reason.Trim());
         cmd.ExecuteNonQuery();
     }
+
+    private static void ValidateSellerManualPaymentRecovery(
+        SqliteConnection db, SqliteTransaction tx, SaleRecoveryContext recovery,
+        string operationKey, string reference, long cardAmount, IReadOnlyList<TiyaPos.PaymentAllocation> payments,
+        long totalToman, IReadOnlyCollection<CartLine> lines, long discountToman, long? customerId, string createdBy)
+    {
+        if (recovery.ActorUserId <= 0 || string.IsNullOrWhiteSpace(recovery.ActorUsername)
+            || !string.Equals(recovery.ActorUsername, createdBy, StringComparison.OrdinalIgnoreCase)
+            || string.IsNullOrWhiteSpace(recovery.SourceId) || recovery.SourceId.Length > 128)
+            throw new UnauthorizedAccessException("بازیابی پرداخت دستی باید توسط همان کاربر واردشده و با شناسه عملیات اصلی انجام شود.");
+
+        using (var actor = db.CreateCommand())
+        {
+            actor.Transaction = tx;
+            actor.CommandText = "SELECT COUNT(*) FROM app_users WHERE id=$id AND username=$username COLLATE NOCASE AND role=$role AND is_active=1";
+            actor.Parameters.AddWithValue("$id", recovery.ActorUserId);
+            actor.Parameters.AddWithValue("$username", recovery.ActorUsername);
+            actor.Parameters.AddWithValue("$role", recovery.ActorRole);
+            if (Convert.ToInt64(actor.ExecuteScalar()) != 1)
+                throw new UnauthorizedAccessException("حساب فعال بازیابی‌کننده با نشست فعلی مطابقت ندارد.");
+        }
+
+        string snapshotJson;
+        using (var snapshot = db.CreateCommand())
+        {
+            snapshot.Transaction = tx;
+            snapshot.CommandText = "SELECT payload_json FROM recovery_cache WHERE cache_key=$key AND operation_type='sales-cart'";
+            snapshot.Parameters.AddWithValue("$key", recovery.SourceId);
+            snapshotJson = Convert.ToString(snapshot.ExecuteScalar())
+                ?? throw new InvalidOperationException("اطلاعات اصلی بازیابی پرداخت پیدا نشد؛ ثبت فروش متوقف است.");
+        }
+
+        try
+        {
+            using var json = System.Text.Json.JsonDocument.Parse(snapshotJson);
+            var root = json.RootElement;
+            if (root.GetProperty("OperationKey").GetString() != operationKey
+                || root.GetProperty("PendingManualAmount").GetInt64() != cardAmount
+                || !string.Equals(root.GetProperty("PendingManualReference").GetString(), reference, StringComparison.OrdinalIgnoreCase)
+                || root.GetProperty("DiscountToman").GetInt64() != discountToman)
+                throw new InvalidOperationException("شناسه عملیات، شماره پیگیری، مبلغ پرداخت یا تخفیف با اطلاعات بازیابی‌شده مطابقت ندارد.");
+            long? snapshotCustomerId = root.TryGetProperty("CustomerId", out var customer)
+                && customer.ValueKind == System.Text.Json.JsonValueKind.Number ? customer.GetInt64() : null;
+            if (snapshotCustomerId != customerId)
+                throw new InvalidOperationException("مشتری فاکتور با اطلاعات بازیابی‌شده مطابقت ندارد.");
+
+            if (!root.TryGetProperty("PendingManualPayments", out var paymentElement)
+                || paymentElement.ValueKind != System.Text.Json.JsonValueKind.Array)
+                throw new InvalidOperationException("ترکیب پرداخت اصلی در اطلاعات بازیابی وجود ندارد.");
+            var savedPayments = paymentElement.Deserialize<List<TiyaPos.PaymentAllocation>>();
+            if (savedPayments is null || !PaymentListsMatch(savedPayments, payments)
+                || savedPayments.Sum(x => x.AmountToman) != totalToman)
+                throw new InvalidOperationException("ترکیب پرداخت با پرداخت اصلی ذخیره‌شده مطابقت ندارد.");
+
+            var savedLines = root.GetProperty("Lines").EnumerateArray().Select(line =>
+            {
+                if (!line.TryGetProperty("UnitPriceToman", out var price) || price.ValueKind != System.Text.Json.JsonValueKind.Number)
+                    throw new InvalidOperationException("قیمت اصلی یکی از اقلام در اطلاعات بازیابی وجود ندارد.");
+                return (VariantId: line.GetProperty("VariantId").GetInt64(),
+                    Quantity: line.GetProperty("Quantity").GetInt32(), UnitPrice: price.GetInt64());
+            }).GroupBy(x => (x.VariantId, x.UnitPrice))
+              .Select(g => (g.Key.VariantId, Quantity: g.Sum(x => x.Quantity), g.Key.UnitPrice))
+              .OrderBy(x => x.VariantId).ThenBy(x => x.UnitPrice).ThenBy(x => x.Quantity).ToArray();
+            var actualLines = lines.Select(line => (VariantId: line.Variant.Id, Quantity: line.Quantity, UnitPrice: line.UnitPrice))
+              .GroupBy(x => (x.VariantId, x.UnitPrice))
+              .Select(g => (g.Key.VariantId, Quantity: g.Sum(x => x.Quantity), g.Key.UnitPrice))
+              .OrderBy(x => x.VariantId).ThenBy(x => x.UnitPrice).ThenBy(x => x.Quantity).ToArray();
+            if (!savedLines.SequenceEqual(actualLines))
+                throw new InvalidOperationException("اقلام، تعداد یا قیمت واحد با اطلاعات اصلی بازیابی مطابقت ندارد.");
+
+            if (!root.TryGetProperty("Recovery", out var recoveryElement)
+                || recoveryElement.ValueKind != System.Text.Json.JsonValueKind.Object
+                || recoveryElement.GetProperty("ActorUserId").GetInt64() != recovery.ActorUserId
+                || !string.Equals(recoveryElement.GetProperty("ActorUsername").GetString(), recovery.ActorUsername, StringComparison.OrdinalIgnoreCase)
+                || recoveryElement.GetProperty("ActorRole").GetString() != recovery.ActorRole
+                || recoveryElement.GetProperty("SourceType").GetString() != recovery.SourceType
+                || recoveryElement.GetProperty("SourceId").GetString() != recovery.SourceId
+                || recoveryElement.GetProperty("Reason").GetString() != recovery.Reason)
+                throw new InvalidOperationException("هویت بازیابی‌کننده یا دلیل بازیابی با snapshot ذخیره‌شده مطابقت ندارد.");
+        }
+        catch (System.Text.Json.JsonException ex)
+        {
+            throw new InvalidOperationException("اطلاعات بازیابی پرداخت خراب است؛ ثبت فروش متوقف شد.", ex);
+        }
+        catch (KeyNotFoundException ex)
+        {
+            throw new InvalidOperationException("اطلاعات ضروری بازیابی پرداخت موجود نیست؛ ثبت فروش متوقف شد.", ex);
+        }
+    }
+
+    private static bool PaymentListsMatch(
+        IReadOnlyList<TiyaPos.PaymentAllocation> left, IReadOnlyList<TiyaPos.PaymentAllocation> right) =>
+        left.Count == right.Count && left.OrderBy(x => x.Method, StringComparer.Ordinal)
+            .ThenBy(x => x.AmountToman).SequenceEqual(right.OrderBy(x => x.Method, StringComparer.Ordinal)
+                .ThenBy(x => x.AmountToman));
 
     private static void ValidateManualPaymentRecoveryApproval(
         SqliteConnection db, SqliteTransaction tx, SaleRecoveryContext recovery,
