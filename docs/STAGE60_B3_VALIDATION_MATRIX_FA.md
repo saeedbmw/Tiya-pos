@@ -6,21 +6,21 @@
 
 - شاخه: `qa/stage60-b3-sales-simulation`
 - محدوده فعال: Stage 60 – B3
-- آخرین commit بررسی‌شده: `809aabc9aff79fa2be38978eb617a8a489199f83`
+- آخرین commit بررسی‌شده: `352b566d1a7ff335b212c447c475332b885c5f62`
 - Stage 61 تا زمان تکمیل و تأیید Stage 60 شروع نمی‌شود.
 
 ## آخرین اجرای تأییدشده CI
 
-روی commit `809aabc9aff79fa2be38978eb617a8a489199f83`، هر دو workflow با نتیجه موفق و تمام گام‌های job تکمیل‌شده بررسی شدند:
+روی commit `352b566d1a7ff335b212c447c475332b885c5f62`، هر دو workflow و تمام گام‌های job با نتیجه موفق بررسی شدند:
 
 | کنترل | شناسه اجرای GitHub Actions | نتیجه |
 |---|---:|---|
-| Production Build و Production SQLite integration | [51995489974](https://github.com/saeedbmw/Tiya-pos/actions/runs/51995489974) | موفق |
-| Sales Simulation و Hardware Smoke Simulation | [51995489937](https://github.com/saeedbmw/Tiya-pos/actions/runs/51995489937) | موفق |
+| Production Build و Production SQLite integration | [51996409248](https://github.com/saeedbmw/Tiya-pos/actions/runs/51996409248) | موفق |
+| Sales Simulation و Hardware Smoke Simulation | [51996409237](https://github.com/saeedbmw/Tiya-pos/actions/runs/51996409237) | موفق |
 
-این نتایج فقط شواهد خودکار CI هستند؛ Hardware Smoke همچنان شبیه‌سازی است و موارد فیزیکی فهرست‌شده در بخش معیارهای پذیرش باقی‌مانده، انجام‌شده محسوب نمی‌شوند.
+در اجرای Production، Restore، Build دسکتاپ و SQLite integration موفق بودند. در اجرای Sales، شبیه‌سازی فروش Stage 60 و Hardware Smoke Simulation موفق بودند. این نتایج فقط شواهد خودکار CI هستند؛ Hardware Smoke همچنان شبیه‌سازی است و موارد فیزیکی فهرست‌شده در بخش معیارهای پذیرش باقی‌مانده، انجام‌شده محسوب نمی‌شوند.
 
-در commit `41fedc7`، ارتقای timestamp رکوردهای قدیمی بازیابی از دقت ثانیه‌ای به میلی‌ثانیه‌ای با حفظ ترتیب زمانی آزموده شد. در commit `dc7692b`، رفتار monotonic timestamp هنگام عقب‌رفتن ساعت سیستم و جلوگیری از پاک‌سازی snapshot جدید توسط نسخه قدیمی آزموده شد. commit مستندات `809aabc9` شواهد را به‌روزرسانی کرد و هر دو workflow روی همین HEAD موفق شدند.
+در commit `41fedc7`، ارتقای timestamp رکوردهای قدیمی بازیابی از دقت ثانیه‌ای به میلی‌ثانیه‌ای با حفظ ترتیب زمانی آزموده شد. در commit `dc7692b`، رفتار monotonic timestamp هنگام عقب‌رفتن ساعت سیستم و جلوگیری از پاک‌سازی snapshot جدید توسط نسخه قدیمی آزموده شد. در commit `352b566d`، تست‌های رزرو غیرقابل‌جایگزینی snapshot و یادداشت تطبیق مدیر اضافه شد: رد دسترسی فروشنده، رد یادداشت کوتاه و snapshot قدیمی، ثبت audit با جزئیات، عدم تغییر snapshot، rollback تراکنش در صورت شکست درج audit و جلوگیری از پاک‌سازی با snapshot قدیمی.
 
 ## شواهد خودکار CI
 
