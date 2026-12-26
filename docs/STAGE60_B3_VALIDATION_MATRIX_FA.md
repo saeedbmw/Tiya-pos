@@ -6,7 +6,7 @@
 
 - شاخه: `qa/stage60-b3-sales-simulation`
 - محدوده فعال: Stage 60 – B3
-- آخرین commit بررسی‌شده: `c157c066e0abee2ac1febd5809ba67183f6c2af3`
+- آخرین commit کد/تست با CI موفق: `57b6a2a8c6124a99c294507376708d785ce67676`
 - Stage 61 تا زمان تکمیل و تأیید Stage 60 شروع نمی‌شود.
 
 ## آخرین اجرای تأییدشده CI
@@ -35,6 +35,10 @@
 در commits `09828f7e` و `c157c066`، مهاجرت شاخص‌های یکتای NOCASE و محافظ داده‌های قدیمی افزوده شد؛ تست تکرارپذیری و توقف در صورت تعارض بین شواهد دستی و الکترونیکی بدون حذف داده‌ها با موفقیت CI تأیید شد: [Production](https://github.com/saeedbmw/Tiya-pos/actions/runs/52004308584) و [Sales](https://github.com/saeedbmw/Tiya-pos/actions/runs/52004308537). در commits `3253bc8c` و `644cf10c`، محافظ‌های مستقیم SQLite برای INSERT و UPDATE در هر دو جدول افزوده و تست شدند؛ هر دو workflow روی HEAD `644cf10c` موفق بودند: [Production](https://github.com/saeedbmw/Tiya-pos/actions/runs/52004673099) و [Sales](https://github.com/saeedbmw/Tiya-pos/actions/runs/52004672985).
 
 در commits `bd8d9d8`، `45c7427` و `f78501a`، بازیابی هرگونه تلاش پرداخت دستی به بررسی مدیر مقید شد؛ حتی وقتی مبلغ و شماره پیگیری وارد شده‌اند. شماره پیگیری دستی صرفاً اظهار فروشنده است و تأیید provider محسوب نمی‌شود. تست policy برای الزام بررسی مدیر پس از بازیابی نیز به DatabaseSmoke افزوده شد.
+
+## اعتبارسنجی صدور رسید پس از ثبت فروش
+
+روی commit `57b6a2a`، هر دو workflow موفق شدند: [Production](https://github.com/saeedbmw/Tiya-pos/actions/runs/52006633108) و [Sales](https://github.com/saeedbmw/Tiya-pos/actions/runs/52006633129). تست Production تأیید کرد که نبود callback صدور رسید با ArgumentNullException پیش از ثبت فروش رد می‌شود و هیچ رکورد فروش یا مدرک پرداخت الکترونیکی برای آن عملیات ایجاد نمی‌شود. همچنین شکست callback پس از ثبت، فروش را حذف نمی‌کند و retry همان عملیات فاکتور موجود را بدون ایجاد فروش تکراری بازیابی می‌کند. callback آزمایشی چاپگر واقعی نیست و این شواهد مجوز بازیابی بین کاربران یا تأیید سخت‌افزار محسوب نمی‌شوند.
 
 ## شواهد خودکار CI
 
