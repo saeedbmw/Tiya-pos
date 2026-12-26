@@ -54,14 +54,21 @@ public sealed class RecoveryCacheService(PosDatabase database)
         return items;
     }
 
-    // Compare the complete persisted snapshot before deleting. A stale retry must not erase a newer operation.
-    public bool ClearIfMatches<T>(string cacheKey, string operationType, T payload)
+    // Compare the complete selected snapshot, including its timestamp, before deleting.
+    // A stale UI instance must never erase a later save that happens to reuse the same payload.
+    public bool ClearIfMatches(RecoverySnapshot expectedSnapshot)
     {
+        if (expectedSnapshot is null || string.IsNullOrWhiteSpace(expectedSnapshot.CacheKey)
+            || string.IsNullOrWhiteSpace(expectedSnapshot.OperationType))
+            throw new ArgumentException("نسخه معتبر عملیات بازیابی برای پاک‌سازی الزامی است.", nameof(expectedSnapshot));
+
+        var expectedUpdatedAt = expectedSnapshot.UpdatedAt.ToString("yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture);
         using var db = database.OpenConnection(); using var cmd = db.CreateCommand();
-        cmd.CommandText = "DELETE FROM recovery_cache WHERE cache_key=$k AND operation_type=$t AND payload_json=$p";
-        cmd.Parameters.AddWithValue("$k", cacheKey);
-        cmd.Parameters.AddWithValue("$t", operationType);
-        cmd.Parameters.AddWithValue("$p", JsonSerializer.Serialize(payload));
+        cmd.CommandText = "DELETE FROM recovery_cache WHERE cache_key=$k AND operation_type=$t AND payload_json=$p AND updated_at=$updated";
+        cmd.Parameters.AddWithValue("$k", expectedSnapshot.CacheKey);
+        cmd.Parameters.AddWithValue("$t", expectedSnapshot.OperationType);
+        cmd.Parameters.AddWithValue("$p", expectedSnapshot.PayloadJson);
+        cmd.Parameters.AddWithValue("$updated", expectedUpdatedAt);
         return cmd.ExecuteNonQuery() == 1;
     }
 
