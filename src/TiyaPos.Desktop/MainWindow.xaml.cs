@@ -72,6 +72,11 @@ public partial class MainWindow : Window
         dialog.ShowDialog();
     }
 
+    private void RecoveredInvoices_Click(object sender, RoutedEventArgs e)
+    {
+        new RecoveryInvoicesWindow(App.Database) { Owner = this }.ShowDialog();
+    }
+
     private void RecoveryReview_Click(object sender, RoutedEventArgs e)
     {
         if (!App.CurrentUser.IsManager) { MessageBox.Show("تطبیق عملیات بازیابی فقط برای مدیر مجاز است."); return; }
