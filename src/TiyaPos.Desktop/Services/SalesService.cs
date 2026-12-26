@@ -22,6 +22,24 @@ public sealed class SalesService(PosDatabase database)
             () => CommitSaleCore(lines, discountToman, payments, operationKey, customerId, shiftId, createdBy, approval));
     }
 
+    // Internal simulation seam: no UI or physical printer is connected.
+    internal string CommitVerifiedCardSaleWithReceipt(IReadOnlyCollection<CartLine> lines, long discountToman, IReadOnlyList<TiyaPos.PaymentAllocation> payments, string operationKey, VerifiedCardApproval approval, long? customerId, long? shiftId, string createdBy, Action<string> issueReceipt)
+    {
+        ArgumentNullException.ThrowIfNull(issueReceipt);
+        var invoice = CommitVerifiedCardSale(lines, discountToman, payments, operationKey, approval, customerId, shiftId, createdBy);
+        // Re-read durable evidence after commit, before handing the invoice to the receipt layer.
+        using var db = database.OpenConnection();
+        using var cmd = db.CreateCommand();
+        cmd.CommandText = "SELECT COUNT(*) FROM sales s JOIN verified_card_sale_evidence e ON e.sale_id=s.id WHERE s.operation_key=$op AND s.invoice_number=$invoice AND e.operation_key=$op AND e.provider_transaction_id=$provider AND e.amount_toman=$amount";
+        cmd.Parameters.AddWithValue("$op", operationKey);
+        cmd.Parameters.AddWithValue("$invoice", invoice);
+        cmd.Parameters.AddWithValue("$provider", approval.ProviderTransactionId);
+        cmd.Parameters.AddWithValue("$amount", approval.AmountToman);
+        if (Convert.ToInt64(cmd.ExecuteScalar()) != 1) throw new InvalidOperationException("Receipt requires committed card evidence.");
+        issueReceipt(invoice);
+        return invoice;
+    }
+
     private string CommitSaleCore(IReadOnlyCollection<CartLine> lines, long discountToman, IReadOnlyList<TiyaPos.PaymentAllocation> payments, string operationKey, long? customerId, long? shiftId, string createdBy, VerifiedCardApproval? approval = null)
     {
         if (lines.Count == 0) throw new InvalidOperationException("سبد خرید خالی است.");
