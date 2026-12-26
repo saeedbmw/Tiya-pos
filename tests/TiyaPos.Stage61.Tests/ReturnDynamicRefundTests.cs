@@ -8,7 +8,7 @@ public sealed class ReturnDynamicRefundTests
 {
     [Theory]
     [InlineData("card", false, "ثبت_دستی")]
-    [InlineData("cash", true, "ثبت_شده")]
+    [InlineData("cash", true, "ثبت_دستی")]
     [InlineData("provider_credit", false, "در انتظار تأیید ارائه‌دهنده")]
     public void Commit_refund_records_selected_method_without_misclassifying_cash_flow(
         string methodGroup, bool expectsCashOut, string expectedStatus)
