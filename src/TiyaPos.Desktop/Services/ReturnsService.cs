@@ -102,9 +102,19 @@ public sealed class ReturnsService(PosDatabase database)
                 var requestedExchange = exchange.Select(x => (x.VariantId, x.Quantity)).OrderBy(x => x.VariantId).ToArray();
                 if (priorSale != saleId || priorMethod != settlementMethod || priorExcessMethod != excessMethod || !oldReturns.SequenceEqual(requestedReturns) || !oldExchange.SequenceEqual(requestedExchange))
                     throw new InvalidOperationException("شناسه عملیات مرجوعی قبلاً با اطلاعات متفاوت استفاده شده است.");
+                long priorDebtApplied = 0, priorExcess = 0;
+                using (var priorAmounts = db.CreateCommand())
+                {
+                    priorAmounts.Transaction = tx;
+                    priorAmounts.CommandText = "SELECT debt_applied_toman,excess_amount_toman FROM return_customer_allocations WHERE return_id=$id";
+                    priorAmounts.Parameters.AddWithValue("$id", priorId);
+                    using var amountsReader = priorAmounts.ExecuteReader();
+                    if (amountsReader.Read()) { priorDebtApplied = amountsReader.GetInt64(0); priorExcess = amountsReader.GetInt64(1); }
+                }
                 tx.Commit();
                 return new ReturnResult(priorId, priorReturned, priorExchange, priorDifference,
-                    priorDifference > 0 ? "collect" : priorDifference < 0 ? "refund" : "balanced");
+                    priorDifference > 0 ? "collect" : priorDifference < 0 ? "refund" : "balanced",
+                    priorDebtApplied, priorExcess, priorExcessMethod);
             }
         }
         long customerId = 0; bool isCreditInvoice = false;
@@ -164,6 +174,6 @@ public sealed class ReturnsService(PosDatabase database)
             var settledAmount = debtAllocation is null ? Math.Abs(difference) : (selectedExcessMethod == ReturnCustomerSettlement.CashMethod ? debtAllocation.ExcessToman : 0L);
             settle.Parameters.AddWithValue("$amount",settledAmount); settle.ExecuteNonQuery(); }
         using(var audit=db.CreateCommand()) { audit.Transaction=tx; audit.CommandText="INSERT INTO audit_log(actor,action,entity_type,entity_id,details_json) VALUES($actor,'sale.return_or_exchange','sales_return',$id,$details)"; audit.Parameters.AddWithValue("$actor",actor.Username); audit.Parameters.AddWithValue("$id",returnId.ToString()); audit.Parameters.AddWithValue("$details",System.Text.Json.JsonSerializer.Serialize(new{saleId,returnedValue,exchangeValue,difference,settlementMethod})); audit.ExecuteNonQuery(); }
-        tx.Commit(); return new ReturnResult(returnId,returnedValue,exchangeValue,difference,direction);
+        tx.Commit(); return new ReturnResult(returnId,returnedValue,exchangeValue,difference,direction,debtAllocation?.DebtAppliedToman ?? 0,debtAllocation?.ExcessToman ?? 0,selectedExcessMethod);
     }
 }
