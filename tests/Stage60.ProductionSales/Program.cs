@@ -231,6 +231,9 @@ Reject(()=>service.CommitSale(new[]{line},0,cash,"recovery-seller-1",null,shift,
 var managerRecovery=new SaleRecoveryContext(managerUserId,"qa-manager","manager","crash_snapshot","sales-cart-user-manager","برنامه هنگام ثبت فاکتور بسته شد و سبد از نسخه امن بازگردانی شد");
 var managerRecoveredInvoice=service.CommitSale(new[]{line},0,cash,"recovery-manager-1",null,managerShift,"qa-manager",managerRecovery);
 Check(Scalar("SELECT COUNT(*) FROM sale_recovery_audit a JOIN sales s ON s.id=a.sale_id WHERE s.operation_key='recovery-manager-1' AND a.tag='بازیابی' AND a.actor_role='manager'")==1,"manager recovery stores manager role");
+var crossSessionRecovery=service.CommitSale(new[]{line},0,cash,"recovery-cross-session-1",null,shift,"qa",managerRecovery with { SourceId = "cross-session-source" });
+Check(Scalar("SELECT COUNT(*) FROM sale_recovery_audit a JOIN sales s ON s.id=a.sale_id WHERE s.operation_key='recovery-cross-session-1' AND s.created_by='qa' AND a.actor_username='qa-manager' AND a.actor_role='manager'")==1,"recovery actor remains the original authenticated user when another signed-in operator completes checkout");
+
 var recoveryAudit=new RecoveryAuditService(db);
 var foundRecovery=recoveryAudit.Search("qa-manager");
 Check(foundRecovery.Count==1 && foundRecovery[0].InvoiceNumber==managerRecoveredInvoice && foundRecovery[0].Reason==managerRecovery.Reason,"recovered invoice history is searchable by actor and exposes reason");
