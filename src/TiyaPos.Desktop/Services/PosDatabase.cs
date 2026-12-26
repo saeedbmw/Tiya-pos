@@ -301,6 +301,7 @@ public sealed class PosDatabase
             }
         }
         MigratePaymentSchemas(db);
+        MigrateReturnCustomerAllocationSchema(db);
         SeedPaymentMethods(db);
         SeedDemoData(db);
     }
@@ -357,6 +358,44 @@ public sealed class PosDatabase
                   method,amount_toman,'ثبت_شده',created_at FROM return_settlements;
                 DROP TABLE return_settlements;
                 ALTER TABLE return_settlements_v2 RENAME TO return_settlements;
+                """;
+            migrate.ExecuteNonQuery();
+        }
+        tx.Commit();
+    }
+
+    
+    private static void MigrateReturnCustomerAllocationSchema(SqliteConnection db)
+    {
+        using var tx = db.BeginTransaction();
+        if (!HasColumn(db, tx, "return_customer_allocations", "excess_method_id"))
+        {
+            using var migrate = db.CreateCommand();
+            migrate.Transaction = tx;
+            migrate.CommandText = """
+                CREATE TABLE return_customer_allocations_v2 (
+                  return_id INTEGER PRIMARY KEY REFERENCES sales_returns(id),
+                  customer_id INTEGER NOT NULL REFERENCES customers(id),
+                  debt_before_toman INTEGER NOT NULL CHECK(debt_before_toman >= 0),
+                  debt_applied_toman INTEGER NOT NULL CHECK(debt_applied_toman >= 0 AND debt_applied_toman <= debt_before_toman),
+                  excess_method TEXT,
+                  excess_method_id TEXT,
+                  excess_method_title TEXT,
+                  excess_amount_toman INTEGER NOT NULL CHECK(excess_amount_toman >= 0),
+                  settlement_status TEXT NOT NULL DEFAULT 'ثبت_شده',
+                  reference TEXT,
+                  actor_user_id INTEGER NOT NULL REFERENCES app_users(id),
+                  actor_username TEXT NOT NULL,
+                  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+                INSERT INTO return_customer_allocations_v2
+                  (return_id,customer_id,debt_before_toman,debt_applied_toman,excess_method,
+                   excess_method_title,excess_amount_toman,actor_user_id,actor_username,created_at)
+                SELECT return_id,customer_id,debt_before_toman,debt_applied_toman,excess_method,
+                       excess_method,excess_amount_toman,actor_user_id,actor_username,created_at
+                FROM return_customer_allocations;
+                DROP TABLE return_customer_allocations;
+                ALTER TABLE return_customer_allocations_v2 RENAME TO return_customer_allocations;
                 """;
             migrate.ExecuteNonQuery();
         }

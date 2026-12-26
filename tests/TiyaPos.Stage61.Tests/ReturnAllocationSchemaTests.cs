@@ -24,6 +24,31 @@ public sealed class ReturnAllocationSchemaTests
     }
 
     [Fact]
+    public void Initialize_migrates_return_allocation_to_unrestricted_stable_payment_method_fields()
+    {
+        WithDatabase(database =>
+        {
+            using var db = database.OpenConnection();
+            using var command = db.CreateCommand();
+            command.CommandText = "PRAGMA table_info(return_customer_allocations)";
+            using var reader = command.ExecuteReader();
+            var columns = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            while (reader.Read()) columns.Add(reader.GetString(1));
+
+            Assert.Contains("excess_method_id", columns);
+            Assert.Contains("excess_method_title", columns);
+            Assert.Contains("settlement_status", columns);
+            Assert.Contains("reference", columns);
+
+            using var schema = db.CreateCommand();
+            schema.CommandText = "SELECT sql FROM sqlite_master WHERE type='table' AND name='return_customer_allocations'";
+            var sql = schema.ExecuteScalar() as string;
+            Assert.NotNull(sql);
+            Assert.DoesNotContain("excess_method IN", sql, StringComparison.OrdinalIgnoreCase);
+        });
+    }
+
+    [Fact]
     public void Cash_refund_is_subtracted_from_shift_expected_cash()
     {
         WithDatabase(database =>
