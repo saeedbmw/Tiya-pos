@@ -215,6 +215,28 @@ try
         "A recovery without a manual-payment attempt was incorrectly forced into manager review.");
     Console.WriteLine("PASS | recovered manual-payment attempts always require manager review");
 
+    var manualPaymentCases = new (long? Amount, string? Reference, bool Expected, string Label)[]
+    {
+        (100, "AB12", true, "minimum reference length"),
+        (100, new string('A', 64), true, "maximum reference length"),
+        (100, "  AB-12  ", true, "surrounding whitespace is trimmed"),
+        (null, "AB12", false, "missing amount"),
+        (0, "AB12", false, "zero amount"),
+        (-1, "AB12", false, "negative amount"),
+        (100, null, false, "missing reference"),
+        (100, "   ", false, "blank reference"),
+        (100, "ABC", false, "reference shorter than minimum"),
+        (100, new string('A', 65), false, "reference longer than maximum"),
+        (100, "۱۲۳۴", false, "non-ASCII digits"),
+        (100, "AB_12", false, "unsupported punctuation"),
+        (100, "AB 12", false, "embedded whitespace")
+    };
+    foreach (var testCase in manualPaymentCases)
+        Require(SalesRecoveryManualPaymentPolicy.IsValid(testCase.Amount, testCase.Reference) == testCase.Expected,
+            $"Manual payment validation failed: {testCase.Label}.");
+    Console.WriteLine($"PASS | manual payment recovery validation boundaries ({manualPaymentCases.Length} cases)");
+
+
     // Manager recovery review notes must be append-only audit entries and must not mutate snapshots.
     var recovery = new RecoveryCacheService(database);
     const string recoveryKey = "qa-recovery-review-001";
