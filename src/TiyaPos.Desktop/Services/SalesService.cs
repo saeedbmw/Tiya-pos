@@ -132,7 +132,8 @@ public sealed class SalesService(PosDatabase database)
             }
         }
         if (manualReference is not null && recovery is not null
-            && recovery.SourceType == "crash_snapshot" && !recovery.RequiresManagerPaymentApproval)
+            && recovery.SourceType == "crash_snapshot" && !recovery.RequiresManagerPaymentApproval
+            && HasPendingManualPaymentSnapshot(db, tx, recovery.SourceId))
             ValidateSellerManualPaymentRecovery(db, tx, recovery, operationKey, manualReference,
                 payments.Single(x => x.Method == "کارتخوان").AmountToman, payments, total, lines, discountToman, customerId, createdBy);
         if (approval is not null) ValidateCardEvidence(db, tx, null, approval, false);
@@ -257,6 +258,29 @@ public sealed class SalesService(PosDatabase database)
         cmd.Parameters.AddWithValue("$role", recovery.ActorRole);
         cmd.Parameters.AddWithValue("$reason", recovery.Reason.Trim());
         cmd.ExecuteNonQuery();
+    }
+
+    private static bool HasPendingManualPaymentSnapshot(SqliteConnection db, SqliteTransaction tx, string cacheKey)
+    {
+        using var cmd = db.CreateCommand(); cmd.Transaction = tx;
+        cmd.CommandText = "SELECT payload_json FROM recovery_cache WHERE cache_key=$key AND operation_type='sales-cart'";
+        cmd.Parameters.AddWithValue("$key", cacheKey);
+        var payload = Convert.ToString(cmd.ExecuteScalar());
+        if (payload is null) return false; // Ordinary crash recovery may start a new payment attempt.
+        try
+        {
+            using var json = System.Text.Json.JsonDocument.Parse(payload);
+            var root = json.RootElement;
+            var hasAmount = root.TryGetProperty("PendingManualAmount", out var amount)
+                && amount.ValueKind == System.Text.Json.JsonValueKind.Number && amount.TryGetInt64(out var value) && value > 0;
+            var hasReference = root.TryGetProperty("PendingManualReference", out var reference)
+                && reference.ValueKind == System.Text.Json.JsonValueKind.String && !string.IsNullOrWhiteSpace(reference.GetString());
+            return hasAmount || hasReference;
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return true; // A malformed durable row must fail closed in the full validator.
+        }
     }
 
     private static void ValidateSellerManualPaymentRecovery(
