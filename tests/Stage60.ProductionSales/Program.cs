@@ -520,6 +520,21 @@ Check(service.CommitSale(new[]{mixedSnapshotB,mixedSnapshotA},0,duplicatePayment
 Check(Scalar("SELECT COUNT(*) FROM sales WHERE operation_key='duplicate-mixed-stock'")==1, "mixed snapshot retry cannot duplicate sale");
 Check(Scalar($"SELECT stock_quantity FROM variants WHERE id={id}")==0, "mixed snapshot retry cannot decrement stock again");
 
+// Different prices must remain separate invoice lines while consuming shared stock atomically.
+Exec($"UPDATE variants SET stock_quantity=2 WHERE id={id}");
+var priceA = new CartLine { Variant = new ProductVariant(id,1,"QA","TIYA-DEMO-001",null,null,100,2) };
+var priceB = new CartLine { Variant = new ProductVariant(id,1,"QA","TIYA-DEMO-001",null,null,150,2) };
+var pricePayments = new[]{new TiyaPos.PaymentAllocation("نقدی",250)};
+var priceInvoice = service.CommitSale(new[]{priceA,priceB},0,pricePayments,"duplicate-different-price",null,shift,"qa");
+Check(!string.IsNullOrWhiteSpace(priceInvoice), "different prices commit one invoice");
+Check(Scalar("SELECT COUNT(*) FROM sales WHERE operation_key='duplicate-different-price'")==1, "different prices create one sale header");
+Check(Scalar("SELECT COUNT(*) FROM sale_lines l JOIN sales s ON s.id=l.sale_id WHERE s.operation_key='duplicate-different-price'")==2, "different prices remain two invoice lines");
+Check(Scalar("SELECT SUM(l.quantity) FROM sale_lines l JOIN sales s ON s.id=l.sale_id WHERE s.operation_key='duplicate-different-price'")==2, "different prices preserve total quantity");
+Check(Scalar("SELECT SUM(l.line_total_toman) FROM sale_lines l JOIN sales s ON s.id=l.sale_id WHERE s.operation_key='duplicate-different-price'")==250, "different prices preserve total amount");
+Check(Scalar($"SELECT stock_quantity FROM variants WHERE id={id}")==0, "different prices consume shared stock");
+Check(service.CommitSale(new[]{priceB,priceA},0,pricePayments,"duplicate-different-price",null,shift,"qa")==priceInvoice, "different price retry returns original invoice");
+Check(Scalar($"SELECT stock_quantity FROM variants WHERE id={id}")==0, "different price retry preserves stock");
+
 // Re-initialize the production database as a fresh application start would; durable manual and verified evidence must survive.
 var manualEvidenceBeforeRestart=Scalar("SELECT COUNT(*) FROM manual_card_sale_evidence");
 var verifiedEvidenceBeforeRestart=Scalar("SELECT COUNT(*) FROM verified_card_sale_evidence");
