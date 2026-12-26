@@ -42,7 +42,7 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
     public OpenCartService.OpenCartSummary? SelectedOpenCart
     { get => _selectedOpenCart; set { _selectedOpenCart = value; OnPropertyChanged(); } }
     public string SearchText { get => _searchText; set { _searchText = value; OnPropertyChanged(); Search(); } }
-    public long Discount { get => _discount; set { if (_pendingManualReference is not null && Math.Max(0, value) != _discount) { Status = "پس از تأیید پرداخت کارتخوان، تغییر تخفیف مجاز نیست؛ ابتدا همان فاکتور را تعیین تکلیف کنید."; OnPropertyChanged(); return; } _discount = Math.Max(0, value); OnPropertyChanged(); OnPropertyChanged(nameof(Total)); OnPropertyChanged(nameof(DiscountDisplay)); SaveRecoverySnapshot(); } }
+    public long Discount { get => _discount; set { if ((_manualRecoveryNeedsReview || _pendingManualReference is not null) && Math.Max(0, value) != _discount) { Status = "پس از تأیید پرداخت کارتخوان، تغییر تخفیف مجاز نیست؛ ابتدا همان فاکتور را تعیین تکلیف کنید."; OnPropertyChanged(); return; } _discount = Math.Max(0, value); OnPropertyChanged(); OnPropertyChanged(nameof(Total)); OnPropertyChanged(nameof(DiscountDisplay)); SaveRecoverySnapshot(); } }
     public long Subtotal => Cart.Sum(x => x.LineTotal);
     public long Total => Math.Max(0, Subtotal - Discount);
     public string SubtotalDisplay => Money(Subtotal);
@@ -324,6 +324,18 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
                 return;
             }
             var hasPendingManualPayment = !string.IsNullOrWhiteSpace(payload.PendingManualReference);
+            if (hasPendingManualPayment)
+            {
+                _pendingManualReference = payload.PendingManualReference!.Trim().ToUpperInvariant();
+                _pendingManualAmount = payload.PendingManualAmount;
+                if (payload.PendingManualAmount is null or <= 0 || _pendingManualReference.Length is < 4 or > 64 || _pendingManualReference.Any(ch => !char.IsAsciiLetterOrDigit(ch) && ch != '-'))
+                {
+                    _manualRecoveryNeedsReview = true;
+                    Status = "اطلاعات مبلغ یا شماره پیگیری پرداخت دستی معتبر نیست؛ برای جلوگیری از ثبت اشتباه، فروش مسدود و اطلاعات بازیابی حفظ شد.";
+                    MessageBox.Show(Status, "تطبیق پرداخت", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+            }
             var answer = MessageBox.Show(
                 hasPendingManualPayment
                     ? "برای این فاکتور پرداخت دستی کارتخوان با رسید موفق ثبت شده است. برای جلوگیری از دریافت دوباره وجه، بازیابی این فاکتور اجباری است و نمی‌توان آن را رد یا حذف کرد. آیا ادامه می‌دهید؟"
@@ -373,14 +385,12 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
         catch (Exception ex)
         {
             _restoringRecovery = false;
-            if (!string.IsNullOrWhiteSpace(_pendingManualReference))
-            {
-                _manualRecoveryNeedsReview = true;
-                Cart.Clear();
-                Status = "بازیابی پرداخت دستی متوقف شد: " + ex.Message;
-                MessageBox.Show(Status + "\nاطلاعات بازیابی حفظ شده و تا بررسی مدیر، ثبت فروش جدید مسدود است.", "تطبیق پرداخت", MessageBoxButton.OK, MessageBoxImage.Warning);
-            }
-            else Status = "بازیابی سبد نیمه‌تمام ناموفق بود: " + ex.Message;
+            // Fail closed: a damaged snapshot may contain a previously attested payment.
+            // Keep the durable row and block all new sales until an operator reviews it.
+            _manualRecoveryNeedsReview = true;
+            Cart.Clear();
+            Status = "بازیابی عملیات نیمه‌تمام متوقف شد: " + ex.Message;
+            MessageBox.Show(Status + "\nاطلاعات بازیابی حفظ شده و تا بررسی مدیر، ثبت فروش جدید مسدود است.", "تطبیق عملیات", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 
