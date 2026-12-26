@@ -53,7 +53,7 @@ public sealed class ReturnsService(PosDatabase database)
     }
 
     public ReturnResult Commit(long saleId, IReadOnlyCollection<(long SaleLineId,int Quantity,bool Restock)> returned,
-        IReadOnlyCollection<(long VariantId,int Quantity)> exchange, string settlementMethod, string operationKey, UserSession actor, string? excessMethod = null)
+        IReadOnlyCollection<(long VariantId,int Quantity)> exchange, string settlementMethod, string operationKey, UserSession actor, string? excessMethodId = null, string? excessMethodTitle = null, string? excessReference = null)
     {
         if (saleId <= 0) throw new InvalidOperationException("شناسه فاکتور اصلی معتبر نیست.");
         if (string.IsNullOrWhiteSpace(operationKey) || operationKey.Length > 128)
@@ -79,13 +79,19 @@ public sealed class ReturnsService(PosDatabase database)
                 var priorReturned = prior.GetInt64(2); var priorExchange = prior.GetInt64(3);
                 var priorDifference = prior.GetInt64(4); var priorMethod = prior.GetString(5);
                 prior.Close();
-                string? priorExcessMethod = null;
+                string? priorExcessMethodId = null, priorExcessMethodTitle = null, priorExcessReference = null;
                 using (var priorAllocation = db.CreateCommand())
                 {
                     priorAllocation.Transaction = tx;
-                    priorAllocation.CommandText = "SELECT excess_method FROM return_customer_allocations WHERE return_id=$id";
+                    priorAllocation.CommandText = "SELECT excess_method_id,excess_method_title,reference FROM return_customer_allocations WHERE return_id=$id";
                     priorAllocation.Parameters.AddWithValue("$id", priorId);
-                    priorExcessMethod = priorAllocation.ExecuteScalar() as string;
+                    using var allocationReader = priorAllocation.ExecuteReader();
+                    if (allocationReader.Read())
+                    {
+                        priorExcessMethodId = allocationReader.IsDBNull(0) ? null : allocationReader.GetString(0);
+                        priorExcessMethodTitle = allocationReader.IsDBNull(1) ? null : allocationReader.GetString(1);
+                        priorExcessReference = allocationReader.IsDBNull(2) ? null : allocationReader.GetString(2);
+                    }
                 }
                 var oldReturns = new List<(long LineId, int Quantity, bool Restock)>();
                 using (var old = db.CreateCommand())
@@ -103,7 +109,7 @@ public sealed class ReturnsService(PosDatabase database)
                 }
                 var requestedReturns = returned.Select(x => (x.SaleLineId, x.Quantity, x.Restock)).OrderBy(x => x.SaleLineId).ToArray();
                 var requestedExchange = exchange.Select(x => (x.VariantId, x.Quantity)).OrderBy(x => x.VariantId).ToArray();
-                if (priorSale != saleId || priorMethod != settlementMethod || priorExcessMethod != excessMethod || !oldReturns.SequenceEqual(requestedReturns) || !oldExchange.SequenceEqual(requestedExchange))
+                if (priorSale != saleId || priorMethod != settlementMethod || priorExcessMethodId != excessMethodId || priorExcessMethodTitle != excessMethodTitle || priorExcessReference != excessReference || !oldReturns.SequenceEqual(requestedReturns) || !oldExchange.SequenceEqual(requestedExchange))
                     throw new InvalidOperationException("شناسه عملیات مرجوعی قبلاً با اطلاعات متفاوت استفاده شده است.");
                 long priorDebtApplied = 0, priorExcess = 0;
                 using (var priorAmounts = db.CreateCommand())
@@ -117,7 +123,7 @@ public sealed class ReturnsService(PosDatabase database)
                 tx.Commit();
                 return new ReturnResult(priorId, priorReturned, priorExchange, priorDifference,
                     priorDifference > 0 ? "collect" : priorDifference < 0 ? "refund" : "balanced",
-                    priorDebtApplied, priorExcess, priorExcessMethod);
+                    priorDebtApplied, priorExcess, priorExcessMethodTitle);
             }
         }
         long customerId = 0; bool isCreditInvoice = false;
@@ -150,16 +156,18 @@ public sealed class ReturnsService(PosDatabase database)
             debtAllocation = ReturnDebtAllocation.Calculate(checked(-difference), debtBefore);
             if (debtAllocation.ExcessToman > 0)
             {
-                if (excessMethod is not (ReturnCustomerSettlement.CreditMethod or ReturnCustomerSettlement.CashMethod))
-                    throw new InvalidOperationException("برای مازاد مرجوعی باید اعتبار مشتری یا بازپرداخت نقدی را انتخاب کنید.");
-                selectedExcessMethod = excessMethod;
+                if (string.IsNullOrWhiteSpace(excessMethodId) || string.IsNullOrWhiteSpace(excessMethodTitle))
+                    throw new InvalidOperationException("برای مازاد مرجوعی باید روش تسویه را انتخاب کنید.");
+                selectedExcessMethod = excessMethodTitle;
             }
         }
         if(settlementMethod=="تعویض" && difference!=0) throw new InvalidOperationException("مابه‌التفاوت وجود دارد؛ برای تسویه آن نقدی یا کارت‌به‌کارت را انتخاب کنید.");
         long returnId;
         using(var head=db.CreateCommand()) { head.Transaction=tx; head.CommandText="INSERT INTO sales_returns(operation_key,original_sale_id,returned_value_toman,exchange_value_toman,difference_toman,settlement_method,note,created_by) VALUES($key,$sale,$ret,$ex,$diff,$method,'مرجوعی/تعویض حضوری',$actor); SELECT last_insert_rowid();"; head.Parameters.AddWithValue("$key",operationKey); head.Parameters.AddWithValue("$sale",saleId); head.Parameters.AddWithValue("$ret",returnedValue); head.Parameters.AddWithValue("$ex",exchangeValue); head.Parameters.AddWithValue("$diff",difference); head.Parameters.AddWithValue("$method",settlementMethod); head.Parameters.AddWithValue("$actor",actor.Username); returnId = Convert.ToInt64(head.ExecuteScalar()); }
+        var settlementStatus = "ثبت_دستی";
         if (debtAllocation is not null)
-            ReturnCustomerSettlement.Apply(db, tx, returnId, saleId, customerId, debtAllocation, selectedExcessMethod, operationKey, actor);
+            settlementStatus = ReturnCustomerSettlement.Apply(db, tx, returnId, saleId, customerId, debtAllocation,
+                excessMethodId, selectedExcessMethod, excessReference, operationKey, actor);
         
         foreach(var item in lineDetails)
         {
@@ -173,9 +181,24 @@ public sealed class ReturnsService(PosDatabase database)
             using var ex=db.CreateCommand(); ex.Transaction=tx; ex.CommandText="INSERT INTO sales_exchange_lines(return_id,variant_id,quantity,unit_price_toman) VALUES($ret,$id,$qty,$price)"; ex.Parameters.AddWithValue("$ret",returnId); ex.Parameters.AddWithValue("$id",item.VariantId); ex.Parameters.AddWithValue("$qty",item.Quantity); ex.Parameters.AddWithValue("$price",unit); ex.ExecuteNonQuery();
             using var movement=db.CreateCommand(); movement.Transaction=tx; movement.CommandText="INSERT INTO stock_movements(variant_id,movement_type,quantity_delta,reference_type,reference_id,note) VALUES($id,'exchange_out',$delta,'return',$ret,'تحویل کالای جایگزین')"; movement.Parameters.AddWithValue("$id",item.VariantId); movement.Parameters.AddWithValue("$delta",-item.Quantity); movement.Parameters.AddWithValue("$ret",returnId); movement.ExecuteNonQuery();
         }
-        using(var settle=db.CreateCommand()) { settle.Transaction=tx; settle.CommandText="INSERT INTO return_settlements(return_id,direction,method,amount_toman) VALUES($ret,$direction,$method,$amount)"; settle.Parameters.AddWithValue("$ret",returnId); settle.Parameters.AddWithValue("$direction",direction); settle.Parameters.AddWithValue("$method", selectedExcessMethod == ReturnCustomerSettlement.CashMethod ? "نقدی" : settlementMethod);
-            var settledAmount = debtAllocation is null ? Math.Abs(difference) : (selectedExcessMethod == ReturnCustomerSettlement.CashMethod ? debtAllocation.ExcessToman : 0L);
-            settle.Parameters.AddWithValue("$amount",settledAmount); settle.ExecuteNonQuery(); }
+        using(var settle=db.CreateCommand())
+        {
+            settle.Transaction=tx;
+            settle.CommandText="INSERT INTO return_settlements(return_id,direction,method_id,method,amount_toman,status,reference) VALUES($ret,$direction,$methodId,$method,$amount,$status,$reference)";
+            settle.Parameters.AddWithValue("$ret",returnId);
+            settle.Parameters.AddWithValue("$direction",direction);
+            var methodId = debtAllocation is not null && debtAllocation.ExcessToman > 0
+                ? excessMethodId
+                : settlementMethod == "نقدی" ? "cash" : settlementMethod == "کارت‌به‌کارت" ? "card" : null;
+            var methodTitle = debtAllocation is not null && debtAllocation.ExcessToman > 0 ? selectedExcessMethod! : settlementMethod;
+            settle.Parameters.AddWithValue("$methodId",(object?)methodId ?? DBNull.Value);
+            settle.Parameters.AddWithValue("$method",methodTitle);
+            var settledAmount = debtAllocation is null ? Math.Abs(difference) : debtAllocation.ExcessToman;
+            settle.Parameters.AddWithValue("$amount",settledAmount);
+            settle.Parameters.AddWithValue("$status",settlementStatus);
+            settle.Parameters.AddWithValue("$reference",(object?)excessReference ?? DBNull.Value);
+            settle.ExecuteNonQuery();
+        }
         using(var audit=db.CreateCommand()) { audit.Transaction=tx; audit.CommandText="INSERT INTO audit_log(actor,action,entity_type,entity_id,details_json) VALUES($actor,'sale.return_or_exchange','sales_return',$id,$details)"; audit.Parameters.AddWithValue("$actor",actor.Username); audit.Parameters.AddWithValue("$id",returnId.ToString()); audit.Parameters.AddWithValue("$details",System.Text.Json.JsonSerializer.Serialize(new{saleId,returnedValue,exchangeValue,difference,settlementMethod})); audit.ExecuteNonQuery(); }
         tx.Commit(); return new ReturnResult(returnId,returnedValue,exchangeValue,difference,direction,debtAllocation?.DebtAppliedToman ?? 0,debtAllocation?.ExcessToman ?? 0,selectedExcessMethod);
     }

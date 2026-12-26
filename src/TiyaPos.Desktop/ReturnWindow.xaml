@@ -29,7 +29,9 @@
           <ComboBox x:Name="SettlementBox" Height="34" SelectedIndex="0"><ComboBoxItem Content="نقدی"/><ComboBoxItem Content="کارت‌به‌کارت"/><ComboBoxItem Content="تعویض"/></ComboBox>
           <StackPanel x:Name="ExcessSettlementPanel" Visibility="Collapsed">
             <TextBlock Text="روش مازاد مرجوعی نسیه" FontSize="11" Foreground="{StaticResource Muted}" Margin="0,4,0,2"/>
-            <ComboBox x:Name="ExcessSettlementBox" Height="34" SelectedIndex="-1" ToolTip="اگر مبلغ مرجوعی از بدهی باقی‌مانده بیشتر باشد، یکی از دو روش را انتخاب کنید."><ComboBoxItem Content="اعتبار مشتری"/><ComboBoxItem Content="بازپرداخت نقدی"/></ComboBox>
+            <ComboBox x:Name="ExcessSettlementBox" Height="34" SelectedIndex="-1" DisplayMemberPath="Title" SelectedValuePath="MethodId" ToolTip="روش اعتبار یا بازپرداخت واقعی را انتخاب کنید."/>
+            <TextBlock Text="شماره پیگیری / مرجع (اختیاری)" FontSize="11" Foreground="{StaticResource Muted}" Margin="0,4,0,2"/>
+            <TextBox x:Name="ExcessReferenceBox" Height="32" VerticalContentAlignment="Center" ToolTip="کد پیگیری یا شناسه تراکنش ارائه‌دهنده"/>
           </StackPanel>
         </StackPanel>
         <Button Grid.Column="2" Content="ثبت مرجوعی / تعویض" Background="{StaticResource Brand}" Foreground="White" Padding="18,8" Margin="8,0" Click="Commit_Click"/>

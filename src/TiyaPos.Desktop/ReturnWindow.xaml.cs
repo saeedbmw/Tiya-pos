@@ -8,6 +8,7 @@ namespace TiyaPos;
 public partial class ReturnWindow : Window
 {
     private readonly ReturnsService _returns;
+    private readonly PaymentMethodService _paymentMethods;
     private ReturnableSale? _sale;
     private readonly ObservableCollection<ReturnableLine> _lines = [];
     private readonly ObservableCollection<ExchangeItem> _exchange = [];
@@ -16,7 +17,17 @@ public partial class ReturnWindow : Window
     private List<ExchangeItem> _searchResults = [];
     public ReturnWindow(PosDatabase database)
     {
-        InitializeComponent(); _returns = new ReturnsService(database); ReturnGrid.ItemsSource = _lines; ExchangeBasket.ItemsSource = _exchange;
+        InitializeComponent();
+        _returns = new ReturnsService(database);
+        _paymentMethods = new PaymentMethodService(database);
+        ExcessSettlementBox.ItemsSource = new[]
+        {
+            new RefundOption(ReturnCustomerSettlement.CustomerCreditMethodId, ReturnCustomerSettlement.CreditMethod)
+        }.Concat(_paymentMethods.GetActive()
+            .Where(x => x.MethodGroup is "cash" or "card" or "provider_credit")
+            .Select(x => new RefundOption(x.MethodId, x.Title))).ToArray();
+        ReturnGrid.ItemsSource = _lines;
+        ExchangeBasket.ItemsSource = _exchange;
     }
     private void FindSale_Click(object sender, RoutedEventArgs e)
     {
@@ -54,16 +65,18 @@ public partial class ReturnWindow : Window
         var selected = _lines.Where(x => x.ReturnQuantity > 0).Select(x => (x.SaleLineId, x.ReturnQuantity, x.Restock)).ToArray();
         var exchange = _exchange.Select(x => (x.Source.VariantId, x.Source.Quantity)).ToArray();
         var method = (SettlementBox.SelectedItem as System.Windows.Controls.ComboBoxItem)?.Content?.ToString() ?? "نقدی";
-        var excessMethod = (ExcessSettlementBox.SelectedItem as System.Windows.Controls.ComboBoxItem)?.Content?.ToString();
+        var excessMethod = ExcessSettlementBox.SelectedItem as RefundOption;
+        var excessReference = string.IsNullOrWhiteSpace(ExcessReferenceBox.Text) ? null : ExcessReferenceBox.Text.Trim();
         try
         {
-            var result = _returns.Commit(_sale.SaleId, selected, exchange, method, _operationKey, App.CurrentUser, excessMethod);
+            var result = _returns.Commit(_sale.SaleId, selected, exchange, method, _operationKey, App.CurrentUser,
+                excessMethod?.MethodId, excessMethod?.Title, excessReference);
             var summary = new List<string>();
             if (result.DebtAppliedToman > 0) summary.Add($"بدهی مشتری {result.DebtAppliedToman:N0} تومان کاهش یافت.");
             if (result.ExcessToman > 0)
                 summary.Add(result.ExcessMethod == ReturnCustomerSettlement.CreditMethod
                     ? $"{result.ExcessToman:N0} تومان به اعتبار مشتری افزوده شد."
-                    : $"{result.ExcessToman:N0} تومان به‌صورت نقدی به مشتری بازپرداخت شد.");
+                    : $"{result.ExcessToman:N0} تومان از طریق «{result.ExcessMethod}» ثبت شد؛ وضعیت تسویه در سوابق قابل پیگیری است.");
             else if (result.DebtAppliedToman == 0)
                 summary.Add(result.DifferenceToman switch { > 0 => $"مشتری باید {result.DifferenceToman:N0} تومان پرداخت کند.", < 0 => $"مبلغ {Math.Abs(result.DifferenceToman):N0} تومان باید به مشتری بازگردانده شود.", _ => "تسویه بدون مابه‌التفاوت انجام شد." });
             MessageBox.Show($"عملیات با موفقیت ثبت شد.\nارزش مرجوعی: {result.ReturnedValueToman:N0} تومان\nارزش جایگزین: {result.ExchangeValueToman:N0} تومان\n{string.Join("\n", summary)}", "ثبت مرجوعی / تعویض", MessageBoxButton.OK, MessageBoxImage.Information);
@@ -94,6 +107,7 @@ public partial class ReturnWindow : Window
             ExcessSettlementBox.SelectedIndex = -1;
     }
     private void Close_Click(object sender, RoutedEventArgs e) => Close();
+    private sealed record RefundOption(string MethodId, string Title);
     private sealed class ExchangeItem(ExchangeLine source)
     {
         public ExchangeLine Source { get; } = source;

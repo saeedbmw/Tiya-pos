@@ -13,6 +13,8 @@ internal static class ReturnCustomerSettlement
 {
     public const string CreditMethod = "اعتبار مشتری";
     public const string CashMethod = "بازپرداخت نقدی";
+    public const string CustomerCreditMethodId = "customer_credit";
+    public const string CashMethodId = "cash";
 
     public static long GetOutstandingDebt(SqliteConnection db, SqliteTransaction tx, long customerId)
     {
@@ -32,10 +34,31 @@ internal static class ReturnCustomerSettlement
         return balance;
     }
 
-    public static void Apply(
+    public static string Apply(
         SqliteConnection db, SqliteTransaction tx, long returnId, long saleId, long customerId,
-        ReturnDebtAllocation allocation, string? excessMethod, string operationKey, UserSession actor)
+        ReturnDebtAllocation allocation, string? excessMethodId, string? excessMethodTitle, string? reference, string operationKey, UserSession actor)
     {
+        var settlementStatus = "ثبت_شده";
+        if (allocation.ExcessToman > 0)
+        {
+            if (string.IsNullOrWhiteSpace(excessMethodId) || string.IsNullOrWhiteSpace(excessMethodTitle))
+                throw new InvalidOperationException("روش تسویه مازاد مرجوعی انتخاب نشده است.");
+            if (excessMethodId == CustomerCreditMethodId) excessMethodTitle = CreditMethod;
+            else
+            {
+                using var method = db.CreateCommand();
+                method.Transaction = tx;
+                method.CommandText = "SELECT method_group,is_active FROM payment_methods WHERE method_id=$id";
+                method.Parameters.AddWithValue("$id", excessMethodId);
+                using var methodReader = method.ExecuteReader();
+                if (!methodReader.Read() || methodReader.GetInt32(1) != 1 || methodReader.GetString(0) == "store_credit")
+                    throw new InvalidOperationException("روش بازپرداخت انتخاب‌شده فعال یا قابل استفاده برای بازپرداخت نیست.");
+                settlementStatus = methodReader.GetString(0) == "provider_credit" ? "در انتظار تأیید ارائه‌دهنده" : "ثبت_دستی";
+            }
+        }
+        else if (excessMethodId is not null || excessMethodTitle is not null || reference is not null)
+            throw new InvalidOperationException("برای مرجوعی بدون مازاد، اطلاعات تسویه مازاد نباید ارسال شود.");
+
         if (actor is null || actor.UserId <= 0 || string.IsNullOrWhiteSpace(actor.Username))
             throw new UnauthorizedAccessException("نشست کاربر معتبر نیست.");
 
@@ -72,7 +95,7 @@ internal static class ReturnCustomerSettlement
         if (allocation.ExcessToman == 0 && !string.IsNullOrEmpty(excessMethod))
             throw new InvalidOperationException("برای مرجوعی بدون مازاد، روش تسویه مازاد نباید انتخاب شود.");
 
-        if (allocation.ExcessToman > 0 && excessMethod == CreditMethod)
+        if (allocation.ExcessToman > 0 && excessMethodId == CustomerCreditMethodId)
         {
             using (var update = db.CreateCommand())
             {
@@ -123,7 +146,7 @@ internal static class ReturnCustomerSettlement
             }
         }
 
-        if (allocation.ExcessToman > 0 && excessMethod == CashMethod)
+        if (allocation.ExcessToman > 0 && excessMethodId == CashMethodId)
         {
             long shiftId;
             using (var shift = db.CreateCommand())
@@ -155,15 +178,19 @@ internal static class ReturnCustomerSettlement
             allocationRow.Transaction = tx;
             allocationRow.CommandText = """
                 INSERT INTO return_customer_allocations
-                (return_id,customer_id,debt_before_toman,debt_applied_toman,excess_method,excess_amount_toman,actor_user_id,actor_username)
-                VALUES($return,$customer,$before,$applied,$method,$excess,$user,$username)
+                (return_id,customer_id,debt_before_toman,debt_applied_toman,excess_method,excess_method_id,excess_method_title,excess_amount_toman,settlement_status,reference,actor_user_id,actor_username)
+                VALUES($return,$customer,$before,$applied,$method,$methodId,$methodTitle,$excess,$status,$reference,$user,$username)
                 """;
             allocationRow.Parameters.AddWithValue("$return", returnId);
             allocationRow.Parameters.AddWithValue("$customer", customerId);
             allocationRow.Parameters.AddWithValue("$before", allocation.DebtBeforeToman);
             allocationRow.Parameters.AddWithValue("$applied", allocation.DebtAppliedToman);
-            allocationRow.Parameters.AddWithValue("$method", (object?)excessMethod ?? DBNull.Value);
+            allocationRow.Parameters.AddWithValue("$method", (object?)excessMethodTitle ?? DBNull.Value);
+            allocationRow.Parameters.AddWithValue("$methodId", (object?)excessMethodId ?? DBNull.Value);
+            allocationRow.Parameters.AddWithValue("$methodTitle", (object?)excessMethodTitle ?? DBNull.Value);
             allocationRow.Parameters.AddWithValue("$excess", allocation.ExcessToman);
+            allocationRow.Parameters.AddWithValue("$status", settlementStatus);
+            allocationRow.Parameters.AddWithValue("$reference", (object?)reference ?? DBNull.Value);
             allocationRow.Parameters.AddWithValue("$user", actor.UserId);
             allocationRow.Parameters.AddWithValue("$username", actor.Username);
             allocationRow.ExecuteNonQuery();
@@ -184,12 +211,16 @@ internal static class ReturnCustomerSettlement
                 allocation.DebtBeforeToman,
                 allocation.DebtAppliedToman,
                 allocation.ExcessToman,
-                excessMethod,
+                excessMethodId,
+                excessMethodTitle,
+                settlementStatus,
+                reference,
                 operationKey,
                 actorUserId = actor.UserId,
                 actorRole = actor.Role
             }));
             audit.ExecuteNonQuery();
         }
+        return settlementStatus;
     }
 }
