@@ -315,6 +315,48 @@ try
     try { manualApprovalService.Approve(qaManager, approvalSnapshot, "BANK-1234", "رسید فیزیکی و مبلغ پرداخت بررسی شد."); }
     catch (InvalidOperationException) { staleApproval = true; }
     Require(staleApproval, "A stale recovery snapshot was approved.");
+    const string insufficientStockKey = "qa-manual-payment-insufficient-stock";
+    var impossibleQuantity = approvalStockBefore + 1;
+    var impossibleTotal = checked(approvalVariant.SalePriceToman * impossibleQuantity);
+    approvalCache.Save(insufficientStockKey, "sales-cart", new
+    {
+        Lines = new[] { new { VariantId = approvalVariant.Id, Quantity = impossibleQuantity, UnitPriceToman = approvalVariant.SalePriceToman } },
+        DiscountToman = 0L,
+        OperationKey = "qa-manual-payment-insufficient-stock-op",
+        CustomerId = (long?)null,
+        PendingManualReference = "SELLER-5678",
+        PendingManualAmount = impossibleTotal,
+        Recovery = (SaleRecoveryContext?)null,
+        PendingManualPayments = new[] { new PaymentAllocation("کارتخوان", impossibleTotal) }
+    });
+    var insufficientStockSnapshot = approvalCache.Get(insufficientStockKey)!;
+    var insufficientStockRejected = false;
+    try { manualApprovalService.Approve(qaManager, insufficientStockSnapshot, "BANK-5678", "رسید فیزیکی و اقلام پرداخت بررسی شدند."); }
+    catch (InvalidOperationException) { insufficientStockRejected = true; }
+    Require(insufficientStockRejected && Scalar(database,
+        "SELECT COUNT(*) FROM manual_payment_recovery_approvals WHERE cache_key=$key", ("$key", insufficientStockKey)) == 0,
+        "Manager approval was accepted despite insufficient stock.");
+
+    const string mismatchedPaymentKey = "qa-manual-payment-mismatch";
+    approvalCache.Save(mismatchedPaymentKey, "sales-cart", new
+    {
+        Lines = new[] { new { VariantId = approvalVariant.Id, Quantity = 1, UnitPriceToman = approvalVariant.SalePriceToman } },
+        DiscountToman = 0L,
+        OperationKey = "qa-manual-payment-mismatch-op",
+        CustomerId = (long?)null,
+        PendingManualReference = "SELLER-9012",
+        PendingManualAmount = approvalVariant.SalePriceToman,
+        Recovery = (SaleRecoveryContext?)null,
+        PendingManualPayments = new[] { new PaymentAllocation("کارتخوان", approvalVariant.SalePriceToman - 1) }
+    });
+    var mismatchSnapshot = approvalCache.Get(mismatchedPaymentKey)!;
+    var mismatchedPaymentRejected = false;
+    try { manualApprovalService.Approve(qaManager, mismatchSnapshot, "BANK-9012", "رسید فیزیکی و اقلام پرداخت بررسی شدند."); }
+    catch (InvalidOperationException) { mismatchedPaymentRejected = true; }
+    Require(mismatchedPaymentRejected && Scalar(database,
+        "SELECT COUNT(*) FROM manual_payment_recovery_approvals WHERE cache_key=$key", ("$key", mismatchedPaymentKey)) == 0,
+        "Manager approval accepted a payment allocation that did not match the invoice total.");
+
     Console.WriteLine("PASS | manager-only immutable manual payment recovery approval");
     Console.WriteLine("PASS | approval preserves exact payment split and creates no sale/payment/stock mutation");
     Console.WriteLine("PASS | stale snapshot approval rejected");
