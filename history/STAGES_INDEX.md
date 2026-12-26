@@ -63,3 +63,7 @@ The Git blob SHA computed from Stage57 and Stage59 bytes is `cdc653003612082465d
 
 ### Stage59 report caveat
 The raw test report contains repeated Spreadsheet runtime warmup errors during Python startup (`Element ordering requires an owning element collection`), while each stage verifier still reports exit=0 and the declared PASS totals. This should be documented rather than silently omitted. No .NET build or WPF runtime test is established.
+
+
+## Stage60 WIP4 import audit
+The Stage60 branch has a 13-entry scaffold plus WIP4 ZIP, importer script and workflow; the full extracted source tree is not present. README and importer disagree on the archive SHA-256 (`d5fc0931...` versus `828eef76...`). The archive itself was not independently rehashed in this pass. See `history/Stage60/IMPORT_AUDIT.md`. Do not run the write-enabled workflow until the archive hash is independently verified and the mismatch is resolved.
