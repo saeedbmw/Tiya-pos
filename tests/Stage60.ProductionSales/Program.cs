@@ -18,7 +18,8 @@ var line=new CartLine { Variant=new ProductVariant(id,1,"QA","TIYA-DEMO-001",nul
 var service=new SalesService(db);
 var card=new[] { new TiyaPos.PaymentAllocation("کارتخوان",100) };
 var cash=new[] { new TiyaPos.PaymentAllocation("نقدی",100) };
-Reject(()=>service.CommitSale(new[]{line},0,card,"bad-total",null,shift,"qa"),"wrong total rejected");
+var wrongAmount=new[] { new TiyaPos.PaymentAllocation("کارتخوان",99) };
+Reject(()=>service.CommitSale(new[]{line},0,wrongAmount,"bad-total",null,shift,"qa"),"wrong total rejected");
 Check(Scalar("SELECT COUNT(*) FROM sales WHERE operation_key='bad-total'")==0,"rejection leaves no sale");
 var invoice=service.CommitSale(new[]{line},0,cash,"cash-1",null,shift,"qa");
 Check(service.CommitSale(new[]{line},0,cash,"cash-1",null,shift,"qa")==invoice,"identical retry returns same invoice");
