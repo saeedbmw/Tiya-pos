@@ -236,9 +236,9 @@ Check(Scalar("SELECT COUNT(*) FROM sale_recovery_audit a JOIN sales s ON s.id=a.
 
 var recoveryAudit=new RecoveryAuditService(db);
 var foundRecovery=recoveryAudit.Search("qa-manager");
-Check(foundRecovery.Count==1 && foundRecovery[0].InvoiceNumber==managerRecoveredInvoice && foundRecovery[0].Reason==managerRecovery.Reason,"recovered invoice history is searchable by actor and exposes reason");
+Check(foundRecovery.Count==2 && foundRecovery.Any(x=>x.InvoiceNumber==managerRecoveredInvoice && x.Reason==managerRecovery.Reason) && foundRecovery.Any(x=>x.InvoiceNumber==crossSessionRecovery),"recovered invoice history is searchable by actor and exposes reason");
 var foundByTag=recoveryAudit.Search("بازیابی");
-Check(foundByTag.Count==2 && foundByTag.Any(x=>x.InvoiceNumber==sellerRecoveredInvoice),"recovered invoices are searchable by permanent tag");
+Check(foundByTag.Count==3 && foundByTag.Any(x=>x.InvoiceNumber==sellerRecoveredInvoice),"recovered invoices are searchable by permanent tag");
 var sellerRecoveredSaleId=Scalar("SELECT id FROM sales WHERE operation_key='recovery-seller-1'");
 RejectType<SqliteException>(()=>Exec("UPDATE sale_recovery_audit SET reason='تغییر غیرمجاز' WHERE sale_id="+sellerRecoveredSaleId),"recovery audit reason is immutable");
 RejectType<SqliteException>(()=>Exec("DELETE FROM sale_recovery_audit WHERE sale_id="+sellerRecoveredSaleId),"permanent recovery tag cannot be deleted");
