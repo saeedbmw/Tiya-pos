@@ -22,4 +22,4 @@ public sealed record ExchangeLine(long VariantId, string ProductName, string Bar
 {
     public long TotalToman => Quantity * UnitPriceToman;
 }
-public sealed record ReturnResult(long ReturnId, long ReturnedValueToman, long ExchangeValueToman, long DifferenceToman, string Direction);
+public sealed record ReturnResult(long ReturnId, long ReturnedValueToman, long ExchangeValueToman, long DifferenceToman, string Direction, long DebtAppliedToman = 0, long ExcessToman = 0, string? ExcessMethod = null);
