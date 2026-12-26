@@ -360,6 +360,17 @@ try
     Console.WriteLine("PASS | manager-only immutable manual payment recovery approval");
     Console.WriteLine("PASS | approval preserves exact payment split and creates no sale/payment/stock mutation");
     Console.WriteLine("PASS | stale snapshot approval rejected");
+    var reservedReferenceRejected = false;
+    try
+    {
+        sales.CommitManualCardSale([Line(approvalVariant)], 0,
+            [new PaymentAllocation("کارتخوان", approvalVariant.SalePriceToman)],
+            "qa-competing-manual-payment", "BANK-1234", null, shiftId, "qa-operator");
+    }
+    catch (InvalidOperationException) { reservedReferenceRejected = true; }
+    Require(reservedReferenceRejected && Scalar(database,
+        "SELECT COUNT(*) FROM sales WHERE operation_key='qa-competing-manual-payment'") == 0,
+        "A competing sale reused a manager-reserved recovery reference.");
     var finalizedInvoice = sales.CommitManualCardSale(
         [Line(approvalVariant)], 0, approvedPayment.Payments, approvedPayment.OperationKey,
         approvedPayment.BankReference, null, shiftId, "qa-operator", approvedPayment.RecoveryContext);
