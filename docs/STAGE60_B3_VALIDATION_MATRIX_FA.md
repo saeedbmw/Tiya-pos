@@ -6,17 +6,17 @@
 
 - شاخه: `qa/stage60-b3-sales-simulation`
 - محدوده فعال: Stage 60 – B3
-- آخرین commit مستندشده با CI موفق: `2923747be4936896fded9d871540d13bc790492f`
+- آخرین commit مستندشده با هر دو workflow موفق: `0deb298b9e7881d7be000b4870054e7953019cf2` (برای commitهای بعدی، CI تازه در حال اجراست).
 - Stage 61 تا زمان تکمیل و تأیید Stage 60 شروع نمی‌شود.
 
 ## آخرین اجرای تأییدشده CI
 
-روی commit `2923747`، هر دو workflow با نتیجه موفق تکمیل شدند:
+روی commit `0deb298b`، هر دو workflow با نتیجه موفق تکمیل شدند:
 
 | کنترل | شناسه اجرای GitHub Actions | نتیجه |
 |---|---:|---|
-| Production Build و Production SQLite integration | [52011884854](https://github.com/saeedbmw/Tiya-pos/actions/runs/52011884854) | موفق |
-| Sales Simulation و Hardware Smoke Simulation | [52011884788](https://github.com/saeedbmw/Tiya-pos/actions/runs/52011884788) | موفق |
+| Production Build و Production SQLite integration | [52013802742](https://github.com/saeedbmw/Tiya-pos/actions/runs/52013802742) | موفق |
+| Sales Simulation و Hardware Smoke Simulation | [52013802834](https://github.com/saeedbmw/Tiya-pos/actions/runs/52013802834) | موفق |
 
 در اجرای Production، Restore، Build دسکتاپ و SQLite integration موفق بودند. در اجرای Sales، شبیه‌سازی فروش Stage 60 و Hardware Smoke Simulation موفق بودند. این نتایج فقط شواهد خودکار CI هستند؛ Hardware Smoke همچنان شبیه‌سازی است و موارد فیزیکی فهرست‌شده در بخش معیارهای پذیرش باقی‌مانده، انجام‌شده محسوب نمی‌شوند.
 
@@ -54,6 +54,20 @@
 - کامیت `b2a898b`: اصلاح مقایسه ترتیب مستقل ردیف‌های فاکتور با قیمت متفاوت. Production [52011600248](https://github.com/saeedbmw/Tiya-pos/actions/runs/52011600248) و Sales [52011600307](https://github.com/saeedbmw/Tiya-pos/actions/runs/52011600307)، هر دو موفق. لاگ Production هشت بررسی قیمت متفاوت را موفق ثبت کرده است.
 - کامیت `bbb9f46`: افزودن آزمون رد تغییر واقعی قیمت و حفظ فاکتور و موجودی اصلی. Production [52011716393](https://github.com/saeedbmw/Tiya-pos/actions/runs/52011716393) و Sales [52011716444](https://github.com/saeedbmw/Tiya-pos/actions/runs/52011716444)، هر دو موفق. شواهد خودکار هستند؛ آزمون WPF و چاپگر فیزیکی همچنان باز است.
 - کامیت `2923747`: به‌روزرسانی ماتریس اعتبارسنجی و اجرای مجدد کامل CI. Production [52011884854](https://github.com/saeedbmw/Tiya-pos/actions/runs/52011884854) و Sales [52011884788](https://github.com/saeedbmw/Tiya-pos/actions/runs/52011884788)، هر دو موفق. تمام مراحل jobها از جمله Production SQLite integration، Stage60 B3 sales simulation و Hardware Smoke Simulation موفق شدند.
+
+## بازیابی فاکتور عادی از سبد ذخیره‌شده (سیاست تأییدشده)
+
+بازیابی سبد فروش عادی با تطبیق پرداخت کارتخوان یا برگشت/اصلاح مالی یکسان نیست. طبق تصمیم کاربر، هم مدیر و هم فروشنده مجازند سبد ذخیره‌شده یا snapshot فروش نیمه‌تمام را بازیابی کنند.
+
+- پیش از ادامه، ثبت دلیل بازیابی (حداقل ۳ و حداکثر ۱۰۰۰ نویسه) اجباری است.
+- هنگام commit فاکتور، برچسب دائمی «بازیابی» همراه شناسه مبدأ، شناسه کاربر، نام کاربری، نقش، دلیل و زمان در جدول `sale_recovery_audit` ثبت می‌شود.
+- درج audit در همان تراکنش SQLite فاکتور، پرداخت‌ها و تغییر موجودی انجام می‌شود. شکست هر بخش باید کل تراکنش، از جمله برچسب و audit، را rollback کند.
+- triggerهای SQLite تغییر یا حذف سوابق بازیابی را رد می‌کنند. تاریخچه برای هر دو نقش قابل جست‌وجو و فقط‌خواندنی است؛ جست‌وجو بر اساس شماره فاکتور، برچسب، کاربر، نقش، دلیل یا شناسه مبدأ انجام می‌شود.
+- retry باید همان فاکتور و همان metadata را برگرداند؛ تغییر دلیل یا حذف metadata در retry رد می‌شود و نباید پرداخت یا موجودی دوباره تغییر کند.
+- اگر بازیابی توسط یک کاربر شروع و checkout بعداً توسط کاربر دیگری تکمیل شود، سابقهٔ بازیابی به کاربر آغازکننده منتسب می‌ماند و `created_by` فاکتور کاربر ثبت‌کننده فروش را جداگانه نشان می‌دهد.
+- این قابلیت به‌خودی‌خود مبلغ، پرداخت، موجودی یا فاکتور ثبت‌شده را اصلاح/برگشت نمی‌دهد. مسیر تطبیق پرداخت دستی کارتخوان همچنان manager-only و جداگانه است.
+
+تست‌های Production SQLite موارد نقش مدیر/فروشنده، دلیل اجباری، جست‌وجو، ماندگاری پس از reinitialize پایگاه داده، retry پس از restart، عدم تغییر audit، عدم تغییر مالی در جست‌وجو، و rollback پس از درج audit را پوشش می‌دهند. CI خودکار جای آزمون تعاملی WPF و سخت‌افزار فیزیکی را نمی‌گیرد.
 
 ## شواهد خودکار CI
 
