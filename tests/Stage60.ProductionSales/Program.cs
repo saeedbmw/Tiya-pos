@@ -99,6 +99,10 @@ Reject(()=>Verified("card-operation",Approval("other-operation",100,"sim-operati
 AssertUnchanged("card-operation",stock-1,"wrong operation leaves database unchanged");
 Reject(()=>Verified("card-provider",Approval("card-provider",100," ")),"blank provider transaction rejected");
 AssertUnchanged("card-provider",stock-1,"blank provider ID leaves database unchanged");
+foreach (var invalidProviderId in new[]{" SIM-SPACE","SIM-SPACE ","SIM\\nCONTROL","SIM-یونیکد",new string('A',129)}) {
+ Reject(()=>Verified("card-invalid-id",Approval("card-invalid-id",100,invalidProviderId)),"ambiguous provider identifier rejected");
+}
+AssertUnchanged("card-invalid-id",stock-1,"ambiguous provider identifiers leave database unchanged");
 Reject(()=>Verified("card-allocation",Approval("card-allocation",100,"sim-allocation"),cash),"non-card allocation rejected");
 AssertUnchanged("card-allocation",stock-1,"non-card allocation leaves database unchanged");
 Reject(()=>Verified("card-total",Approval("card-total",99,"sim-total"),wrongAmount),"approval cannot bypass invoice total");
