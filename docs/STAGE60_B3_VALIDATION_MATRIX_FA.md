@@ -6,19 +6,20 @@
 
 - شاخه: `qa/stage60-b3-sales-simulation`
 - محدوده فعال: Stage 60 – B3
-- آخرین commit مستندشده با هر دو workflow موفق: `98076286ba49c50945372fc28a77a56a5603227f`.
+- HEAD فعلی شاخه: `be893cf976a810d5ee72c8bddd4024a9b9c3e7af`.
+- هر دو workflow روی HEAD فعلی `be893cf9` موفق‌اند؛ اجرای تکمیلی بعدی نیز روی `b1229b28` موفق شد، اما HEAD شاخه در زمان این به‌روزرسانی `be893cf9` است.
 - Stage 61 تا زمان تکمیل و تأیید Stage 60 شروع نمی‌شود.
 
 ## آخرین اجرای تأییدشده CI
 
-روی HEAD فعلی `98076286`، هر دو workflow با نتیجه موفق تکمیل شدند:
+روی HEAD فعلی `be893cf9`، هر دو workflow با نتیجه موفق تکمیل شدند:
 
 | کنترل | شناسه اجرای GitHub Actions | نتیجه |
 |---|---:|---|
-| Production Build و Production SQLite integration | [52015950727](https://github.com/saeedbmw/Tiya-pos/actions/runs/52015950727) | موفق |
-| Sales Simulation و Hardware Smoke Simulation | [52015950799](https://github.com/saeedbmw/Tiya-pos/actions/runs/52015950799) | موفق |
+| Production Build و Production SQLite integration | [52017639632](https://github.com/saeedbmw/Tiya-pos/actions/runs/52017639632) | موفق |
+| Sales Simulation و Hardware Smoke Simulation | [52017639656](https://github.com/saeedbmw/Tiya-pos/actions/runs/52017639656) | موفق |
 
-در اجرای Production، Restore، Build دسکتاپ و تست‌های یکپارچگی SQLite موفق بودند. در اجرای Sales، شبیه‌سازی فروش Stage 60 و Hardware Smoke Simulation موفق بودند. هر دو اجرا روی HEAD `98076286` انجام شده‌اند. این نتایج فقط شواهد خودکار CI هستند؛ Hardware Smoke همچنان شبیه‌سازی است و جای آزمون WPF یا دستگاه‌های فیزیکی را نمی‌گیرد.
+اجرای تکمیلی پس از HEAD نیز روی commit `b1229b28` هر دو workflow را با موفقیت گذراند: [Production](https://github.com/saeedbmw/Tiya-pos/actions/runs/52017642607) و [Sales](https://github.com/saeedbmw/Tiya-pos/actions/runs/52017642674). این اجراها روی commitی غیر از HEAD فعلی ثبت شده‌اند. در اجرای Production، Restore، Build دسکتاپ و تست‌های یکپارچگی SQLite موفق بودند. در اجرای Sales، شبیه‌سازی فروش Stage 60 و Hardware Smoke Simulation موفق بودند. هر دو اجرا روی HEAD `98076286` انجام شده‌اند. این نتایج فقط شواهد خودکار CI هستند؛ Hardware Smoke همچنان شبیه‌سازی است و جای آزمون WPF یا دستگاه‌های فیزیکی را نمی‌گیرد.
 
 ## تغییرات و شواهد تست
 
