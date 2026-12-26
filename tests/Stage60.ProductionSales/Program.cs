@@ -197,6 +197,9 @@ Exec($"UPDATE variants SET stock_quantity={stockBeforeManualFailure} WHERE id={i
 Check(!string.IsNullOrWhiteSpace(Manual("manual-stock-failure","STOCK12345")),"manual sale recovers after stock restoration");
 // Durable unfinished-cart recovery: persist, reload, reserve safely, and clear explicitly.
 var recovery = new RecoveryCacheService(db);
+RejectType<ArgumentException>(() => recovery.TryReserve("   ", "sales-cart", new { Value = 1 }), "recovery reservation rejects blank cache key");
+RejectType<ArgumentException>(() => recovery.TryReserve("qa-invalid-reserve-type", "   ", new { Value = 1 }), "recovery reservation rejects blank operation type");
+Check(recovery.Get("qa-invalid-reserve-type") is null, "invalid recovery reservation creates no durable row");
 var recoveryPayload = new RecoveryTestPayload(new[] { new RecoveryTestLine(id, 2), new RecoveryTestLine(id + 1, 1) }, 50, "recover-operation-001", 42, "AB12-3456", 100);
 recovery.Save("qa-sales-cart", "sales-cart", recoveryPayload);
 var savedRecovery = recovery.Get("qa-sales-cart");
