@@ -483,6 +483,26 @@ Check(Scalar($"SELECT COUNT(*) FROM sale_recovery_audit a JOIN sales s ON s.id=a
 Check(service.CommitManualCardSale(new[] { line }, 0, sellerManualRecoveryPayments, sellerManualRecoveryOperation,
     "SELLER-7788", null, shift, "qa", sellerManualRecoveryContext) == sellerManualRecoveryInvoice,
     "seller-attested recovered payment retry returns the original invoice without a second sale");
+
+// Crash after the amount-only marker is durable but before a receipt reference is entered.
+// The original seller must be able to enter the reference from the physical receipt.
+var amountOnlySellerKey = "qa-seller-amount-only-recovery";
+var amountOnlySellerOperation = "qa-seller-amount-only-recovery-operation";
+var amountOnlySellerContext = new SaleRecoveryContext(sellerUserId, "qa", "seller", "crash_snapshot", amountOnlySellerKey,
+    "رسید فیزیکی، مبلغ و اقلام فاکتور بررسی شد و شماره پیگیری از روی رسید وارد شد.");
+recovery.Save(amountOnlySellerKey, "sales-cart", new
+{
+    Lines = new[] { new { VariantId = id, Quantity = 1, UnitPriceToman = approvalPrice } },
+    DiscountToman = 0L, OperationKey = amountOnlySellerOperation, CustomerId = (long?)null,
+    PendingManualAmount = approvalPrice, Recovery = amountOnlySellerContext,
+    PendingManualPayments = sellerManualRecoveryPayments
+});
+var amountOnlySellerInvoice = service.CommitManualCardSale(new[] { line }, 0, sellerManualRecoveryPayments,
+    amountOnlySellerOperation, "SELLER-8899", null, shift, "qa", amountOnlySellerContext);
+Check(Scalar($"SELECT COUNT(*) FROM sales WHERE operation_key='{amountOnlySellerOperation}' AND invoice_number='{amountOnlySellerInvoice}'") == 1,
+    "seller can enter a physical receipt reference when the amount-only recovery snapshot has no saved reference");
+Check(Scalar($"SELECT COUNT(*) FROM manual_card_sale_evidence WHERE operation_key='{amountOnlySellerOperation}' AND bank_reference='SELLER-8899'") == 1,
+    "seller-entered receipt reference is durably recorded as manual unverified evidence");
 var otherSellerCannotRetry = false;
 try { _ = service.CommitManualCardSale(new[] { line }, 0, sellerManualRecoveryPayments, sellerManualRecoveryOperation,
     "SELLER-7788", null, managerShift, "qa-manager", sellerManualRecoveryContext); }
