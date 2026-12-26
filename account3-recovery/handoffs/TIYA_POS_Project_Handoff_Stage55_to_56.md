@@ -75,3 +75,8 @@ The WIP4 notes describe a restricted path for fully unpaid deferred invoices. Mi
 - Preserve this document and historical archives for provenance; do not overwrite Stage60 source.
 - Resolve debt allocation, repeated partial returns, idempotency, and transaction rollback before declaring Stage56 complete.
 - Clearly separate tests run, tests passed/failed, actual Release build, and hardware/environment tests not performed.
+
+
+## GitHub archive provenance
+
+This historical handoff was added to branch `import/account3-recovery`. Its current Git blob SHA is `2e7f73af200ff59d4871db6de0812993f262581c`. The commit SHA for the initial add-file operation was not exposed in the subsequent file read-back, so it is intentionally not guessed. The direct file URL is `https://github.com/saeedbmw/Tiya-pos/blob/import/account3-recovery/account3-recovery/handoffs/TIYA_POS_Project_Handoff_Stage55_to_56.md`.
