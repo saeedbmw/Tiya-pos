@@ -261,6 +261,19 @@ Reject(()=>service.CommitSale(new[]{line},0,cash,"recovery-rollback",null,shift,
 Check(Scalar("SELECT COUNT(*) FROM sales WHERE operation_key='recovery-rollback'")==0 && Scalar("SELECT COUNT(*) FROM sale_recovery_audit")==beforeRecoveryRollbackAudit,"failed recovered sale rolls back tag and audit atomically");
 Exec("UPDATE variants SET stock_quantity=10 WHERE id="+id);
 
+// Force a failure after the recovery audit insert to prove the audit rolls back with all sale rows.
+Exec("UPDATE variants SET stock_quantity=10 WHERE id="+id);
+var recoveryAtomicStock=Scalar("SELECT stock_quantity FROM variants WHERE id="+id);
+Exec("CREATE TRIGGER test_fail_manual_evidence_after_recovery BEFORE INSERT ON manual_card_sale_evidence WHEN NEW.operation_key='recovery-audit-rollback' BEGIN SELECT RAISE(ABORT,'injected evidence failure'); END;");
+RejectType<SqliteException>(()=>service.CommitManualCardSale(new[]{line},0,card,"recovery-audit-rollback","ROLLBACK123",null,shift,"qa",sellerRecovery with { SourceId = "atomic-rollback-source" }),"injected post-audit evidence failure aborts recovered invoice transaction");
+Exec("DROP TRIGGER test_fail_manual_evidence_after_recovery");
+Check(Scalar("SELECT COUNT(*) FROM sales WHERE operation_key='recovery-audit-rollback'")==0
+    && Scalar("SELECT COUNT(*) FROM sale_recovery_audit a JOIN sales s ON s.id=a.sale_id WHERE s.operation_key='recovery-audit-rollback'")==0
+    && Scalar("SELECT COUNT(*) FROM manual_card_sale_evidence WHERE operation_key='recovery-audit-rollback'")==0
+    && Scalar("SELECT COUNT(*) FROM sale_payments p JOIN sales s ON s.id=p.sale_id WHERE s.operation_key='recovery-audit-rollback'")==0
+    && Scalar("SELECT stock_quantity FROM variants WHERE id="+id)==recoveryAtomicStock,
+    "post-audit rollback removes invoice, payments, recovery tag, and stock effects together");
+
 // Durable unfinished-cart recovery: persist, reload, reserve safely, and clear explicitly.
 var recovery = new RecoveryCacheService(db);
 var firstReservationPayload = new { Marker = "first-reservation" };
