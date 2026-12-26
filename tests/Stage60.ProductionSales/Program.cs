@@ -165,6 +165,23 @@ Reject(()=>Manual("manual-stock-failure","STOCK12345"),"manual stock failure rej
 Check(Scalar("SELECT COUNT(*) FROM sales WHERE operation_key='manual-stock-failure'")==0 && Scalar("SELECT COUNT(*) FROM manual_card_sale_evidence WHERE operation_key='manual-stock-failure'")==0,"manual stock failure rolls back sale and evidence");
 Exec($"UPDATE variants SET stock_quantity={stockBeforeManualFailure} WHERE id={id}");
 Check(!string.IsNullOrWhiteSpace(Manual("manual-stock-failure","STOCK12345")),"manual sale recovers after stock restoration");
+// Durable unfinished-cart recovery: persist, reload, reserve safely, and clear explicitly.
+var recovery = new RecoveryCacheService(db);
+var recoveryPayload = new RecoveryTestPayload(new[] { new RecoveryTestLine(id, 2), new RecoveryTestLine(id + 1, 1) }, 50);
+recovery.Save("qa-sales-cart", "sales-cart", recoveryPayload);
+var savedRecovery = recovery.Get("qa-sales-cart");
+Check(savedRecovery is not null && savedRecovery.OperationType == "sales-cart", "unfinished sales cart snapshot is persisted");
+var restoredRecovery = recovery.Deserialize<RecoveryTestPayload>(savedRecovery!);
+Check(restoredRecovery is not null && restoredRecovery.Lines.Length == 2 && restoredRecovery.Lines[0].Quantity == 2 && restoredRecovery.DiscountToman == 50, "unfinished sales cart snapshot deserializes with quantities and discount");
+Check(!recovery.TryReserve("qa-sales-cart", "sales-cart", new RecoveryTestPayload(Array.Empty<RecoveryTestLine>(), 0)), "reservation cannot overwrite an existing unfinished cart");
+Check(recovery.Get("qa-sales-cart")?.PayloadJson == savedRecovery!.PayloadJson, "failed reservation preserves existing recovery snapshot");
+var changedRecovery = new RecoveryTestPayload(new[] { new RecoveryTestLine(id, 3) }, 25);
+recovery.Save("qa-sales-cart", "sales-cart", changedRecovery);
+Check(recovery.ClearIfMatches("qa-sales-cart", "sales-cart", recoveryPayload) == false, "stale cleanup cannot erase a newer cart snapshot");
+Check(recovery.Get("qa-sales-cart")?.PayloadJson == System.Text.Json.JsonSerializer.Serialize(changedRecovery), "newer cart snapshot survives stale cleanup");
+Check(recovery.ClearIfMatches("qa-sales-cart", "sales-cart", changedRecovery), "matching completed cart snapshot can be cleared");
+Check(recovery.Get("qa-sales-cart") is null, "completed cart snapshot is removed");
+
 // Re-initialize the production database as a fresh application start would; durable manual and verified evidence must survive.
 var manualEvidenceBeforeRestart=Scalar("SELECT COUNT(*) FROM manual_card_sale_evidence");
 var verifiedEvidenceBeforeRestart=Scalar("SELECT COUNT(*) FROM verified_card_sale_evidence");
@@ -173,4 +190,7 @@ db.Initialize();
 Check(Scalar("SELECT COUNT(*) FROM manual_card_sale_evidence")==manualEvidenceBeforeRestart,"database re-initialization preserves manual card evidence");
 Check(Scalar("SELECT COUNT(*) FROM verified_card_sale_evidence")==verifiedEvidenceBeforeRestart,"database re-initialization preserves verified card evidence");
 Check(Scalar("SELECT COUNT(*) FROM sales")==salesBeforeRestart,"database re-initialization preserves committed sales");
-Console.WriteLine("Production SQLite verified-card gate integration passed with simulated evidence only. No provider authentication or receipt printing tested.");
+Console.WriteLine("Production SQLite sales, payment, amount parsing, and recovery-cache tests passed. WPF interaction and physical hardware are not exercised.");
+
+sealed record RecoveryTestLine(long VariantId, int Quantity);
+sealed record RecoveryTestPayload(RecoveryTestLine[] Lines, long DiscountToman);
