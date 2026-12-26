@@ -221,6 +221,28 @@ recovery.Save("qa-stale-review", "sales-cart", recoveryPayload with { OperationK
 Reject(() => reviewService.RecordReviewNote(managerSession, staleReviewSnapshot, "یادداشت روی نسخه قدیمی عملیات"), "manager review rejects a snapshot changed after it was selected");
 Check(Scalar("SELECT COUNT(*) FROM audit_log WHERE entity_id='qa-stale-review' AND action='recovery_review_note'")==0, "stale manager review creates no audit entry");
 
+// Replacing only the recovery operation type under the same key must also
+// invalidate the selected snapshot, even when the JSON payload is identical.
+recovery.Save("qa-stale-review-type", "sales-cart", recoveryPayload);
+var staleTypeSnapshot = recovery.Get("qa-stale-review-type")!;
+recovery.Save("qa-stale-review-type", "backup", recoveryPayload);
+Reject(() => reviewService.RecordReviewNote(managerSession, staleTypeSnapshot, "نوع عملیات پس از انتخاب تغییر کرده است"),
+    "manager review rejects snapshot whose operation type changed");
+Check(Scalar("SELECT COUNT(*) FROM audit_log WHERE entity_id='qa-stale-review-type' AND action='recovery_review_note'")==0,
+    "changed operation type creates no manager review audit entry");
+recovery.Clear("qa-stale-review-type");
+
+// A timestamp-only change is stale even when both the key and payload remain identical.
+recovery.Save("qa-stale-review-time", "sales-cart", recoveryPayload);
+var staleTimeSnapshot = recovery.Get("qa-stale-review-time")!;
+Exec("UPDATE recovery_cache SET updated_at='2099-01-01 00:00:00' WHERE cache_key='qa-stale-review-time'");
+Reject(() => reviewService.RecordReviewNote(managerSession, staleTimeSnapshot, "زمان ذخیره پس از انتخاب تغییر کرده است"),
+    "manager review rejects snapshot whose timestamp changed");
+Check(Scalar("SELECT COUNT(*) FROM audit_log WHERE entity_id='qa-stale-review-time' AND action='recovery_review_note'")==0,
+    "changed timestamp creates no manager review audit entry");
+recovery.Clear("qa-stale-review-time");
+
+
 // A failed audit insert must roll back the review transaction and leave the
 // selected recovery snapshot intact (no partial audit evidence).
 recovery.Save("qa-rollback-review", "sales-cart", recoveryPayload);
