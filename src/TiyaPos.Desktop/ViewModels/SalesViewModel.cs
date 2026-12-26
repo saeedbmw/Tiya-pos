@@ -511,7 +511,10 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
                 _pendingManualReference = payload.PendingManualReference;
                 _pendingManualAmount = payload.PendingManualAmount;
             }
-            var recoveryLines = SalesRecoveryLinePolicy.Normalize(payload.Lines.Select(line => (line.VariantId, line.Quantity)));
+            var recoveryLines = hasPendingManualPayment
+                ? payload.Lines.Select(line => (VariantId: line.VariantId, Quantity: line.Quantity, UnitPriceToman: line.UnitPriceToman)).ToArray()
+                : SalesRecoveryLinePolicy.Normalize(payload.Lines.Select(line => (line.VariantId, line.Quantity)))
+                    .Select(line => (VariantId: line.VariantId, Quantity: line.Quantity, UnitPriceToman: (long?)null)).ToArray();
             _restoringRecovery = true;
             using var db = _database.OpenConnection();
             foreach (var line in recoveryLines)
