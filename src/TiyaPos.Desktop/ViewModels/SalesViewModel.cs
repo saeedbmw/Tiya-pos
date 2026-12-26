@@ -196,6 +196,8 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
         try
         {
             string? manualReference = null;
+            if (_pendingManualReference is not null && !payments.Any(p => string.Equals(p.Method, "کارتخوان", StringComparison.Ordinal)))
+                throw new InvalidOperationException("برای این سبد یک پرداخت دستی کارتخوان نیمه‌تمام وجود دارد؛ روش پرداخت را بدون بررسی رسید قبلی تغییر ندهید.");
             if (payments.Any(p => string.Equals(p.Method, "کارتخوان", StringComparison.Ordinal)))
             {
                 var cardAmount = payments.Single(p => p.Method == "کارتخوان").AmountToman;
