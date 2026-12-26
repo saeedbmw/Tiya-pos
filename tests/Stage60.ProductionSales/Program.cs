@@ -488,6 +488,77 @@ try { _ = service.CommitManualCardSale(new[] { line }, 0, sellerManualRecoveryPa
     "SELLER-7788", null, managerShift, "qa-manager", sellerManualRecoveryContext); }
 catch (UnauthorizedAccessException) { otherSellerCannotRetry = true; }
 Check(otherSellerCannotRetry, "another seller cannot retry the original seller's recovered manual-card invoice");
+
+// Transaction-level negative cases: receipt, amount, payment split, discount and original unit price
+// must all remain bound to the exact durable snapshot, even when the invoice total could match.
+void SaveSellerManualSnapshot(string cacheKey, string operationKey, string reference, long cardAmount,
+    long discount, IReadOnlyList<TiyaPos.PaymentAllocation> payments, long unitPrice = 100)
+{
+    var context = new SaleRecoveryContext(sellerUserId, "qa", "seller", "crash_snapshot", cacheKey,
+        "رسید فیزیکی و اقلام فاکتور توسط فروشنده بررسی شد.");
+    recovery.Save(cacheKey, "sales-cart", new
+    {
+        Lines = new[] { new { VariantId = id, Quantity = 1, UnitPriceToman = unitPrice } },
+        DiscountToman = discount, OperationKey = operationKey, CustomerId = (long?)null,
+        PendingManualReference = reference, PendingManualAmount = cardAmount,
+        Recovery = context, PendingManualPayments = payments
+    });
+}
+var invalidSellerManual = new[]
+{
+    (Key: "qa-seller-recovery-ref", Op: "qa-seller-recovery-ref-op", Ref: "SELLER-7789",
+        Amount: approvalPrice, Discount: 0L, Payments: sellerManualRecoveryPayments, Price: approvalPrice,
+        CallRef: "SELLER-CHANGED", CallAmount: approvalPrice, CallDiscount: 0L,
+        CallPayments: sellerManualRecoveryPayments, CallPrice: approvalPrice, Name: "changed receipt reference"),
+    (Key: "qa-seller-recovery-split", Op: "qa-seller-recovery-split-op", Ref: "SELLER-7790",
+        Amount: approvalPrice, Discount: 0L, Payments: sellerManualRecoveryPayments, Price: approvalPrice,
+        CallRef: "SELLER-7790", CallAmount: approvalPrice, CallDiscount: 0L,
+        CallPayments: new[] { new TiyaPos.PaymentAllocation("نقدی", 1), new TiyaPos.PaymentAllocation("کارتخوان", approvalPrice - 1) },
+        CallPrice: approvalPrice, Name: "changed payment allocation"),
+    (Key: "qa-seller-recovery-discount", Op: "qa-seller-recovery-discount-op", Ref: "SELLER-7791",
+        Amount: approvalPrice, Discount: 0L, Payments: sellerManualRecoveryPayments, Price: approvalPrice,
+        CallRef: "SELLER-7791", CallAmount: approvalPrice - 1, CallDiscount: 1L,
+        CallPayments: new[] { new TiyaPos.PaymentAllocation("کارتخوان", approvalPrice - 1) },
+        CallPrice: approvalPrice, Name: "changed recovery discount"),
+    (Key: "qa-seller-recovery-price", Op: "qa-seller-recovery-price-op", Ref: "SELLER-7792",
+        Amount: approvalPrice, Discount: 0L, Payments: sellerManualRecoveryPayments, Price: approvalPrice,
+        CallRef: "SELLER-7792", CallAmount: approvalPrice + 1, CallDiscount: 0L,
+        CallPayments: new[] { new TiyaPos.PaymentAllocation("کارتخوان", approvalPrice + 1) },
+        CallPrice: approvalPrice + 1, Name: "changed original unit price")
+};
+foreach (var test in invalidSellerManual)
+{
+    SaveSellerManualSnapshot(test.Key, test.Op, test.Ref, test.Amount, test.Discount, test.Payments, test.Price);
+    var changedLine = new CartLine
+    {
+        Variant = line.Variant with { SalePriceToman = test.CallPrice },
+        Quantity = 1
+    };
+    Reject(() => service.CommitManualCardSale(new[] { changedLine }, test.CallDiscount,
+        test.CallPayments, test.Op, test.CallRef, null, shift, "qa", new SaleRecoveryContext(
+            sellerUserId, "qa", "seller", "crash_snapshot", test.Key,
+            "رسید فیزیکی و اقلام فاکتور توسط فروشنده بررسی شد.")),
+        "seller recovery rejects " + test.Name);
+    Check(Scalar($"SELECT COUNT(*) FROM sales WHERE operation_key='{test.Op}'") == 0,
+        "rejected seller recovery creates no invoice: " + test.Name);
+}
+
+// A second active seller with a valid own login still cannot take ownership of the first seller's snapshot.
+Exec("INSERT INTO app_users(username,display_name,role) VALUES('qa-second-seller','QA Second Seller','seller'); INSERT INTO shift_sessions(user_id,opened_by,opening_cash_toman) SELECT id,'qa-second-seller',0 FROM app_users WHERE username='qa-second-seller';");
+var secondSellerId = Scalar("SELECT id FROM app_users WHERE username='qa-second-seller'");
+var secondSellerShift = Scalar("SELECT id FROM shift_sessions WHERE opened_by='qa-second-seller'");
+var secondSellerCannotTakeRecovery = false;
+try
+{
+    _ = service.CommitManualCardSale(new[] { line }, 0, sellerManualRecoveryPayments,
+        sellerManualRecoveryOperation, "SELLER-7788", null, secondSellerShift, "qa-second-seller",
+        new SaleRecoveryContext(secondSellerId, "qa-second-seller", "seller", "crash_snapshot",
+            sellerManualRecoveryKey, "بازیابی توسط فروشنده دوم"));
+}
+catch (InvalidOperationException) { secondSellerCannotTakeRecovery = true; }
+catch (UnauthorizedAccessException) { secondSellerCannotTakeRecovery = true; }
+Check(secondSellerCannotTakeRecovery,
+    "a different active seller cannot take ownership of the original seller's recovered manual-card sale");
 var reportsService = new ReportsService(db);
 var todayReport = DateOnly.FromDateTime(DateTime.UtcNow);
 Check(reportsService.GetRecoveredInvoices(todayReport, todayReport, managerAuditSession).Any(x => x.InvoiceNumber == sellerManualRecoveryInvoice),
