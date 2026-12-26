@@ -6,21 +6,23 @@
 
 - شاخه: `qa/stage60-b3-sales-simulation`
 - محدوده فعال: Stage 60 – B3
-- آخرین commit بررسی‌شده: `352b566d1a7ff335b212c447c475332b885c5f62`
+- آخرین commit بررسی‌شده: `f78501a990e9c6f410d8120a86a994aee44bfc4a`
 - Stage 61 تا زمان تکمیل و تأیید Stage 60 شروع نمی‌شود.
 
 ## آخرین اجرای تأییدشده CI
 
-روی commit `352b566d1a7ff335b212c447c475332b885c5f62`، هر دو workflow و تمام گام‌های job با نتیجه موفق بررسی شدند:
+روی آخرین commit شاخه یعنی `f78501a990e9c6f410d8120a86a994aee44bfc4a`، هر دو workflow و تمام گام‌های job با نتیجه موفق بررسی شدند:
 
 | کنترل | شناسه اجرای GitHub Actions | نتیجه |
 |---|---:|---|
-| Production Build و Production SQLite integration | [51996409248](https://github.com/saeedbmw/Tiya-pos/actions/runs/51996409248) | موفق |
-| Sales Simulation و Hardware Smoke Simulation | [51996409237](https://github.com/saeedbmw/Tiya-pos/actions/runs/51996409237) | موفق |
+| Production Build و Production SQLite integration | [51996919542](https://github.com/saeedbmw/Tiya-pos/actions/runs/51996919542) | موفق |
+| Sales Simulation و Hardware Smoke Simulation | [51996919554](https://github.com/saeedbmw/Tiya-pos/actions/runs/51996919554) | موفق |
 
 در اجرای Production، Restore، Build دسکتاپ و SQLite integration موفق بودند. در اجرای Sales، شبیه‌سازی فروش Stage 60 و Hardware Smoke Simulation موفق بودند. این نتایج فقط شواهد خودکار CI هستند؛ Hardware Smoke همچنان شبیه‌سازی است و موارد فیزیکی فهرست‌شده در بخش معیارهای پذیرش باقی‌مانده، انجام‌شده محسوب نمی‌شوند.
 
-در commit `41fedc7`، ارتقای timestamp رکوردهای قدیمی بازیابی از دقت ثانیه‌ای به میلی‌ثانیه‌ای با حفظ ترتیب زمانی آزموده شد. در commit `dc7692b`، رفتار monotonic timestamp هنگام عقب‌رفتن ساعت سیستم و جلوگیری از پاک‌سازی snapshot جدید توسط نسخه قدیمی آزموده شد. در commit `352b566d`، تست‌های رزرو غیرقابل‌جایگزینی snapshot و یادداشت تطبیق مدیر اضافه شد: رد دسترسی فروشنده، رد یادداشت کوتاه و snapshot قدیمی، ثبت audit با جزئیات، عدم تغییر snapshot، rollback تراکنش در صورت شکست درج audit و جلوگیری از پاک‌سازی با snapshot قدیمی.
+در commit `352b566d`، تست‌های رزرو غیرقابل‌جایگزینی snapshot و یادداشت تطبیق مدیر اضافه شد: رد دسترسی فروشنده، رد یادداشت کوتاه و snapshot قدیمی، ثبت audit با جزئیات، عدم تغییر snapshot، rollback تراکنش در صورت شکست درج audit و جلوگیری از پاک‌سازی با snapshot قدیمی.
+
+در commits `bd8d9d8`، `45c7427` و `f78501a`، بازیابی هرگونه تلاش پرداخت دستی به بررسی مدیر مقید شد؛ حتی وقتی مبلغ و شماره پیگیری وارد شده‌اند. شماره پیگیری دستی صرفاً اظهار فروشنده است و تأیید provider محسوب نمی‌شود. تست policy برای الزام بررسی مدیر پس از بازیابی نیز به DatabaseSmoke افزوده شد. هر دو workflow روی آخرین commit موفق شدند.
 
 ## شواهد خودکار CI
 
@@ -37,7 +39,7 @@
 - [ ] آزمون کارتخوان واقعی با adapter/provider معتبر، شامل تأیید موفق، رد/timeout و retry امن.
 - [ ] آزمون چاپگر فیزیکی و بررسی رسید واقعی.
 - [ ] ثبت شواهد آزمون دستگاه‌ها شامل مدل/نسخه درایور، نتیجه و تاریخ اجرا.
-- [ ] تأیید فرایند تصمیم مدیر برای بازیابی پرداخت دستی؛ یادداشت حسابرسی فعلی فقط یادداشت است و فروش را نهایی یا snapshot را تغییر نمی‌دهد.
+- [ ] پیاده‌سازی و تأیید فرایند تصمیم مدیر برای بازیابی پرداخت دستی؛ پنجره فعلی فقط امکان ثبت یادداشت حسابرسی دارد و هنوز دکمه/فرایند نهایی‌سازی یا بازگشایی فروش ندارد. تا تعیین سیاست مالی، snapshot حفظ و checkout مسدود می‌ماند.
 
 ## مرزهای مهم پرداخت
 
