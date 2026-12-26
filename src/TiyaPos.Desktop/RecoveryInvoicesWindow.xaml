@@ -1,0 +1,33 @@
+<Window x:Class="TiyaPos.RecoveryInvoicesWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="سوابق فاکتورهای بازیابی‌شده | TIYA POS" Height="650" Width="1120"
+        MinHeight="480" MinWidth="820" WindowStartupLocation="CenterOwner"
+        FlowDirection="RightToLeft" FontFamily="Vazirmatn" Background="#F7F5F3">
+  <Grid Margin="20">
+    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+    <StackPanel Grid.Row="0" Margin="0,0,0,14">
+      <TextBlock Text="سوابق فاکتورهای بازیابی‌شده" FontSize="22" FontWeight="Bold"/>
+      <TextBlock Text="جست‌وجو بر اساس شماره فاکتور، کاربر، نقش، دلیل یا شناسه مبدأ؛ این صفحه فقط‌خواندنی است." Foreground="#777" Margin="0,4,0,10"/>
+      <DockPanel>
+        <Button Content="به‌روزرسانی" Click="Refresh_Click" Padding="16,7" Margin="8,0,0,0"/>
+        <TextBox x:Name="SearchBox" Height="36" VerticalContentAlignment="Center"
+                 TextChanged="SearchBox_TextChanged" ToolTip="شماره فاکتور، نام کاربر، نقش، دلیل یا شناسه مبدأ"/>
+      </DockPanel>
+    </StackPanel>
+    <DataGrid Grid.Row="1" x:Name="RecoveredGrid" AutoGenerateColumns="False"
+              IsReadOnly="True" CanUserAddRows="False" CanUserDeleteRows="False"
+              EnableRowVirtualization="True" Margin="0,4,0,0">
+      <DataGrid.Columns>
+        <DataGridTextColumn Header="شماره فاکتور" Binding="{Binding InvoiceNumber}" Width="1.2*"/>
+        <DataGridTextColumn Header="مبلغ (تومان)" Binding="{Binding TotalToman,StringFormat={}{0:N0}}" Width="*"/>
+        <DataGridTextColumn Header="برچسب" Binding="{Binding Tag}" Width="*"/>
+        <DataGridTextColumn Header="کاربر" Binding="{Binding ActorUsername}" Width="*"/>
+        <DataGridTextColumn Header="نقش" Binding="{Binding ActorRole}" Width="*"/>
+        <DataGridTextColumn Header="زمان بازیابی" Binding="{Binding RecoveredAt,StringFormat={}{0:yyyy/MM/dd HH:mm:ss}}" Width="1.3*"/>
+        <DataGridTextColumn Header="دلیل بازیابی" Binding="{Binding Reason}" Width="2.5*"/>
+        <DataGridTextColumn Header="شناسه مبدأ" Binding="{Binding SourceId}" Width="1.2*"/>
+      </DataGrid.Columns>
+    </DataGrid>
+  </Grid>
+</Window>
