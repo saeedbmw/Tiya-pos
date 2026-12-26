@@ -1,7 +1,7 @@
 name: Stage60 QA build
 on:
   push:
-    branches: [qa/stage60-build-fix]
+    branches: [qa/stage60-build-fix, feature/stage61-credit-return-ledger]
   workflow_dispatch:
 permissions:
   contents: read
@@ -18,6 +18,14 @@ jobs:
         run: |
           & ./scripts/verify_stage60_release.ps1
           if ($LASTEXITCODE -ne 0) { throw "QA build failed" }
+      - name: Build Stage61 desktop source
+        if: github.ref == 'refs/heads/feature/stage61-credit-return-ledger'
+        shell: pwsh
+        run: |
+          dotnet restore ./src/TiyaPos.Desktop/TiyaPos.Desktop.csproj
+          if ($LASTEXITCODE -ne 0) { throw "Stage61 restore failed" }
+          dotnet build ./src/TiyaPos.Desktop/TiyaPos.Desktop.csproj --configuration Release --no-restore
+          if ($LASTEXITCODE -ne 0) { throw "Stage61 build failed" }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
