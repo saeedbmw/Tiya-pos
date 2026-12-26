@@ -164,6 +164,25 @@ public sealed class PosDatabase
           updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
         );
         CREATE INDEX IF NOT EXISTS ix_recovery_cache_updated ON recovery_cache(updated_at DESC);
+        CREATE TABLE IF NOT EXISTS manual_payment_recovery_approvals (
+          cache_key TEXT PRIMARY KEY,
+          payload_sha256 TEXT NOT NULL,
+          operation_key TEXT NOT NULL UNIQUE,
+          bank_reference TEXT NOT NULL COLLATE NOCASE UNIQUE,
+          card_amount_toman INTEGER NOT NULL CHECK(card_amount_toman > 0),
+          payments_json TEXT NOT NULL,
+          total_toman INTEGER NOT NULL CHECK(total_toman > 0),
+          manager_user_id INTEGER NOT NULL REFERENCES app_users(id),
+          manager_username TEXT NOT NULL,
+          review_note TEXT NOT NULL CHECK(length(trim(review_note)) BETWEEN 10 AND 1000),
+          approved_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE TRIGGER IF NOT EXISTS guard_manual_payment_recovery_approval_update
+        BEFORE UPDATE ON manual_payment_recovery_approvals
+        BEGIN SELECT RAISE(ABORT,'Manual payment recovery approval is immutable'); END;
+        CREATE TRIGGER IF NOT EXISTS guard_manual_payment_recovery_approval_delete
+        BEFORE DELETE ON manual_payment_recovery_approvals
+        BEGIN SELECT RAISE(ABORT,'Manual payment recovery approval is immutable'); END;
         CREATE TABLE IF NOT EXISTS sale_payments (
           id INTEGER PRIMARY KEY, sale_id INTEGER NOT NULL REFERENCES sales(id) ON DELETE RESTRICT,
           method TEXT NOT NULL CHECK(method IN ('نقدی','کارتخوان','نسیه')),
