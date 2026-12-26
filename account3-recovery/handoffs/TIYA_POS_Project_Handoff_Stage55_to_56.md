@@ -80,3 +80,8 @@ The WIP4 notes describe a restricted path for fully unpaid deferred invoices. Mi
 ## GitHub archive provenance
 
 This historical handoff was added to branch `import/account3-recovery`. Its current Git blob SHA is `2e7f73af200ff59d4871db6de0812993f262581c`. The commit SHA for the initial add-file operation was not exposed in the subsequent file read-back, so it is intentionally not guessed. The direct file URL is `https://github.com/saeedbmw/Tiya-pos/blob/import/account3-recovery/account3-recovery/handoffs/TIYA_POS_Project_Handoff_Stage55_to_56.md`.
+
+
+## Final read-back audit
+
+The handoff was fetched from GitHub after the archive import. This read-back is the authoritative copy on branch `import/account3-recovery`; see the final report for the current blob and commit identifiers.
