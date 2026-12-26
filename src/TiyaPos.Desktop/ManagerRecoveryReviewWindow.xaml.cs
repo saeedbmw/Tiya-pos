@@ -153,14 +153,36 @@ public sealed class ManagerRecoveryReviewWindow : Window
             {
                 output.AppendLine("اقلام ذخیره‌شده:");
                 foreach (var line in lines.EnumerateArray())
-                    output.AppendLine($"  شناسه تنوع: {Get(line, "VariantId")} | تعداد: {Get(line, "Quantity")}");
+                    output.AppendLine($"  شناسه تنوع: {Get(line, "VariantId")} | تعداد: {Get(line, "Quantity")} | قیمت واحد زمان فروش: {Get(line, "UnitPriceToman")} تومان");
             }
             output.AppendLine("تخفیف (تومان): " + Get(root, "DiscountToman"));
+            if (root.TryGetProperty("PendingManualPayments", out var allocations) && allocations.ValueKind == JsonValueKind.Array)
+            {
+                output.AppendLine("ترکیب پرداخت ذخیره‌شده:");
+                foreach (var allocation in allocations.EnumerateArray())
+                    output.AppendLine($"  {Get(allocation, "Method")}: {Get(allocation, "AmountToman")} تومان");
+            }
             output.AppendLine("شناسه عملیات: " + Get(root, "OperationKey"));
             output.AppendLine("شناسه مشتری: " + Get(root, "CustomerId"));
             output.AppendLine("مبلغ تلاش کارتخوان (تومان): " + Get(root, "PendingManualAmount"));
             output.AppendLine("شماره پیگیری ثبت‌شده: " + Get(root, "PendingManualReference"));
             _manualReference.Text = Get(root, "PendingManualReference") == "ثبت نشده" ? "" : Get(root, "PendingManualReference");
+            var hasAmount = root.TryGetProperty("PendingManualAmount", out var amountElement)
+                && amountElement.ValueKind == JsonValueKind.Number && amountElement.TryGetInt64(out var pendingAmount) && pendingAmount > 0;
+            var hasPayments = root.TryGetProperty("PendingManualPayments", out var paymentArray)
+                && paymentArray.ValueKind == JsonValueKind.Array && paymentArray.GetArrayLength() > 0;
+            var hasPrices = root.TryGetProperty("Lines", out var priceLines) && priceLines.ValueKind == JsonValueKind.Array
+                && priceLines.EnumerateArray().All(line => line.TryGetProperty("UnitPriceToman", out var price) && price.ValueKind == JsonValueKind.Number);
+            var existingApproval = new ManualPaymentRecoveryService(App.Database).GetApproval(snapshot);
+            if (existingApproval is not null)
+            {
+                _manualReference.Text = existingApproval.BankReference;
+                output.AppendLine();
+                output.AppendLine($"تأیید مدیر: {existingApproval.ManagerUsername} | {existingApproval.ApprovedAt.ToLocalTime():yyyy/MM/dd HH:mm:ss}");
+                output.AppendLine("شرح تأیید: " + existingApproval.ReviewNote);
+                _approvePaymentButton.IsEnabled = false;
+            }
+            else _approvePaymentButton.IsEnabled = App.CurrentUser.IsManager && hasAmount && hasPayments && hasPrices;
             output.AppendLine();
             output.AppendLine("JSON کامل:");
             output.AppendLine(snapshot.PayloadJson);
