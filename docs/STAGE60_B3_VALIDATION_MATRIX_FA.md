@@ -15,8 +15,8 @@
 
 | کنترل | شناسه اجرای GitHub Actions | نتیجه |
 |---|---:|---|
-| Production Build و Production SQLite integration | [52004308584](https://github.com/saeedbmw/Tiya-pos/actions/runs/52000049865) | موفق |
-| Sales Simulation و Hardware Smoke Simulation | [52004308537](https://github.com/saeedbmw/Tiya-pos/actions/runs/52000049927) | موفق |
+| Production Build و Production SQLite integration | [52004308584](https://github.com/saeedbmw/Tiya-pos/actions/runs/52004308584) | موفق |
+| Sales Simulation و Hardware Smoke Simulation | [52004308537](https://github.com/saeedbmw/Tiya-pos/actions/runs/52004308537) | موفق |
 
 در اجرای Production، Restore، Build دسکتاپ و SQLite integration موفق بودند. در اجرای Sales، شبیه‌سازی فروش Stage 60 و Hardware Smoke Simulation موفق بودند. این نتایج فقط شواهد خودکار CI هستند؛ Hardware Smoke همچنان شبیه‌سازی است و موارد فیزیکی فهرست‌شده در بخش معیارهای پذیرش باقی‌مانده، انجام‌شده محسوب نمی‌شوند.
 
@@ -32,7 +32,7 @@
 
 در commit `079be381`، جلوگیری از استفاده مجدد شناسه تراکنش کارتخوان با تفاوت حروف بزرگ و کوچک و امکان retry همان فروش بدون ثبت تکراری، با موفقیت هر دو workflow تأیید شد: [Production](https://github.com/saeedbmw/Tiya-pos/actions/runs/52002227577) و [Sales](https://github.com/saeedbmw/Tiya-pos/actions/runs/52002227740). در commit `8b844304` و تست `aaad02af`، مقایسه شناسه در کنترل مدرک پایدار قبل از صدور رسید نیز همسان شد و تست retry رسید با تفاوت حروف افزوده شد؛ نتیجه نهایی CI در HEAD `0938937c` موفق بود: [Production](https://github.com/saeedbmw/Tiya-pos/actions/runs/52003366031) و [Sales](https://github.com/saeedbmw/Tiya-pos/actions/runs/52003366034).
 
-در commits `09828f7e` و `c157c066`، مهاجرت شاخص‌های یکتای NOCASE و محافظ داده‌های قدیمی افزوده شد؛ تست تکرارپذیری و توقف در صورت تعارض بین شواهد دستی و الکترونیکی بدون حذف داده‌ها با موفقیت CI تأیید شد: [Production](https://github.com/saeedbmw/Tiya-pos/actions/runs/52004308584) و [Sales](https://github.com/saeedbmw/Tiya-pos/actions/runs/52004308537). محدودیت یکتایی بین دو جدول همچنان در لایه سرویس کنترل می‌شود؛ شاخص‌های مستقل جایگزین قید مشترک بین جداول نیستند.
+در commits `09828f7e` و `c157c066`، مهاجرت شاخص‌های یکتای NOCASE و محافظ داده‌های قدیمی افزوده شد؛ تست تکرارپذیری و توقف در صورت تعارض بین شواهد دستی و الکترونیکی بدون حذف داده‌ها با موفقیت CI تأیید شد: [Production](https://github.com/saeedbmw/Tiya-pos/actions/runs/52004308584) و [Sales](https://github.com/saeedbmw/Tiya-pos/actions/runs/52004308537). در commits `3253bc8c` و `644cf10c`، محافظ‌های مستقیم SQLite برای INSERT و UPDATE در هر دو جدول افزوده و تست شدند؛ هر دو workflow روی HEAD `644cf10c` موفق بودند: [Production](https://github.com/saeedbmw/Tiya-pos/actions/runs/52004673099) و [Sales](https://github.com/saeedbmw/Tiya-pos/actions/runs/52004672985).
 
 در commits `bd8d9d8`، `45c7427` و `f78501a`، بازیابی هرگونه تلاش پرداخت دستی به بررسی مدیر مقید شد؛ حتی وقتی مبلغ و شماره پیگیری وارد شده‌اند. شماره پیگیری دستی صرفاً اظهار فروشنده است و تأیید provider محسوب نمی‌شود. تست policy برای الزام بررسی مدیر پس از بازیابی نیز به DatabaseSmoke افزوده شد.
 
