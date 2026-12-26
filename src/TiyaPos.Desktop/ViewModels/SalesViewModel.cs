@@ -182,14 +182,20 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
             var saved = _openCarts.Load(SelectedOpenCart.Id);
             if (saved is null) { RefreshOpenCarts(); Status = "فاکتور انتخاب‌شده دیگر وجود ندارد."; return; }
             _restoringRecovery = true;
-            try { Cart.Clear(); Discount = 0; SelectedCustomer = null; }
+            try
+            {
+                Cart.Clear();
+                Discount = 0;
+                SelectedCustomer = null;
+                foreach (var line in saved.Value.Lines) Cart.Add(line);
+                _openCartId = saved.Value.Id;
+                _operationKey = Guid.NewGuid().ToString("N");
+                _saleRecoveryContext = new SaleRecoveryContext(App.CurrentUser.UserId, App.CurrentUser.Username, App.CurrentUser.Role, "saved_cart", saved.Value.Id, reason);
+                Discount = Math.Min(saved.Value.Discount, Subtotal);
+            }
             finally { _restoringRecovery = false; }
-            foreach (var line in saved.Value.Lines) Cart.Add(line);
-            _openCartId = saved.Value.Id;
-            _operationKey = Guid.NewGuid().ToString("N");
-            _saleRecoveryContext = new SaleRecoveryContext(App.CurrentUser.UserId, App.CurrentUser.Username, App.CurrentUser.Role, "saved_cart", saved.Value.Id, reason);
-            Discount = Math.Min(saved.Value.Discount, Subtotal);
-            SaveRecoverySnapshot();
+            if (!SaveRecoverySnapshot())
+                throw new InvalidOperationException("اطلاعات بازیابی فاکتور ذخیره نشد؛ پیش از ادامه، وضعیت ذخیره‌سازی را بررسی کنید.");
             RefreshOpenCarts();
             Status = "فاکتور انتخاب‌شده بازیابی شد. نسخه ذخیره‌شده تا ثبت موفق فروش حفظ می‌شود.";
         }
