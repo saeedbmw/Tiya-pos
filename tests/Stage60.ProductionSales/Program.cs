@@ -588,6 +588,15 @@ Check(approvedRetryInvoice == finalizedRecoveredManualInvoice
     && Scalar($"SELECT stock_quantity FROM variants WHERE id={id}") == stockAfterApprovedFinalization
     && Scalar($"SELECT COUNT(*) FROM manual_card_sale_evidence WHERE operation_key='{approvalOperationKey}'") == 1,
     "manager-approved recovery retry is idempotent and does not repeat payment evidence or stock decrement");
+var ordinaryCrashRecoveryContext = new SaleRecoveryContext(
+    sellerUserId, "qa", "seller", "crash_snapshot", "qa-ordinary-crash-manual",
+    "سبد بدون پرداخت قبلی پس از قطع برنامه بازیابی شد");
+var ordinaryCrashManualInvoice = service.CommitManualCardSale(
+    new[] { line }, 0, card, "qa-ordinary-crash-manual-operation",
+    "FRESH12345", null, shift, "qa", ordinaryCrashRecoveryContext);
+Check(Scalar($"SELECT COUNT(*) FROM sales WHERE operation_key='qa-ordinary-crash-manual-operation' AND invoice_number='{ordinaryCrashManualInvoice}'") == 1,
+    "ordinary unpaid crash recovery can still complete a new manual card payment without manager recovery approval");
+
 
 recovery.Clear("qa-amount-only-cart");
 Check(!recovery.TryReserve("qa-sales-cart", "sales-cart", new RecoveryTestPayload(Array.Empty<RecoveryTestLine>(), 0, "other-operation")), "reservation cannot overwrite an existing unfinished cart");
