@@ -235,7 +235,8 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
                     manualReference = referenceBox.Text;
                     _pendingManualReference = manualReference.Trim().ToUpperInvariant();
                     _pendingManualAmount = cardAmount;
-                    SaveRecoverySnapshot();
+                    if (!SaveRecoverySnapshot())
+                        throw new InvalidOperationException("تأیید پرداخت دستی انجام شد، اما ذخیره امن اطلاعات بازیابی ناموفق بود. ثبت فاکتور متوقف شد؛ برنامه را نبندید و برای جلوگیری از مغایرت، این پرداخت را با مدیر تطبیق دهید.");
                 }
             }
             _activeShiftId = _shiftService.GetOpenShiftId(App.CurrentUser.UserId);
@@ -285,21 +286,22 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
     private sealed record RecoveryLine(long VariantId, int Quantity);
     private sealed record SalesRecoveryPayload(List<RecoveryLine> Lines, long DiscountToman, string? OperationKey = null, long? CustomerId = null, string? PendingManualReference = null, long? PendingManualAmount = null);
 
-    private void SaveRecoverySnapshot()
+    private bool SaveRecoverySnapshot()
     {
-        if (_restoringRecovery) return;
+        if (_restoringRecovery) return true;
         try
         {
             if (Cart.Count == 0)
             {
                 // An empty in-memory cart must never erase evidence of a previously attested manual payment.
                 if (_pendingManualReference is null && !_manualRecoveryNeedsReview) _recovery.Clear(_recoveryKey);
-                return;
+                return true;
             }
             var payload = new SalesRecoveryPayload(Cart.Select(x => new RecoveryLine(x.Variant.Id, x.Quantity)).ToList(), Discount, _operationKey, SelectedCustomer?.Id, _pendingManualReference, _pendingManualAmount);
             _recovery.Save(_recoveryKey, "sales-cart", payload);
+            return true;
         }
-        catch (Exception ex) { Status = "ذخیره موقت عملیات ناموفق بود: " + ex.Message; }
+        catch (Exception ex) { Status = "ذخیره موقت عملیات ناموفق بود: " + ex.Message; return false; }
     }
 
     private void RestoreRecoverySnapshot()
@@ -310,9 +312,10 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
         {
             var payload = _recovery.Deserialize<SalesRecoveryPayload>(snapshot);
             if (payload is null) { _manualRecoveryNeedsReview = true; Status = "اطلاعات بازیابی قابل خواندن نیست؛ برای جلوگیری از ثبت فروش تکراری، فروش مسدود شد."; return; }
+            var hasPendingManualPayment = payload.PendingManualReference is not null || payload.PendingManualAmount is not null;
             if (payload.Lines.Count == 0)
             {
-                if (!string.IsNullOrWhiteSpace(payload.PendingManualReference))
+                if (hasPendingManualPayment)
                 {
                     _pendingManualReference = payload.PendingManualReference;
                     _pendingManualAmount = payload.PendingManualAmount;
@@ -323,12 +326,11 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
                 else _recovery.Clear(_recoveryKey);
                 return;
             }
-            var hasPendingManualPayment = !string.IsNullOrWhiteSpace(payload.PendingManualReference);
             if (hasPendingManualPayment)
             {
-                _pendingManualReference = payload.PendingManualReference!.Trim().ToUpperInvariant();
+                _pendingManualReference = payload.PendingManualReference?.Trim().ToUpperInvariant();
                 _pendingManualAmount = payload.PendingManualAmount;
-                if (payload.PendingManualAmount is null or <= 0 || _pendingManualReference.Length is < 4 or > 64 || _pendingManualReference.Any(ch => !char.IsAsciiLetterOrDigit(ch) && ch != '-'))
+                if (payload.PendingManualAmount is null or <= 0 || string.IsNullOrWhiteSpace(_pendingManualReference) || _pendingManualReference.Length is < 4 or > 64 || _pendingManualReference.Any(ch => !char.IsAsciiLetterOrDigit(ch) && ch != '-'))
                 {
                     _manualRecoveryNeedsReview = true;
                     Status = "اطلاعات مبلغ یا شماره پیگیری پرداخت دستی معتبر نیست؛ برای جلوگیری از ثبت اشتباه، فروش مسدود و اطلاعات بازیابی حفظ شد.";
