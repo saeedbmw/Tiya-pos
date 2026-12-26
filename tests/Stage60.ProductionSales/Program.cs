@@ -119,6 +119,8 @@ Reject(()=>Verified("card-ok",Approval("card-ok",100,"sim-provider-changed")),"c
 Check(Scalar("SELECT COUNT(*) FROM verified_card_sale_evidence WHERE operation_key='card-ok'")==1,"changed provider retry leaves original evidence intact");
 Reject(()=>Verified("card-replay",Approval("card-replay",100,"sim-provider-001")),"provider transaction replay across operations rejected");
 AssertUnchanged("card-replay",stock-2,"provider replay leaves sales and stock unchanged");
+Reject(()=>Verified("card-cross-manual-reference",Approval("card-cross-manual-reference",100,"AB12-3456")),"provider transaction cannot reuse a manual bank reference");
+AssertUnchanged("card-cross-manual-reference",stock-2,"cross-mode provider reference replay leaves sales and stock unchanged");
 var secondApproval=Approval("card-second",100,"sim-provider-002");
 var secondInvoice=Verified("card-second",secondApproval);
 Check(!string.IsNullOrWhiteSpace(secondInvoice) && secondInvoice!=cardInvoice,"distinct provider transaction commits distinct sale");
@@ -182,6 +184,8 @@ Reject(()=>Manual("receipt-failure","CROSSMODE123"),"verified operation cannot b
 Check(Scalar("SELECT COUNT(*) FROM verified_card_sale_evidence WHERE operation_key='manual-ok'")==0 && Scalar("SELECT COUNT(*) FROM manual_card_sale_evidence WHERE operation_key='receipt-failure'")==0,"cross-mode retries leave evidence unchanged");
 Reject(()=>Manual("manual-replay","ab12-3456"),"manual reference replay across operations rejected");
 Check(Scalar("SELECT COUNT(*) FROM sales WHERE operation_key='manual-replay'")==0,"manual replay creates no sale");
+Reject(()=>Manual("manual-cross-provider","sim-provider-001"),"manual reference cannot reuse a verified provider transaction ID");
+Check(Scalar("SELECT COUNT(*) FROM sales WHERE operation_key='manual-cross-provider'")==0,"cross-mode manual reference replay creates no sale");
 var mixed=new[]{new TiyaPos.PaymentAllocation("نقدی",40),new TiyaPos.PaymentAllocation("کارتخوان",60)};
 var mixedInvoice=Manual("manual-mixed","MIXED12345",mixed);
 Check(!string.IsNullOrWhiteSpace(mixedInvoice),"mixed cash and manual card sale commits");
