@@ -447,6 +447,122 @@ Check(SalesRecoveryManualPaymentPolicy.IsValid(100, " ab12-3456 "), "manual reco
 Check(!SalesRecoveryManualPaymentPolicy.IsValid(100, "ABC"), "manual recovery rejects references shorter than four characters");
 Check(SalesRecoveryManualPaymentPolicy.IsValid(100, new string('A', 64)), "manual recovery accepts the maximum 64-character reference");
 Check(!SalesRecoveryManualPaymentPolicy.IsValid(100, "AB۱۲-3456"), "manual recovery rejects non-ASCII numerals in terminal references");
+// Manager-approved recovered manual payment: exact snapshot, amount, item prices and payment split.
+var manualApprovalService = new ManualPaymentRecoveryService(db);
+var approvalCacheKey = "qa-manual-payment-recovery-approval";
+var approvalOperationKey = "qa-manual-payment-recovery-operation";
+var approvalPrice = line.UnitPrice;
+var approvalStockBefore = Scalar($"SELECT stock_quantity FROM variants WHERE id={id}");
+var approvalPayload = new
+{
+    Lines = new[] { new { VariantId = id, Quantity = 1, UnitPriceToman = approvalPrice } },
+    DiscountToman = 0L,
+    OperationKey = approvalOperationKey,
+    CustomerId = (long?)null,
+    PendingManualReference = "SELLER-1234",
+    PendingManualAmount = approvalPrice,
+    Recovery = (SaleRecoveryContext?)null,
+    PendingManualPayments = new[] { new TiyaPos.PaymentAllocation("کارتخوان", approvalPrice) }
+};
+recovery.Save(approvalCacheKey, "sales-cart", approvalPayload);
+var approvalSnapshot = recovery.Get(approvalCacheKey)!;
+var sellerDeniedManualApproval = false;
+try { manualApprovalService.Approve(new UserSession(sellerUserId, "qa", "QA", "seller"), approvalSnapshot, "SELLER-1234", "رسید فیزیکی و مبلغ پرداخت بررسی شد."); }
+catch (UnauthorizedAccessException) { sellerDeniedManualApproval = true; }
+Check(sellerDeniedManualApproval, "seller cannot approve recovered manual-card payment");
+var managerApprovedPayment = manualApprovalService.Approve(
+    new UserSession(managerUserId, "qa-manager", "QA Manager", "manager"),
+    approvalSnapshot, "BANK-1234", "رسید فیزیکی و مبلغ پرداخت بررسی شد.");
+Check(managerApprovedPayment.BankReference == "BANK-1234" && managerApprovedPayment.CardAmountToman == approvalPrice,
+    "manager approval stores verified receipt reference and original card amount");
+Check(managerApprovedPayment.Payments.Count == 1 && managerApprovedPayment.Payments[0].Method == "کارتخوان"
+    && managerApprovedPayment.Payments[0].AmountToman == approvalPrice,
+    "manager approval preserves exact original payment allocation");
+Check(manualApprovalService.GetApproval(approvalSnapshot)?.ManagerUserId == managerUserId,
+    "manager approval survives durable reload");
+Check(Scalar($"SELECT COUNT(*) FROM sales WHERE operation_key='{approvalOperationKey}'") == 0
+    && Scalar($"SELECT COUNT(*) FROM manual_card_sale_evidence WHERE operation_key='{approvalOperationKey}'") == 0
+    && Scalar($"SELECT stock_quantity FROM variants WHERE id={id}") == approvalStockBefore,
+    "manager approval itself creates no sale/payment and does not change stock");
+Check(Scalar($"SELECT COUNT(*) FROM audit_log WHERE action='manual_payment_recovery_approved' AND entity_id='{approvalCacheKey}'") == 1,
+    "manager approval writes a durable audit record");
+RejectType<SqliteException>(() => Exec($"UPDATE manual_payment_recovery_approvals SET review_note='tampered' WHERE cache_key='{approvalCacheKey}'"),
+    "manager payment approval record is immutable");
+recovery.Save(approvalCacheKey, "sales-cart", approvalPayload);
+Reject(() => manualApprovalService.Approve(
+    new UserSession(managerUserId, "qa-manager", "QA Manager", "manager"),
+    approvalSnapshot, "BANK-1234", "رسید فیزیکی و مبلغ پرداخت بررسی شد."),
+    "manager approval rejects stale snapshot version");
+
+var insufficientStockKey = "qa-manual-payment-insufficient-stock";
+var impossibleQuantity = (int)approvalStockBefore + 1;
+var impossibleTotal = checked(approvalPrice * impossibleQuantity);
+recovery.Save(insufficientStockKey, "sales-cart", new
+{
+    Lines = new[] { new { VariantId = id, Quantity = impossibleQuantity, UnitPriceToman = approvalPrice } },
+    DiscountToman = 0L,
+    OperationKey = "qa-manual-payment-insufficient-stock-op",
+    CustomerId = (long?)null,
+    PendingManualReference = "SELLER-5678",
+    PendingManualAmount = impossibleTotal,
+    Recovery = (SaleRecoveryContext?)null,
+    PendingManualPayments = new[] { new TiyaPos.PaymentAllocation("کارتخوان", impossibleTotal) }
+});
+Reject(() => manualApprovalService.Approve(
+    new UserSession(managerUserId, "qa-manager", "QA Manager", "manager"),
+    recovery.Get(insufficientStockKey)!, "BANK-5678", "رسید فیزیکی و اقلام پرداخت بررسی شدند."),
+    "manager approval rejects insufficient current stock");
+Check(Scalar($"SELECT COUNT(*) FROM manual_payment_recovery_approvals WHERE cache_key='{insufficientStockKey}'") == 0,
+    "insufficient stock creates no manager approval");
+var mismatchedPaymentKey = "qa-manual-payment-mismatch";
+recovery.Save(mismatchedPaymentKey, "sales-cart", new
+{
+    Lines = new[] { new { VariantId = id, Quantity = 1, UnitPriceToman = approvalPrice } },
+    DiscountToman = 0L,
+    OperationKey = "qa-manual-payment-mismatch-op",
+    CustomerId = (long?)null,
+    PendingManualReference = "SELLER-9012",
+    PendingManualAmount = approvalPrice,
+    Recovery = (SaleRecoveryContext?)null,
+    PendingManualPayments = new[] { new TiyaPos.PaymentAllocation("کارتخوان", approvalPrice - 1) }
+});
+Reject(() => manualApprovalService.Approve(
+    new UserSession(managerUserId, "qa-manager", "QA Manager", "manager"),
+    recovery.Get(mismatchedPaymentKey)!, "BANK-9012", "رسید فیزیکی و اقلام پرداخت بررسی شدند."),
+    "manager approval rejects card amount/payment split mismatch");
+Check(Scalar($"SELECT COUNT(*) FROM manual_payment_recovery_approvals WHERE cache_key='{mismatchedPaymentKey}'") == 0,
+    "payment mismatch creates no manager approval");
+
+var competingReferenceRejected = false;
+try
+{
+    service.CommitManualCardSale(new[] { line }, 0, card, "qa-competing-payment-operation",
+        "BANK-1234", null, shift, "qa");
+}
+catch (InvalidOperationException) { competingReferenceRejected = true; }
+Check(competingReferenceRejected && Scalar("SELECT COUNT(*) FROM sales WHERE operation_key='qa-competing-payment-operation'") == 0,
+    "manager-approved receipt reference is reserved against competing sales");
+
+var finalizedRecoveredManualInvoice = service.CommitManualCardSale(
+    new[] { line }, 0, managerApprovedPayment.Payments, managerApprovedPayment.OperationKey,
+    managerApprovedPayment.BankReference, null, shift, "qa", managerApprovedPayment.RecoveryContext);
+Check(Scalar($"SELECT COUNT(*) FROM sales WHERE operation_key='{approvalOperationKey}' AND invoice_number='{finalizedRecoveredManualInvoice}'") == 1,
+    "manager-approved recovery finalizes the original sale operation");
+Check(Scalar($"SELECT COUNT(*) FROM sale_payments p JOIN sales s ON s.id=p.sale_id WHERE s.operation_key='{approvalOperationKey}' AND p.method='کارتخوان' AND p.amount_toman={approvalPrice} AND p.status='ثبت_دستی_بدون_تأیید_دستگاه'") == 1,
+    "finalized recovery preserves the original manual payment without provider approval");
+Check(Scalar($"SELECT COUNT(*) FROM sale_recovery_audit a JOIN sales s ON s.id=a.sale_id WHERE s.operation_key='{approvalOperationKey}' AND a.tag='بازیابی' AND a.actor_user_id={managerUserId}") == 1,
+    "finalized recovery retains manager approval attribution and recovery tag");
+var stockAfterApprovedFinalization = Scalar($"SELECT stock_quantity FROM variants WHERE id={id}");
+Check(stockAfterApprovedFinalization == approvalStockBefore - 1,
+    "manager-approved recovery decrements stock exactly once");
+var approvedRetryInvoice = service.CommitManualCardSale(
+    new[] { line }, 0, managerApprovedPayment.Payments, managerApprovedPayment.OperationKey,
+    managerApprovedPayment.BankReference, null, shift, "qa", managerApprovedPayment.RecoveryContext);
+Check(approvedRetryInvoice == finalizedRecoveredManualInvoice
+    && Scalar($"SELECT stock_quantity FROM variants WHERE id={id}") == stockAfterApprovedFinalization
+    && Scalar($"SELECT COUNT(*) FROM manual_card_sale_evidence WHERE operation_key='{approvalOperationKey}'") == 1,
+    "manager-approved recovery retry is idempotent and does not repeat payment evidence or stock decrement");
+
 recovery.Clear("qa-amount-only-cart");
 Check(!recovery.TryReserve("qa-sales-cart", "sales-cart", new RecoveryTestPayload(Array.Empty<RecoveryTestLine>(), 0, "other-operation")), "reservation cannot overwrite an existing unfinished cart");
 Check(recovery.Get("qa-sales-cart")?.PayloadJson == savedRecovery!.PayloadJson, "failed reservation preserves existing recovery snapshot");
