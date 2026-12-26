@@ -1,0 +1,65 @@
+name: TIYA Repository Monitor
+
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: tiya-repository-monitor
+  cancel-in-progress: true
+
+jobs:
+  monitor:
+    name: Read-only repository and CI status
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Collect branch and workflow status
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          api="https://api.github.com/repos/${REPOSITORY}"
+          headers=(-H "Accept: application/vnd.github+json" -H "Authorization: Bearer ${GH_TOKEN}" -H "X-GitHub-Api-Version: 2022-11-28")
+
+          branches="$(curl --fail --silent --show-error "${headers[@]}" "${api}/branches?per_page=100")"
+          runs="$(curl --fail --silent --show-error "${headers[@]}" "${api}/actions/runs?per_page=30")"
+
+          echo "## TIYA POS repository monitor" >> "${GITHUB_STEP_SUMMARY}"
+          echo "" >> "${GITHUB_STEP_SUMMARY}"
+          echo "Checked at (UTC): $(date -u '+%Y-%m-%d %H:%M:%S')" >> "${GITHUB_STEP_SUMMARY}"
+          echo "" >> "${GITHUB_STEP_SUMMARY}"
+          echo "### Tracked branches" >> "${GITHUB_STEP_SUMMARY}"
+          echo "| Branch | HEAD SHA |" >> "${GITHUB_STEP_SUMMARY}"
+          echo "|---|---|" >> "${GITHUB_STEP_SUMMARY}"
+
+          printf '%s' "${branches}" | jq -r '
+            .[] | select(.name == "main"
+              or .name == "import/stage60-wip4"
+              or .name == "import/previous-account-history"
+              or .name == "qa/stage60-build-fix"
+              or .name == "tiya-auto-maintenance"
+              or .name == "ops/15-minute-repository-monitor")
+            | "| \(.name) | \(.commit.sha[0:12]) |"
+          ' >> "${GITHUB_STEP_SUMMARY}"
+
+          echo "" >> "${GITHUB_STEP_SUMMARY}"
+          echo "### Latest GitHub Actions runs" >> "${GITHUB_STEP_SUMMARY}"
+          echo "| Workflow | Branch | Status | Conclusion | Updated (UTC) |" >> "${GITHUB_STEP_SUMMARY}"
+          echo "|---|---|---|---|---|" >> "${GITHUB_STEP_SUMMARY}"
+
+          printf '%s' "${runs}" | jq -r '
+            .workflow_runs[:20][]
+            | "| \(.name) | \(.head_branch) | \(.status) | \(.conclusion // "—") | \(.updated_at) |"
+          ' >> "${GITHUB_STEP_SUMMARY}"
+
+          echo "" >> "${GITHUB_STEP_SUMMARY}"
+          echo "This monitor is read-only: it does not modify source files, create commits, push branches, or merge pull requests." >> "${GITHUB_STEP_SUMMARY}"
