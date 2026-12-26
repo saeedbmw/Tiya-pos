@@ -102,7 +102,7 @@ public sealed class SalesService(PosDatabase database)
         if (payments.GroupBy(x => x.Method).Any(g => g.Count() > 1)) throw new InvalidOperationException("هر روش پرداخت فقط یک‌بار قابل ثبت است.");
         var invoice = $"T{DateTime.Now:yyMMddHHmmssfff}";
         using var db = database.OpenConnection(); using var tx = db.BeginTransaction();
-        if (manualReference is not null && recovery?.SourceType == "crash_snapshot")
+        if (manualReference is not null && recovery?.RequiresManagerPaymentApproval == true)
             ValidateManualPaymentRecoveryApproval(db, tx, recovery, operationKey, manualReference,
                 payments.Single(x => x.Method == "کارتخوان").AmountToman, payments, total);
         // Idempotent retry: if the previous commit succeeded but the caller did not receive
@@ -203,7 +203,8 @@ public sealed class SalesService(PosDatabase database)
             || recovery.ActorUsername.Length > 64 || recovery.ActorRole is not ("manager" or "seller")
             || recovery.SourceType is not ("saved_cart" or "crash_snapshot")
             || string.IsNullOrWhiteSpace(recovery.SourceId) || recovery.SourceId.Length > 128
-            || string.IsNullOrWhiteSpace(recovery.Reason) || recovery.Reason.Trim().Length is < 3 or > 1000)
+            || string.IsNullOrWhiteSpace(recovery.Reason) || recovery.Reason.Trim().Length is < 3 or > 1000
+            || (recovery.RequiresManagerPaymentApproval && (recovery.ActorRole != "manager" || recovery.SourceType != "crash_snapshot")))
             throw new InvalidOperationException("اطلاعات ثبت بازیابی فاکتور کامل یا معتبر نیست.");
     }
 
