@@ -37,7 +37,7 @@ public sealed class RecoveryReviewService(PosDatabase database)
 
         // Recovery review notes are scoped to unfinished sales carts only.
         // Reject other recovery payload types before writing any audit record.
-        var expectedUpdatedAt = expectedSnapshot.UpdatedAt.ToString("yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture);
+        var expectedUpdatedAt = expectedSnapshot.UpdatedAtStorage ?? expectedSnapshot.UpdatedAt.ToString("yyyy-MM-dd HH:mm:ss.fff", System.Globalization.CultureInfo.InvariantCulture);
         if (!string.Equals(operationType, expectedSnapshot.OperationType, StringComparison.Ordinal)
             || !string.Equals(payloadJson, expectedSnapshot.PayloadJson, StringComparison.Ordinal)
             || !string.Equals(updatedAt, expectedUpdatedAt, StringComparison.Ordinal))
