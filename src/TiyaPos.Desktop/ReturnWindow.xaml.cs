@@ -66,7 +66,7 @@ public partial class ReturnWindow : Window
         var exchange = _exchange.Select(x => (x.Source.VariantId, x.Source.Quantity)).ToArray();
         var method = (SettlementBox.SelectedItem as System.Windows.Controls.ComboBoxItem)?.Content?.ToString() ?? "نقدی";
         var excessMethod = ExcessSettlementBox.SelectedItem as RefundOption;
-        var excessReference = string.IsNullOrWhiteSpace(ExcessReferenceBox.Text) ? null : ExcessReferenceBox.Text.Trim();
+        var excessReference = excessMethod is null || string.IsNullOrWhiteSpace(ExcessReferenceBox.Text) ? null : ExcessReferenceBox.Text.Trim();
         try
         {
             var result = _returns.Commit(_sale.SaleId, selected, exchange, method, _operationKey, App.CurrentUser,
@@ -104,7 +104,10 @@ public partial class ReturnWindow : Window
             ? Visibility.Visible
             : Visibility.Collapsed;
         if (!excessSettlementRequired)
+        {
             ExcessSettlementBox.SelectedIndex = -1;
+            ExcessReferenceBox.Clear();
+        }
     }
     private void Close_Click(object sender, RoutedEventArgs e) => Close();
     private sealed record RefundOption(string MethodId, string Title);

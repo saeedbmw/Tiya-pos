@@ -90,11 +90,6 @@ internal static class ReturnCustomerSettlement
             payment.ExecuteNonQuery();
         }
 
-        if (allocation.ExcessToman > 0 && excessMethod is not (CreditMethod or CashMethod))
-            throw new InvalidOperationException("برای مازاد مرجوعی باید اعتبار مشتری یا بازپرداخت نقدی را انتخاب کنید.");
-        if (allocation.ExcessToman == 0 && !string.IsNullOrEmpty(excessMethod))
-            throw new InvalidOperationException("برای مرجوعی بدون مازاد، روش تسویه مازاد نباید انتخاب شود.");
-
         if (allocation.ExcessToman > 0 && excessMethodId == CustomerCreditMethodId)
         {
             using (var update = db.CreateCommand())
