@@ -603,6 +603,14 @@ var sellerReportDenied = false;
 try { _ = reportsService.GetRecoveredInvoices(todayReport, todayReport, new UserSession(sellerUserId, "qa", "QA", "seller")); }
 catch (UnauthorizedAccessException) { sellerReportDenied = true; }
 Check(sellerReportDenied, "seller cannot inspect recovered invoices through daily weekly or monthly reports");
+var sellerSummaryDenied = false;
+try { _ = reportsService.GetSummary(todayReport, todayReport, new UserSession(sellerUserId, "qa", "QA", "seller")); }
+catch (UnauthorizedAccessException) { sellerSummaryDenied = true; }
+Check(sellerSummaryDenied, "seller cannot inspect financial summary reports");
+var dailySummary = reportsService.GetSummary(todayReport, todayReport, managerAuditSession);
+var dailySalesCount = Scalar($"SELECT COUNT(*) FROM sales WHERE date(created_at)>=date('{todayReport:yyyy-MM-dd}') AND date(created_at)<date('{todayReport:yyyy-MM-dd}','+1 day')");
+Check(dailySummary.SalesCount == dailySalesCount,
+    "recovered invoice audit entries do not duplicate sales in manager daily financial totals");
 
 var approvalStockBefore = Scalar($"SELECT stock_quantity FROM variants WHERE id={id}");
 var approvalPayload = new
