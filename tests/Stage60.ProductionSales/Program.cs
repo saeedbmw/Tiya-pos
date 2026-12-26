@@ -62,6 +62,8 @@ Check(Verified("card-ok",approved)==cardInvoice,"identical approved retry return
 Check(Scalar("SELECT COUNT(*) FROM sales WHERE operation_key='card-ok'")==1,"one approved sale persisted");
 Check(Scalar($"SELECT stock_quantity FROM variants WHERE id={id}")==stock-2,"approved retries decrement stock once");
 Check(Scalar("SELECT COUNT(*) FROM sale_payments p JOIN sales s ON s.id=p.sale_id WHERE s.operation_key='card-ok'")==1,"one approved card payment persisted");
+Check(Scalar("SELECT COUNT(*) FROM sale_payments p JOIN sales s ON s.id=p.sale_id WHERE s.operation_key='card-ok' AND p.status='تأیید_الکترونیکی_کارتخوان'")==1,"verified card payment has electronic status");
+Check(Scalar("SELECT COUNT(*) FROM manual_card_sale_evidence WHERE operation_key='card-ok'")==0,"verified card payment has no manual evidence");
 Reject(()=>Verified("card-ok",Approval("card-ok",101,"sim-provider-001")),"changed approval amount rejected on retry");
 Check(Scalar("SELECT COUNT(*) FROM sales WHERE operation_key='card-ok'")==1 && Scalar($"SELECT stock_quantity FROM variants WHERE id={id}")==stock-2,"changed retry leaves committed sale unchanged");
 Check(Scalar("SELECT COUNT(*) FROM verified_card_sale_evidence WHERE operation_key='card-ok' AND provider_transaction_id='sim-provider-001' AND amount_toman=100")==1,"one durable evidence row");
@@ -136,6 +138,8 @@ var mixed=new[]{new TiyaPos.PaymentAllocation("نقدی",40),new TiyaPos.Payment
 var mixedInvoice=Manual("manual-mixed","MIXED12345",mixed);
 Check(!string.IsNullOrWhiteSpace(mixedInvoice),"mixed cash and manual card sale commits");
 Check(Scalar("SELECT COUNT(*) FROM sale_payments p JOIN sales s ON s.id=p.sale_id WHERE s.operation_key='manual-mixed'")==2,"mixed manual sale persists two payment allocations");
+Check(Scalar("SELECT COUNT(*) FROM sale_payments p JOIN sales s ON s.id=p.sale_id WHERE s.operation_key='manual-mixed' AND p.method='نقدی' AND p.status='ثبت_شده'")==1,"mixed cash allocation keeps normal status");
+Check(Scalar("SELECT COUNT(*) FROM sale_payments p JOIN sales s ON s.id=p.sale_id WHERE s.operation_key='manual-mixed' AND p.status='ثبت_دستی_بدون_تأیید_دستگاه'")==1,"mixed card allocation keeps manual status");
 Check(Scalar("SELECT COUNT(*) FROM manual_card_sale_evidence WHERE operation_key='manual-mixed' AND amount_toman=60")==1,"manual evidence records card portion only");
 var stockBeforeManualFailure=Scalar($"SELECT stock_quantity FROM variants WHERE id={id}");
 Exec($"UPDATE variants SET stock_quantity=0 WHERE id={id}");
