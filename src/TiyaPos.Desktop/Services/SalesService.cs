@@ -60,11 +60,12 @@ public sealed class SalesService(PosDatabase database)
         }
         using (var sale = db.CreateCommand())
         {
-            sale.Transaction = tx; sale.CommandText = "INSERT INTO sales(operation_key,invoice_number,subtotal_toman,discount_toman,total_toman,payment_method,received_toman,customer_id,shift_id,created_by) VALUES($key,$invoice,$sub,$discount,$total,$method,$received,$customer,$shift,$actor)";
+            sale.Transaction = tx; sale.CommandText = "INSERT INTO sales(operation_key,invoice_number,subtotal_toman,discount_toman,total_toman,payment_method,received_toman,customer_id,shift_id,created_by) VALUES($key,$invoice,$sub,$discount,$total,$method,$received,$customer,$shift,$actor); SELECT last_insert_rowid();";
             sale.Parameters.AddWithValue("$key", operationKey); sale.Parameters.AddWithValue("$invoice", invoice); sale.Parameters.AddWithValue("$sub", subtotal); sale.Parameters.AddWithValue("$discount", discountToman); sale.Parameters.AddWithValue("$total", total);
-            sale.Parameters.AddWithValue("$method", string.Join("+", payments.Select(x => x.Method))); sale.Parameters.AddWithValue("$received", payments.Where(x => x.Method != "نسیه").Sum(x => x.AmountToman)); sale.Parameters.AddWithValue("$customer", (object?)customerId ?? DBNull.Value); sale.Parameters.AddWithValue("$shift", (object?)shiftId ?? DBNull.Value); sale.Parameters.AddWithValue("$actor", createdBy); sale.ExecuteNonQuery();
+            sale.Parameters.AddWithValue("$method", string.Join("+", payments.Select(x => x.Method))); sale.Parameters.AddWithValue("$received", payments.Where(x => x.Method != "نسیه").Sum(x => x.AmountToman)); sale.Parameters.AddWithValue("$customer", (object?)customerId ?? DBNull.Value); sale.Parameters.AddWithValue("$shift", (object?)shiftId ?? DBNull.Value); sale.Parameters.AddWithValue("$actor", createdBy); saleId = Convert.ToInt64(sale.ExecuteScalar());
         }
-        var saleId = db.LastInsertRowId;
+        long saleId;
+        
         var creditAmount = payments.Where(x => x.Method == "نسیه").Sum(x => x.AmountToman);
         if (creditAmount > 0 && customerId is null) throw new InvalidOperationException("برای ثبت نسیه، ابتدا مشتری را انتخاب کنید یا بسازید.");
         if (customerId is not null)
