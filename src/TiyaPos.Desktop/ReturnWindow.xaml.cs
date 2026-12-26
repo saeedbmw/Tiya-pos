@@ -82,6 +82,16 @@ public partial class ReturnWindow : Window
         var ret = _lines.Sum(x => x.ReturnValueToman); var exchange = _exchange.Sum(x => x.Source.TotalToman); var diff = exchange-ret;
         CalculationText.Text = $"ارزش مرجوعی: {ret:N0} | ارزش جایگزین: {exchange:N0}";
         DifferenceText.Text = diff switch { > 0 => $"مابه‌التفاوت قابل دریافت: {diff:N0} تومان", < 0 => $"مبلغ قابل استرداد: {Math.Abs(diff):N0} تومان", _ => "بدون مابه‌التفاوت" };
+
+        // Ask for an excess-settlement method only when a credit-invoice return
+        // exceeds the customer's current outstanding debt after exchange value.
+        var excessSettlementRequired = _sale is { IsCreditInvoice: true } &&
+                                      ret - exchange > _sale.OutstandingDebtToman;
+        ExcessSettlementPanel.Visibility = excessSettlementRequired
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        if (!excessSettlementRequired)
+            ExcessSettlementBox.SelectedIndex = -1;
     }
     private void Close_Click(object sender, RoutedEventArgs e) => Close();
     private sealed class ExchangeItem(ExchangeLine source)
