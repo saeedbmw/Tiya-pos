@@ -15,8 +15,8 @@
 
 | کنترل | شناسه اجرای GitHub Actions | نتیجه |
 |---|---:|---|
-| Production Build و Production SQLite integration | [51995489974](https://github.com/saeedbmw/Tiya-pos/actions/runs/51995328958) | موفق |
-| Sales Simulation و Hardware Smoke Simulation | [51995489937](https://github.com/saeedbmw/Tiya-pos/actions/runs/51995328960) | موفق |
+| Production Build و Production SQLite integration | [51995489974](https://github.com/saeedbmw/Tiya-pos/actions/runs/51995489974) | موفق |
+| Sales Simulation و Hardware Smoke Simulation | [51995489937](https://github.com/saeedbmw/Tiya-pos/actions/runs/51995489937) | موفق |
 
 این نتایج فقط شواهد خودکار CI هستند؛ Hardware Smoke همچنان شبیه‌سازی است و موارد فیزیکی فهرست‌شده در بخش معیارهای پذیرش باقی‌مانده، انجام‌شده محسوب نمی‌شوند.
 
