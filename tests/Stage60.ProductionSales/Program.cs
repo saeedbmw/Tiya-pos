@@ -415,6 +415,21 @@ Check(upgradedTimestamp.UpdatedAt >= legacyTimestamp.UpdatedAt,
     "legacy recovery timestamp never moves backwards during upgrade");
 recovery.Clear("qa-legacy-timestamp-upgrade");
 
+// A wall-clock rollback must not make a new save older than its durable predecessor.
+recovery.Save("qa-clock-rollback", "sales-cart", recoveryPayload);
+Exec("UPDATE recovery_cache SET updated_at='2099-01-01 00:00:00.000' WHERE cache_key='qa-clock-rollback'");
+var futureSnapshot = recovery.Get("qa-clock-rollback")!;
+recovery.Save("qa-clock-rollback", "sales-cart", recoveryPayload);
+var afterClockRollback = recovery.Get("qa-clock-rollback")!;
+Check(afterClockRollback.UpdatedAtStorage != futureSnapshot.UpdatedAtStorage,
+    "clock rollback cannot reuse a previous recovery timestamp");
+Check(afterClockRollback.UpdatedAt > futureSnapshot.UpdatedAt,
+    "recovery timestamp remains monotonic when system clock moves backwards");
+Check(!recovery.ClearIfMatches(futureSnapshot),
+    "stale pre-rollback snapshot cannot clear the newer recovery save");
+Check(recovery.ClearIfMatches(afterClockRollback),
+    "current post-rollback recovery snapshot can be cleared");
+
 // Even an identical payload and operation type is stale if a later durable save
 // updated the snapshot timestamp after the UI selected its earlier version.
 recovery.Save("qa-timestamp-cleanup", "sales-cart", recoveryPayload);
