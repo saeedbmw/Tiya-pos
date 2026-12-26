@@ -6,17 +6,17 @@
 
 - شاخه: `qa/stage60-b3-sales-simulation`
 - محدوده فعال: Stage 60 – B3
-- آخرین commit کد/تست با CI موفق: `fba542402b47105919c1bcaeaec2301ccf74063b`
+- آخرین commit مستندشده با CI موفق: `2923747be4936896fded9d871540d13bc790492f`
 - Stage 61 تا زمان تکمیل و تأیید Stage 60 شروع نمی‌شود.
 
 ## آخرین اجرای تأییدشده CI
 
-روی commit `fba5424`، هر دو workflow با نتیجه موفق تکمیل شدند:
+روی commit `2923747`، هر دو workflow با نتیجه موفق تکمیل شدند:
 
 | کنترل | شناسه اجرای GitHub Actions | نتیجه |
 |---|---:|---|
-| Production Build و Production SQLite integration | [52009724128](https://github.com/saeedbmw/Tiya-pos/actions/runs/52009724128) | موفق |
-| Sales Simulation و Hardware Smoke Simulation | [52009724130](https://github.com/saeedbmw/Tiya-pos/actions/runs/52009724130) | موفق |
+| Production Build و Production SQLite integration | [52011884854](https://github.com/saeedbmw/Tiya-pos/actions/runs/52011884854) | موفق |
+| Sales Simulation و Hardware Smoke Simulation | [52011884788](https://github.com/saeedbmw/Tiya-pos/actions/runs/52011884788) | موفق |
 
 در اجرای Production، Restore، Build دسکتاپ و SQLite integration موفق بودند. در اجرای Sales، شبیه‌سازی فروش Stage 60 و Hardware Smoke Simulation موفق بودند. این نتایج فقط شواهد خودکار CI هستند؛ Hardware Smoke همچنان شبیه‌سازی است و موارد فیزیکی فهرست‌شده در بخش معیارهای پذیرش باقی‌مانده، انجام‌شده محسوب نمی‌شوند.
 
@@ -48,6 +48,12 @@
 - تست SQLite دو قلم با snapshot موجودی صفر یا snapshotهای متفاوت را با موجودی واقعی ۲ بررسی می‌کند: یک ردیف با تعداد ۲، مبلغ ۲۰۰ و موجودی نهایی صفر.
 - retry با ترتیب معکوس اقلام همان فاکتور را بازمی‌گرداند؛ سربرگ دوم ایجاد نمی‌شود و موجودی دوباره کم نمی‌شود.
 - کنترل موجودی واقعی پایگاه داده جایگزین اعتماد به snapshot قدیمی است. این شواهد تست خودکار هستند؛ تعامل فیزیکی WPF و چاپگر هنوز تأیید نشده است.
+
+## شواهد تکمیلی تجمیع فروش
+
+- کامیت `b2a898b`: اصلاح مقایسه ترتیب مستقل ردیف‌های فاکتور با قیمت متفاوت. Production [52011600248](https://github.com/saeedbmw/Tiya-pos/actions/runs/52011600248) و Sales [52011600307](https://github.com/saeedbmw/Tiya-pos/actions/runs/52011600307)، هر دو موفق. لاگ Production هشت بررسی قیمت متفاوت را موفق ثبت کرده است.
+- کامیت `bbb9f46`: افزودن آزمون رد تغییر واقعی قیمت و حفظ فاکتور و موجودی اصلی. Production [52011716393](https://github.com/saeedbmw/Tiya-pos/actions/runs/52011716393) و Sales [52011716444](https://github.com/saeedbmw/Tiya-pos/actions/runs/52011716444)، هر دو موفق. شواهد خودکار هستند؛ آزمون WPF و چاپگر فیزیکی همچنان باز است.
+- کامیت `2923747`: به‌روزرسانی ماتریس اعتبارسنجی و اجرای مجدد کامل CI. Production [52011884854](https://github.com/saeedbmw/Tiya-pos/actions/runs/52011884854) و Sales [52011884788](https://github.com/saeedbmw/Tiya-pos/actions/runs/52011884788)، هر دو موفق. تمام مراحل jobها از جمله Production SQLite integration، Stage60 B3 sales simulation و Hardware Smoke Simulation موفق شدند.
 
 ## شواهد خودکار CI
 
@@ -93,9 +99,3 @@ Stage 60 فقط پس از موفقیت تست‌های خودکار، آزمون
 در بررسی کامیت `090e3398`، مسیر retry فروش قبلاً ثبت‌شده، اقلام، مبالغ، مشتری و مدرک پرداخت را تطبیق می‌دهد و فاکتور اصلی را بازمی‌گرداند؛ اما شیفت و هویت فروشنده فعلی را در تطبیق retry بررسی نمی‌کند. این مشاهده تأیید مجوز دسترسی بین کاربران یا شیفت‌ها نیست.
 
 پیش از فعال‌سازی واقعی باید مدیر سیاست دسترسی را تعیین کند: بازیابی توسط فروشنده اصلی، فروشنده دیگر، یا مدیر؛ همچنین شرایط شیفت بسته و ثبت ممیزی. تا آن زمان این مورد باز است و نتیجه CI مجوز عملیات مالی یا چاپ فیزیکی محسوب نمی‌شود. آزمون مجوز بین کاربران باید پس از تعیین سیاست اضافه شود.
-
-
-## شواهد تکمیلی تجمیع فروش
-
-- کامیت `b2a898b`: اصلاح مقایسه ترتیب مستقل ردیف‌های فاکتور با قیمت متفاوت. Production [52011600248](https://github.com/saeedbmw/Tiya-pos/actions/runs/52011600248) و Sales [52011600307](https://github.com/saeedbmw/Tiya-pos/actions/runs/52011600307)، هر دو موفق. لاگ Production هشت بررسی قیمت متفاوت را موفق ثبت کرده است.
-- کامیت `bbb9f46`: افزودن آزمون رد تغییر واقعی قیمت و حفظ فاکتور و موجودی اصلی. Production [52011716393](https://github.com/saeedbmw/Tiya-pos/actions/runs/52011716393) و Sales [52011716444](https://github.com/saeedbmw/Tiya-pos/actions/runs/52011716444)، هر دو موفق. شواهد خودکار هستند؛ آزمون WPF و چاپگر فیزیکی همچنان باز است.
