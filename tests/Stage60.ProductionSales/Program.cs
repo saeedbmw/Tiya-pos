@@ -335,7 +335,7 @@ using (var details = System.Text.Json.JsonDocument.Parse(ReadReviewDetails("qa-s
     var root = details.RootElement;
     Check(root.GetProperty("cacheKey").GetString() == "qa-sales-cart", "audit details identify the exact recovery cache key");
     Check(root.GetProperty("operationType").GetString() == "sales-cart", "audit details preserve recovery operation type");
-    Check(root.GetProperty("snapshotUpdatedAt").GetString() == savedRecovery!.UpdatedAt.ToString("yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture), "audit details capture original snapshot timestamp");
+    Check(root.GetProperty("snapshotUpdatedAt").GetString() == savedRecovery!.UpdatedAtStorage, "audit details capture original snapshot timestamp");
     Check(root.GetProperty("effect").GetString() == "note_only_snapshot_unchanged", "audit details explicitly declare non-mutating review effect");
 }
 Check(Scalar("SELECT COUNT(*) FROM audit_log WHERE actor='qa' AND action='recovery_review_note'")==0, "unauthorized seller creates no recovery review audit entry");
