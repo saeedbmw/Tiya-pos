@@ -44,19 +44,25 @@ public sealed class ReturnsService(PosDatabase database)
     }
 
     public ReturnResult Commit(long saleId, IReadOnlyCollection<(long SaleLineId,int Quantity,bool Restock)> returned,
-        IReadOnlyCollection<(long VariantId,int Quantity)> exchange, string settlementMethod, string operationKey, string actor="local-operator")
+        IReadOnlyCollection<(long VariantId,int Quantity)> exchange, string settlementMethod, string operationKey, UserSession actor, string? excessMethod = null)
     {
         if (saleId <= 0) throw new InvalidOperationException("شناسه فاکتور اصلی معتبر نیست.");
         if (string.IsNullOrWhiteSpace(operationKey) || operationKey.Length > 128)
             throw new InvalidOperationException("شناسه یکتای عملیات مرجوعی الزامی است و نباید بیشتر از ۱۲۸ نویسه باشد.");
-        if (string.IsNullOrWhiteSpace(actor) || actor.Length > 128)
-            throw new InvalidOperationException("شناسه کاربر ثبت‌کننده معتبر نیست.");
+        if (actor is null || actor.UserId <= 0 || string.IsNullOrWhiteSpace(actor.Username) || actor.Username.Length > 128)
+            throw new InvalidOperationException("نشست کاربر ثبت‌کننده معتبر نیست.");
         if(returned.Count==0) throw new InvalidOperationException("حداقل یک قلم برای مرجوعی انتخاب کنید.");
         if(settlementMethod is not ("نقدی" or "کارت‌به‌کارت" or "تعویض")) throw new InvalidOperationException("روش تسویه مرجوعی معتبر نیست.");
         if(returned.Any(x=>x.SaleLineId <= 0 || x.Quantity<1) || exchange.Any(x=>x.VariantId <= 0 || x.Quantity<1)) throw new InvalidOperationException("شناسه یا تعداد کالا معتبر نیست.");
         if(returned.GroupBy(x=>x.SaleLineId).Any(g=>g.Count()>1)) throw new InvalidOperationException("هر ردیف فاکتور فقط یک‌بار در عملیات مرجوعی انتخاب شود.");
         if(exchange.GroupBy(x=>x.VariantId).Any(g=>g.Count()>1)) throw new InvalidOperationException("تنوع کالای جایگزین تکراری است؛ تعدادها را ادغام کنید.");
         using var db=database.OpenConnection(); using var tx=db.BeginTransaction();
+        using (var allocationSchema = db.CreateCommand())
+        {
+            allocationSchema.Transaction = tx;
+            allocationSchema.CommandText = "CREATE TABLE IF NOT EXISTS return_customer_allocations (return_id INTEGER PRIMARY KEY REFERENCES sales_returns(id), customer_id INTEGER NOT NULL REFERENCES customers(id), debt_before_toman INTEGER NOT NULL CHECK(debt_before_toman >= 0), debt_applied_toman INTEGER NOT NULL CHECK(debt_applied_toman >= 0), excess_method TEXT CHECK(excess_method IS NULL OR excess_method IN ('اعتبار مشتری','بازپرداخت نقدی')), excess_amount_toman INTEGER NOT NULL CHECK(excess_amount_toman >= 0), actor_user_id INTEGER NOT NULL REFERENCES app_users(id), actor_username TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)";
+            allocationSchema.ExecuteNonQuery();
+        }
         // Idempotent replay: an identical retry returns the committed result; key reuse with a changed payload is rejected.
         using (var duplicate = db.CreateCommand())
         {
@@ -93,7 +99,8 @@ public sealed class ReturnsService(PosDatabase database)
                     priorDifference > 0 ? "collect" : priorDifference < 0 ? "refund" : "balanced");
             }
         }
-        using(var exists=db.CreateCommand()) { exists.Transaction=tx; exists.CommandText="SELECT COUNT(*) FROM sales WHERE id=$id"; exists.Parameters.AddWithValue("$id",saleId); if((long)exists.ExecuteScalar()! != 1) throw new InvalidOperationException("فاکتور اصلی پیدا نشد."); }
+        long customerId = 0; bool isCreditInvoice = false;
+        using(var saleInfo=db.CreateCommand()) { saleInfo.Transaction=tx; saleInfo.CommandText="SELECT COALESCE(customer_id,0),EXISTS(SELECT 1 FROM sale_payments WHERE sale_id=sales.id AND method='نسیه' AND amount_toman>0) FROM sales WHERE id=$id"; saleInfo.Parameters.AddWithValue("$id",saleId); using var reader=saleInfo.ExecuteReader(); if(!reader.Read()) throw new InvalidOperationException("فاکتور اصلی پیدا نشد."); customerId=reader.GetInt64(0); isCreditInvoice=reader.GetInt32(1)==1; }
         long returnedValue=0, exchangeValue=0;
         var lineDetails=new List<(long LineId,long VariantId,int Qty,bool Restock,long Unit)>();
         foreach(var item in returned)
@@ -114,9 +121,28 @@ public sealed class ReturnsService(PosDatabase database)
         }
         if(exchange.Count==0 && settlementMethod=="تعویض") throw new InvalidOperationException("برای تسویه از نوع تعویض، کالای جایگزین انتخاب کنید.");
         var difference=exchangeValue-returnedValue; var direction=difference>0?"collect":difference<0?"refund":"balanced";
+        ReturnDebtAllocation? debtAllocation = null;
+        string? selectedExcessMethod = null;
+        if (difference < 0 && customerId > 0 && isCreditInvoice)
+        {
+            var debtBefore = ReturnCustomerSettlement.GetOutstandingDebt(db, tx, customerId);
+            debtAllocation = ReturnDebtAllocation.Calculate(checked(-difference), debtBefore);
+            if (debtAllocation.ExcessToman > 0)
+            {
+                if (excessMethod is not (ReturnCustomerSettlement.CreditMethod or ReturnCustomerSettlement.CashMethod))
+                    throw new InvalidOperationException("برای مازاد مرجوعی باید اعتبار مشتری یا بازپرداخت نقدی را انتخاب کنید.");
+                selectedExcessMethod = excessMethod;
+            }
+            else if (!string.IsNullOrEmpty(excessMethod))
+                throw new InvalidOperationException("برای مرجوعی بدون مازاد، روش تسویه مازاد نباید انتخاب شود.");
+        }
+        else if (!string.IsNullOrEmpty(excessMethod))
+            throw new InvalidOperationException("انتخاب روش مازاد فقط برای مرجوعی فاکتور نسیه معتبر است.");
         if(settlementMethod=="تعویض" && difference!=0) throw new InvalidOperationException("مابه‌التفاوت وجود دارد؛ برای تسویه آن نقدی یا کارت‌به‌کارت را انتخاب کنید.");
         long returnId;
-        using(var head=db.CreateCommand()) { head.Transaction=tx; head.CommandText="INSERT INTO sales_returns(operation_key,original_sale_id,returned_value_toman,exchange_value_toman,difference_toman,settlement_method,note,created_by) VALUES($key,$sale,$ret,$ex,$diff,$method,'مرجوعی/تعویض حضوری',$actor); SELECT last_insert_rowid();"; head.Parameters.AddWithValue("$key",operationKey); head.Parameters.AddWithValue("$sale",saleId); head.Parameters.AddWithValue("$ret",returnedValue); head.Parameters.AddWithValue("$ex",exchangeValue); head.Parameters.AddWithValue("$diff",difference); head.Parameters.AddWithValue("$method",settlementMethod); head.Parameters.AddWithValue("$actor",actor); returnId = Convert.ToInt64(head.ExecuteScalar()); }
+        using(var head=db.CreateCommand()) { head.Transaction=tx; head.CommandText="INSERT INTO sales_returns(operation_key,original_sale_id,returned_value_toman,exchange_value_toman,difference_toman,settlement_method,note,created_by) VALUES($key,$sale,$ret,$ex,$diff,$method,'مرجوعی/تعویض حضوری',$actor); SELECT last_insert_rowid();"; head.Parameters.AddWithValue("$key",operationKey); head.Parameters.AddWithValue("$sale",saleId); head.Parameters.AddWithValue("$ret",returnedValue); head.Parameters.AddWithValue("$ex",exchangeValue); head.Parameters.AddWithValue("$diff",difference); head.Parameters.AddWithValue("$method",settlementMethod); head.Parameters.AddWithValue("$actor",actor.Username); returnId = Convert.ToInt64(head.ExecuteScalar()); }
+        if (debtAllocation is not null)
+            ReturnCustomerSettlement.Apply(db, tx, returnId, saleId, customerId, debtAllocation, selectedExcessMethod, operationKey, actor);
         
         foreach(var item in lineDetails)
         {
@@ -130,8 +156,10 @@ public sealed class ReturnsService(PosDatabase database)
             using var ex=db.CreateCommand(); ex.Transaction=tx; ex.CommandText="INSERT INTO sales_exchange_lines(return_id,variant_id,quantity,unit_price_toman) VALUES($ret,$id,$qty,$price)"; ex.Parameters.AddWithValue("$ret",returnId); ex.Parameters.AddWithValue("$id",item.VariantId); ex.Parameters.AddWithValue("$qty",item.Quantity); ex.Parameters.AddWithValue("$price",unit); ex.ExecuteNonQuery();
             using var movement=db.CreateCommand(); movement.Transaction=tx; movement.CommandText="INSERT INTO stock_movements(variant_id,movement_type,quantity_delta,reference_type,reference_id,note) VALUES($id,'exchange_out',$delta,'return',$ret,'تحویل کالای جایگزین')"; movement.Parameters.AddWithValue("$id",item.VariantId); movement.Parameters.AddWithValue("$delta",-item.Quantity); movement.Parameters.AddWithValue("$ret",returnId); movement.ExecuteNonQuery();
         }
-        using(var settle=db.CreateCommand()) { settle.Transaction=tx; settle.CommandText="INSERT INTO return_settlements(return_id,direction,method,amount_toman) VALUES($ret,$direction,$method,$amount)"; settle.Parameters.AddWithValue("$ret",returnId); settle.Parameters.AddWithValue("$direction",direction); settle.Parameters.AddWithValue("$method",settlementMethod); settle.Parameters.AddWithValue("$amount",Math.Abs(difference)); settle.ExecuteNonQuery(); }
-        using(var audit=db.CreateCommand()) { audit.Transaction=tx; audit.CommandText="INSERT INTO audit_log(actor,action,entity_type,entity_id,details_json) VALUES($actor,'sale.return_or_exchange','sales_return',$id,$details)"; audit.Parameters.AddWithValue("$actor",actor); audit.Parameters.AddWithValue("$id",returnId.ToString()); audit.Parameters.AddWithValue("$details",System.Text.Json.JsonSerializer.Serialize(new{saleId,returnedValue,exchangeValue,difference,settlementMethod})); audit.ExecuteNonQuery(); }
+        using(var settle=db.CreateCommand()) { settle.Transaction=tx; settle.CommandText="INSERT INTO return_settlements(return_id,direction,method,amount_toman) VALUES($ret,$direction,$method,$amount)"; settle.Parameters.AddWithValue("$ret",returnId); settle.Parameters.AddWithValue("$direction",direction); settle.Parameters.AddWithValue("$method", selectedExcessMethod == ReturnCustomerSettlement.CashMethod ? "نقدی" : settlementMethod);
+            var settledAmount = debtAllocation is null ? Math.Abs(difference) : (selectedExcessMethod == ReturnCustomerSettlement.CashMethod ? debtAllocation.ExcessToman : 0L);
+            settle.Parameters.AddWithValue("$amount",settledAmount); settle.ExecuteNonQuery(); }
+        using(var audit=db.CreateCommand()) { audit.Transaction=tx; audit.CommandText="INSERT INTO audit_log(actor,action,entity_type,entity_id,details_json) VALUES($actor,'sale.return_or_exchange','sales_return',$id,$details)"; audit.Parameters.AddWithValue("$actor",actor.Username); audit.Parameters.AddWithValue("$id",returnId.ToString()); audit.Parameters.AddWithValue("$details",System.Text.Json.JsonSerializer.Serialize(new{saleId,returnedValue,exchangeValue,difference,settlementMethod})); audit.ExecuteNonQuery(); }
         tx.Commit(); return new ReturnResult(returnId,returnedValue,exchangeValue,difference,direction);
     }
 }
