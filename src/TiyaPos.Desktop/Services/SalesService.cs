@@ -59,8 +59,6 @@ public sealed class SalesService(PosDatabase database)
             throw new InvalidOperationException("پرداخت کارتخوان تا زمان اتصال و تأیید پاسخ معتبر در دسترس نیست؛ فروش ثبت نشد.");
         if (lines.Count == 0) throw new InvalidOperationException("سبد خرید خالی است.");
         ValidateRecoveryContext(recovery);
-        if (recovery is not null && !string.Equals(recovery.ActorUsername, createdBy, StringComparison.OrdinalIgnoreCase))
-            throw new UnauthorizedAccessException("کاربر ثبت‌کننده فروش با کاربر احراز هویت‌شده بازیابی مطابقت ندارد.");
         if (string.IsNullOrWhiteSpace(operationKey) || operationKey.Length > 128) throw new InvalidOperationException("شناسه یکتای عملیات فروش معتبر نیست.");
         if (payments.Count is < 1 or > 3 || payments.Any(x => x.AmountToman <= 0 || x.Method is not ("نقدی" or "کارتخوان" or "نسیه"))) throw new InvalidOperationException("روش پرداخت معتبر نیست.");
         long subtotal = 0;
@@ -233,7 +231,7 @@ public sealed class SalesService(PosDatabase database)
         using (var actor = db.CreateCommand())
         {
             actor.Transaction = tx;
-            actor.CommandText = "SELECT COUNT(*) FROM app_users WHERE id=$id AND username=$username COLLATE NOCASE AND role=$role AND is_active=1";
+            actor.CommandText = "SELECT COUNT(*) FROM app_users WHERE id=$id AND username=$username COLLATE NOCASE AND role=$role";
             actor.Parameters.AddWithValue("$id", recovery.ActorUserId);
             actor.Parameters.AddWithValue("$username", recovery.ActorUsername);
             actor.Parameters.AddWithValue("$role", recovery.ActorRole);
