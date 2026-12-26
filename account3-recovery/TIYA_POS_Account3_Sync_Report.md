@@ -256,3 +256,40 @@ This was an accidental placeholder created during the earlier DOCX import attemp
 - Desktop Release build on QA branch: **PASS, 0 warnings, 0 errors**; runtime and SQLite integration not tested.
 - Full Stage60 multi-project build: **FAIL**; exact issues summarized above.
 - Main-branch placeholder discrepancy identified and intentionally left untouched.
+
+
+## 13. Final reconciliation addendum — 2026-12-26 (authoritative update)
+
+This section supersedes earlier provisional statements in this report wherever they conflict.
+
+### 13.1 Re-opened Library inventory and archive inspection
+
+The current Library was re-listed and all eight project artifacts were materialized for byte-level inspection. The six ZIPs passed CRC/integrity checks again. The transfer package was opened, not treated as an opaque filename: it contains the authoritative 24-Dec-2026 master specification, project status, new-chat prompt, a superseded 18-Dec legacy handoff, a SHA-256 manifest, README, and an embedded Stage50 source ZIP (351,706 bytes; SHA-256 `1cad77aecded8ef2529f63bde1e24073718abe21056d9133a8785a200e24b289`). That nested Stage50 ZIP has 175 entries and passed ZIP integrity validation.
+
+The master specification and status document were read. They confirm the v1 boundaries: Windows WPF desktop, manager PWA (not native Android), local/offline-first POS, one manager and one seller, seller data restrictions, multiple payment methods and messenger reports as the only retained items from the 30-item expansion list, secrets not stored plaintext, and WOL / remote power-on prohibited. The 18-Dec handoff is explicitly superseded and must not override those decisions.
+
+### 13.2 Exact duplicate vs distinct local archives
+
+- Stage55 local ZIP: exact Git blob duplicate of the existing GitHub Stage55 archive; not re-uploaded.
+- Stage51, Stage52 and Stage53 local ZIPs: each differs from the corresponding GitHub ZIP archive. Their extracted file counts correspond to the existing historical source snapshots (154, 156 and 158 files respectively), but selected content is not identical: for example, the local Stage51 README blob differs from the archived Stage51 README; Stage52's local ROADMAP differs from the archived source ROADMAP; Stage53's local README/ROADMAP and its Stage53 sale-idempotency note are distinct from selected archived source entries. They are retained as distinct local provenance and must not be merged over the archived snapshots without a file-by-file diff.
+- Stage56 WIP4 local ZIP: distinct, older experimental WIP snapshot; not a replacement for the Stage56 history archive or Stage60 baseline. Its three WIP notes are already preserved in this recovery branch.
+- Stage50 nested ZIP: no standalone Stage50 source archive was found in the historical branch tree. Later Stage51–59 snapshots contain Stage50 documentation/verifier files, but that is not the same as preserving the original Stage50 archive.
+- Transfer package ZIP and Stage53→54 DOCX are still present in Library; neither raw binary was uploaded to GitHub in this reconciliation. The DOCX was opened and its extracted text identifies itself as a historical Stage53→54 handoff, not a current baseline.
+
+### 13.3 What was and was not transferred
+
+No additional binary archive was committed during this reconciliation. This GitHub connector can create Git blobs from base64, but its file upload path requires passing the complete binary payload; the ZIP/DOCX payloads were not sent as oversized text/base64 tool arguments. Therefore do not claim that Stage50 ZIP, local Stage51/52/53 variants, Stage56 WIP4 ZIP, transfer-package ZIP, or original DOCX have been uploaded.
+
+The three Stage56 WIP notes, account3 report, and Stage55→56 Markdown handoff remain the five verified account3 documentation artifacts already committed on this branch. The current Library report and handoff remain in Library; they were not moved because the Library listing contains no existing TIYA project folder to move them into.
+
+### 13.4 Branch and PR state
+
+- Recovery branch: `import/account3-recovery`; report update is committed only to this branch.
+- PR #2, “Remove accidental empty handoff placeholder from main”, is still OPEN and NOT MERGED. A fresh GitHub read reports `mergeable=true`, `mergeable_state=clean`, head `3837b6f60f5f3c2b898875aa3c9963f6f2436fff`, base `main`. It remains open for owner review; no merge was performed.
+- `main` was not changed by this reconciliation. No branch was deleted and no force push was used.
+
+### 13.5 Correct continuation baseline and remaining work
+
+The current repository README identifies Stage60 WIP4 as the central source baseline, not Stage50 or Stage56 WIP4. The Stage60 desktop Release build on `qa/stage60-build-fix` passed on Windows with .NET SDK 10.0.405 (0 warnings, 0 errors), but runtime/WPF launch/SQLite integration were not tested; the full multi-project Stage60 build on the maintenance branch failed as detailed above. Do not equate the desktop build with production acceptance.
+
+Remaining reconciliation work is explicit: (1) perform a member-by-member content diff for local Stage51/52/53/56 archives against the historical source snapshots; (2) preserve the unique Stage50 source archive and transfer package binaries in GitHub through a binary-capable upload path, if desired; (3) compare/import the historical DOCX as an archive artifact without creating another empty placeholder; and (4) keep the recovery branch separate until reviewed. Until these are done, the transfer is selective and documented, not a complete byte-for-byte GitHub mirror.
