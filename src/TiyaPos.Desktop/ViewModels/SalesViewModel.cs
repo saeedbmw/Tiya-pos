@@ -650,8 +650,10 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
                 Status = _manualPaymentApproved
                     ? $"مدیر پرداخت قبلی را تأیید کرده است؛ فاکتور ({Cart.Count} ردیف) آماده ثبت نهایی بدون کشیدن دوباره کارت است."
                     : _manualRecoveryNeedsReview
-                        ? $"فاکتور دارای تلاش پرداخت دستی ({Cart.Count} ردیف) بازیابی شد؛ ثبت فروش قفل است و تطبیق مدیر لازم است."
-                        : $"سبد نیمه‌تمام بازیابی شد ({Cart.Count} ردیف).";
+                        ? $"فاکتور دارای تلاش پرداخت دستی ({Cart.Count} ردیف) بازیابی شد؛ ثبت فروش تا تکمیل بررسی رسید مسدود است."
+                        : _pendingManualReference is not null
+                            ? $"فاکتور بازیابی‌شده ({Cart.Count} ردیف) با همان پرداخت دستی آماده ثبت است؛ کارتخوان را دوباره نکشید."
+                            : $"سبد نیمه‌تمام بازیابی شد ({Cart.Count} ردیف).";
                 SaveRecoverySnapshot();
             }
         }
