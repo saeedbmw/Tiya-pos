@@ -1,0 +1,1 @@
+Stage59 WIP1: durable debt-payment retry using recovery cache, same actor/customer/key/payload; manual method entry. No hardware confirmation. Other customer financial flows unchanged. Build not verified.

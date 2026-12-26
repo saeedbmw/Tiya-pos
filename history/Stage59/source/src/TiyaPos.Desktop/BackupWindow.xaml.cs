@@ -1,0 +1,45 @@
+using Microsoft.Win32;
+using System.IO;
+using System.Windows;
+using TiyaPos.Services;
+
+namespace TiyaPos;
+
+public partial class BackupWindow : Window
+{
+    private readonly BackupService _service;
+    private readonly UserSession _actor;
+    public BackupWindow(BackupService service, UserSession actor)
+    {
+        InitializeComponent(); _service = service; _actor = actor; FolderText.Text = "پوشه پیش‌فرض: " + _service.DefaultBackupDirectory; RefreshList();
+    }
+    private void RefreshList()
+    {
+        var rows = _service.ListBackups().Select(x => new BackupRow(Path.GetFileName(x.Path), x.Path, x.CreatedAt.ToString("yyyy/MM/dd HH:mm:ss"), Math.Round(x.SizeBytes / 1024d / 1024d, 2), x.IsAutomatic ? "خودکار" : "دستی")).ToList();
+        BackupGrid.ItemsSource = rows; StatusText.Text = $"تعداد نسخه‌های موجود: {rows.Count}  |  نگهداری خودکار: ۳۰ نسخه اخیر";
+    }
+    private void ManualBackup_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new SaveFileDialog { Filter = "TIYA POS Database Backup (*.db)|*.db", FileName = $"TIYA_MANUAL_{DateTime.Now:yyyyMMdd_HHmmss}.db", InitialDirectory = _service.DefaultBackupDirectory };
+        if (dialog.ShowDialog(this) != true) return;
+        try { var path = _service.CreateBackup(dialog.FileName, _actor); MessageBox.Show("نسخه پشتیبان با موفقیت ایجاد شد:\n" + path, "پشتیبان‌گیری", MessageBoxButton.OK, MessageBoxImage.Information); RefreshList(); }
+        catch (Exception ex) { MessageBox.Show("تهیه پشتیبان ناموفق بود:\n" + ex.Message, "خطا", MessageBoxButton.OK, MessageBoxImage.Error); }
+    }
+    private void Restore_Click(object sender, RoutedEventArgs e)
+    {
+        var row = BackupGrid.SelectedItem as BackupRow;
+        string? path = row?.Path;
+        if (path is null)
+        {
+            var dialog = new OpenFileDialog { Filter = "TIYA POS Database Backup (*.db)|*.db", InitialDirectory = _service.DefaultBackupDirectory };
+            if (dialog.ShowDialog(this) != true) return; path = dialog.FileName;
+        }
+        var confirm = MessageBox.Show("تمام اطلاعات فعلی با اطلاعات نسخه انتخاب‌شده جایگزین می‌شود. پیش از بازیابی، نسخه اضطراری از پایگاه داده فعلی ساخته خواهد شد.\n\nآیا ادامه می‌دهید؟", "تأیید بازیابی", MessageBoxButton.YesNo, MessageBoxImage.Warning);
+        if (confirm != MessageBoxResult.Yes) return;
+        try { _service.Restore(path, _actor); MessageBox.Show("بازیابی و بررسی سلامت پایگاه داده انجام شد. برای بارگذاری کامل اطلاعات، نرم‌افزار را ببندید و دوباره اجرا کنید.", "بازیابی موفق", MessageBoxButton.OK, MessageBoxImage.Information); RefreshList(); }
+        catch (Exception ex) { MessageBox.Show("بازیابی انجام نشد:\n" + ex.Message, "خطا", MessageBoxButton.OK, MessageBoxImage.Error); }
+    }
+    private void Refresh_Click(object sender, RoutedEventArgs e) => RefreshList();
+    private void Close_Click(object sender, RoutedEventArgs e) => Close();
+    private sealed record BackupRow(string FileName, string Path, string CreatedAt, double SizeMb, string TypeLabel);
+}

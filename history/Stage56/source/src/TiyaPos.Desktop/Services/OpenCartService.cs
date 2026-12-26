@@ -1,0 +1,76 @@
+using System.Text.Json;
+using Microsoft.Data.Sqlite;
+using TiyaPos.Models;
+
+namespace TiyaPos.Services;
+
+public sealed class OpenCartService(PosDatabase database)
+{
+    private sealed record SavedLine(long VariantId, int Quantity);
+    public sealed record OpenCartSummary(string Id, string Label, int LineCount, long DiscountToman, string UpdatedAt);
+
+    public List<OpenCartSummary> ListOpen()
+    {
+        using var db = database.OpenConnection(); using var cmd = db.CreateCommand();
+        cmd.CommandText = "SELECT id,label,cart_json,discount_toman,updated_at FROM open_carts ORDER BY updated_at DESC";
+        using var reader = cmd.ExecuteReader(); var result = new List<OpenCartSummary>();
+        while (reader.Read())
+        {
+            var saved = JsonSerializer.Deserialize<List<SavedLine>>(reader.GetString(2)) ?? [];
+            result.Add(new OpenCartSummary(reader.GetString(0), reader.GetString(1), saved.Count, reader.GetInt64(3), reader.GetString(4)));
+        }
+        return result;
+    }
+
+    public string Save(IReadOnlyCollection<CartLine> lines, long discountToman, string? existingId = null)
+    {
+        if (lines.Count == 0) throw new InvalidOperationException("سبد خالی را نمی‌توان به‌عنوان فاکتور باز ذخیره کرد.");
+        var id = existingId ?? Guid.NewGuid().ToString("N");
+        var json = JsonSerializer.Serialize(lines.Select(x => new SavedLine(x.Variant.Id, x.Quantity)));
+        using var db = database.OpenConnection();
+        using var tx = db.BeginTransaction();
+        using var cmd = db.CreateCommand(); cmd.Transaction = tx;
+        cmd.CommandText = "INSERT INTO open_carts(id,label,cart_json,discount_toman,updated_at) VALUES($id,$label,$json,$discount,CURRENT_TIMESTAMP) ON CONFLICT(id) DO UPDATE SET cart_json=excluded.cart_json,discount_toman=excluded.discount_toman,updated_at=CURRENT_TIMESTAMP";
+        cmd.Parameters.AddWithValue("$id", id); cmd.Parameters.AddWithValue("$label", $"فاکتور باز {DateTime.Now:HH:mm}");
+        cmd.Parameters.AddWithValue("$json", json); cmd.Parameters.AddWithValue("$discount", discountToman); cmd.ExecuteNonQuery();
+        using var audit = db.CreateCommand(); audit.Transaction = tx;
+        audit.CommandText = "INSERT INTO audit_log(actor,action,entity_type,entity_id,details_json) VALUES('local-operator','cart.saved','open_cart',$id,$details)";
+        audit.Parameters.AddWithValue("$id", id); audit.Parameters.AddWithValue("$details", "{\"lineCount\":" + lines.Count + "}"); audit.ExecuteNonQuery();
+        tx.Commit(); return id;
+    }
+
+    public (string Id, List<CartLine> Lines, long Discount)? LoadLatest()
+    {
+        var latest = ListOpen().FirstOrDefault();
+        return latest is null ? null : Load(latest.Id);
+    }
+
+    public (string Id, List<CartLine> Lines, long Discount)? Load(string id)
+    {
+        using var db = database.OpenConnection(); using var cmd = db.CreateCommand();
+        cmd.CommandText = "SELECT id,cart_json,discount_toman FROM open_carts WHERE id=$id";
+        cmd.Parameters.AddWithValue("$id", id);
+        using var reader = cmd.ExecuteReader(); if (!reader.Read()) return null;
+        var savedId = reader.GetString(0); var saved = JsonSerializer.Deserialize<List<SavedLine>>(reader.GetString(1)) ?? [];
+        var discount = reader.GetInt64(2); reader.Close();
+        var lines = new List<CartLine>();
+        foreach (var item in saved)
+        {
+            using var find = db.CreateCommand();
+            find.CommandText = "SELECT v.id,p.id,p.name,v.barcode,v.size,v.color,v.sale_price_toman,v.stock_quantity FROM variants v JOIN products p ON p.id=v.product_id WHERE v.id=$id AND v.is_active=1 AND p.is_active=1";
+            find.Parameters.AddWithValue("$id", item.VariantId);
+            using var r = find.ExecuteReader(); if (!r.Read()) continue;
+            var variant = new ProductVariant(r.GetInt64(0), r.GetInt64(1), r.GetString(2), r.GetString(3), r.IsDBNull(4) ? null : r.GetString(4), r.IsDBNull(5) ? null : r.GetString(5), r.GetInt64(6), r.GetInt32(7));
+            if (variant.StockQuantity > 0) lines.Add(new CartLine { Variant = variant, Quantity = Math.Min(item.Quantity, variant.StockQuantity) });
+        }
+        return (savedId, lines, discount);
+    }
+
+    public void Delete(string id)
+    {
+        using var db = database.OpenConnection(); using var tx = db.BeginTransaction();
+        using var cmd = db.CreateCommand(); cmd.Transaction = tx; cmd.CommandText = "DELETE FROM open_carts WHERE id=$id"; cmd.Parameters.AddWithValue("$id", id); cmd.ExecuteNonQuery();
+        using var audit = db.CreateCommand(); audit.Transaction = tx; audit.CommandText = "INSERT INTO audit_log(actor,action,entity_type,entity_id) VALUES('local-operator','cart.resumed','open_cart',$id)"; audit.Parameters.AddWithValue("$id", id); audit.ExecuteNonQuery();
+        tx.Commit();
+    }
+}

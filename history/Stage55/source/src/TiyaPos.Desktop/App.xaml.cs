@@ -1,0 +1,29 @@
+using System.Windows;
+using TiyaPos.Services;
+using TiyaPos.Configuration;
+
+namespace TiyaPos;
+
+public partial class App : Application
+{
+    public static PosDatabase Database { get; private set; } = null!;
+    public static AuthService Auth { get; private set; } = null!;
+    public static UserSession CurrentUser { get; private set; } = null!;
+    public static FeatureProfile Features { get; private set; } = null!;
+
+    protected override void OnStartup(StartupEventArgs e)
+    {
+        base.OnStartup(e);
+        Features = FeatureProfile.Load();
+        Database = new PosDatabase();
+        Database.Initialize();
+        Auth = new AuthService(Database);
+        var login = new LoginWindow(Auth);
+        if (!Auth.HasAnyUser()) login.ShowBootstrap = true;
+        if (login.ShowDialog() != true || login.AuthenticatedSession is null) { Shutdown(); return; }
+        CurrentUser = login.AuthenticatedSession;
+        try { new BackupService(Database).CreateAutomaticDailyBackup(); } catch { /* startup must remain available; backup status is shown in manager panel */ }
+        ShutdownMode = ShutdownMode.OnMainWindowClose;
+        var main = new MainWindow(); MainWindow = main; main.Show();
+    }
+}
