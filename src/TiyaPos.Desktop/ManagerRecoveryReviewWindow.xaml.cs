@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using TiyaPos.Services;
+using TiyaPos.ViewModels;
 
 namespace TiyaPos;
 
