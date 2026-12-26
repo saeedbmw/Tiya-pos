@@ -265,8 +265,9 @@ public sealed class SalesService(PosDatabase database)
         using var cmd = db.CreateCommand(); cmd.Transaction = tx;
         cmd.CommandText = "SELECT payload_json FROM recovery_cache WHERE cache_key=$key AND operation_type='sales-cart'";
         cmd.Parameters.AddWithValue("$key", cacheKey);
-        var payload = Convert.ToString(cmd.ExecuteScalar());
-        if (payload is null) return false; // Ordinary crash recovery may start a new payment attempt.
+        var raw = cmd.ExecuteScalar();
+        if (raw is null || raw is DBNull) return false; // Ordinary crash recovery may start a new payment attempt.
+        var payload = Convert.ToString(raw) ?? "";
         try
         {
             using var json = System.Text.Json.JsonDocument.Parse(payload);
