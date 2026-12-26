@@ -66,7 +66,7 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
         AddProductCommand = new RelayCommand(p => ChooseVariant((ProductGroup)p!));
         IncreaseCommand = new RelayCommand(p => ChangeQuantity((CartLine)p!, 1));
         DecreaseCommand = new RelayCommand(p => ChangeQuantity((CartLine)p!, -1));
-        RemoveCommand = new RelayCommand(p => { if (_pendingManualReference is not null) { Status = "پس از تأیید پرداخت کارتخوان، تغییر اقلام فاکتور مجاز نیست."; return; } Cart.Remove((CartLine)p!); RefreshTotals(); });
+        RemoveCommand = new RelayCommand(p => { if (_manualRecoveryNeedsReview || _pendingManualReference is not null) { Status = "فاکتور دارای پرداخت دستی قبلی قفل است؛ تغییر اقلام مجاز نیست."; return; } Cart.Remove((CartLine)p!); RefreshTotals(); });
         CheckoutCashCommand = new RelayCommand(_ => OpenPaymentDialog());
         SuspendCartCommand = new RelayCommand(_ => SuspendCart(), _ => Cart.Count > 0);
         ResumeCartCommand = new RelayCommand(_ => ResumeSelectedCart());
@@ -143,7 +143,7 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
 
     private void SuspendCart()
     {
-        if (_pendingManualReference is not null) { Status = "فاکتوری که پرداخت کارتخوان آن تأیید شده قابل تعلیق نیست؛ ابتدا همان فاکتور را ثبت کنید."; return; }
+        if (_manualRecoveryNeedsReview || _pendingManualReference is not null) { Status = "فاکتور دارای پرداخت دستی قبلی قابل تعلیق نیست؛ ابتدا همان فاکتور را تعیین تکلیف کنید."; return; }
         try
         {
             _openCartId = _openCarts.Save(Cart.ToArray(), Discount, _openCartId);
@@ -162,7 +162,7 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
 
     private void ResumeSelectedCart()
     {
-        if (_pendingManualReference is not null) { Status = "تا تعیین تکلیف پرداخت دستی کارتخوان، بازیابی فاکتور دیگری مجاز نیست."; return; }
+        if (_manualRecoveryNeedsReview || _pendingManualReference is not null) { Status = "تا تعیین تکلیف پرداخت دستی قبلی، بازیابی فاکتور دیگری مجاز نیست."; return; }
         try
         {
             if (SelectedOpenCart is null) { Status = "فاکتور بازی وجود ندارد."; return; }
@@ -183,6 +183,7 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
 
     private void SelectCustomer()
     {
+        if (_manualRecoveryNeedsReview || _pendingManualReference is not null) { Status = "تا تعیین تکلیف پرداخت دستی قبلی، تغییر مشتری فاکتور مجاز نیست."; return; }
         var dialog = new CustomerWindow(_customerService, App.CurrentUser, _recovery) { Owner = Application.Current.MainWindow };
         if (dialog.ShowDialog() == true) { SelectedCustomer = dialog.SelectedCustomer; SaveRecoverySnapshot(); Status = SelectedCustomer is null ? "فروش بدون اتصال به مشتری انجام می‌شود." : $"مشتری {SelectedCustomer.FullName} انتخاب شد."; }
     }
@@ -199,6 +200,7 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
 
     private void Checkout(IReadOnlyList<PaymentAllocation> payments)
     {
+        if (_manualRecoveryNeedsReview) { Status = "پرداخت قبلی نیازمند رسیدگی است؛ ثبت فروش مسدود است."; return; }
         string? committedInvoice = null;
         try
         {
@@ -288,7 +290,12 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
         if (_restoringRecovery) return;
         try
         {
-            if (Cart.Count == 0) { _recovery.Clear(_recoveryKey); return; }
+            if (Cart.Count == 0)
+            {
+                // An empty in-memory cart must never erase evidence of a previously attested manual payment.
+                if (_pendingManualReference is null && !_manualRecoveryNeedsReview) _recovery.Clear(_recoveryKey);
+                return;
+            }
             var payload = new SalesRecoveryPayload(Cart.Select(x => new RecoveryLine(x.Variant.Id, x.Quantity)).ToList(), Discount, _operationKey, SelectedCustomer?.Id, _pendingManualReference, _pendingManualAmount);
             _recovery.Save(_recoveryKey, "sales-cart", payload);
         }
@@ -302,7 +309,20 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
         try
         {
             var payload = _recovery.Deserialize<SalesRecoveryPayload>(snapshot);
-            if (payload is null || payload.Lines.Count == 0) { _recovery.Clear(_recoveryKey); return; }
+            if (payload is null) { _manualRecoveryNeedsReview = true; Status = "اطلاعات بازیابی قابل خواندن نیست؛ برای جلوگیری از ثبت فروش تکراری، فروش مسدود شد."; return; }
+            if (payload.Lines.Count == 0)
+            {
+                if (!string.IsNullOrWhiteSpace(payload.PendingManualReference))
+                {
+                    _pendingManualReference = payload.PendingManualReference;
+                    _pendingManualAmount = payload.PendingManualAmount;
+                    _manualRecoveryNeedsReview = true;
+                    Status = "پرداخت دستی قبلی ثبت شده اما اقلام فاکتور در اطلاعات بازیابی وجود ندارد؛ فروش مسدود و اطلاعات حفظ شد.";
+                    MessageBox.Show(Status, "تطبیق پرداخت", MessageBoxButton.OK, MessageBoxImage.Warning);
+                }
+                else _recovery.Clear(_recoveryKey);
+                return;
+            }
             var hasPendingManualPayment = !string.IsNullOrWhiteSpace(payload.PendingManualReference);
             var answer = MessageBox.Show(
                 hasPendingManualPayment
@@ -342,6 +362,7 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
             {
                 if (hasPendingManualPayment)
                 {
+                    _manualRecoveryNeedsReview = true;
                     Status = "پرداخت دستی قبلی نیازمند رسیدگی است؛ اطلاعات بازیابی حفظ شده و ثبت فروش جدید مسدود است.";
                     MessageBox.Show(Status, "نیاز به رسیدگی پرداخت", MessageBoxButton.OK, MessageBoxImage.Warning);
                 }
