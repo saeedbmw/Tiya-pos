@@ -10,7 +10,7 @@
     <Grid Grid.Row="1"><Grid.ColumnDefinitions><ColumnDefinition Width="1.15*"/><ColumnDefinition Width="12"/><ColumnDefinition Width="0.85*"/></Grid.ColumnDefinitions>
       <Border Grid.Column="0" Background="White" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="14" Padding="12">
         <DockPanel><TextBlock DockPanel.Dock="Top" Text="اقلام فاکتور اصلی — تعداد مرجوعی و وضعیت بازگشت به انبار را مشخص کنید" FontWeight="SemiBold" Margin="0,0,0,10"/>
-          <DataGrid x:Name="ReturnGrid" AutoGenerateColumns="False" CanUserAddRows="False" HeadersVisibility="Column" IsReadOnly="False" SelectionMode="Single">
+          <DataGrid x:Name="ReturnGrid" AutoGenerateColumns="False" CanUserAddRows="False" HeadersVisibility="Column" IsReadOnly="False" SelectionMode="Single" CellEditEnding="ReturnGrid_CellEditEnding">
             <DataGrid.Columns><DataGridTextColumn Header="کالا" Binding="{Binding ProductName}" IsReadOnly="True" Width="*"/><DataGridTextColumn Header="رنگ/سایز" Binding="{Binding VariantLabel}" IsReadOnly="True" Width="150"/><DataGridTextColumn Header="فروخته" Binding="{Binding SoldQuantity}" IsReadOnly="True" Width="65"/><DataGridTextColumn Header="قبلاً مرجوع" Binding="{Binding AlreadyReturned}" IsReadOnly="True" Width="85"/><DataGridTextColumn Header="تعداد برگشتی" Binding="{Binding ReturnQuantity, UpdateSourceTrigger=PropertyChanged}" Width="85"/><DataGridCheckBoxColumn Header="سالم و قابل فروش" Binding="{Binding Restock}" Width="100"/></DataGrid.Columns>
           </DataGrid>
         </DockPanel>
