@@ -113,7 +113,7 @@ WIP4 is incrementally different from Stage55; this does not prove WIP4 is newer 
 - ZIP archives integrity-checked: **6/6 PASS**.
 - Requested branches found: **5/5**, plus `main` and the ops monitor branch.
 - Recovery branch created: **yes**, from `import/stage60-wip4`.
-- Verified valid project artifacts transferred: **0** at report creation.
+- Verified documentation files transferred: **2** (this report and the historical Stage55→Stage56 handoff); source ZIPs and loose source-code files transferred: **0**.
 - Branches deleted / force pushes / main writes: **0**.
 - .NET Release build: **not run** (SDK unavailable).
 - Python Stage56 math tests: **4 passed**.
