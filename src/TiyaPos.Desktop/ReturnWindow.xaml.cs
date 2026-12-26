@@ -71,6 +71,12 @@ public partial class ReturnWindow : Window
         }
         catch (Exception ex) { MessageBox.Show(ex.Message, "ثبت ناموفق", MessageBoxButton.OK, MessageBoxImage.Warning); }
     }
+    private void ReturnGrid_CellEditEnding(object sender, System.Windows.Controls.DataGridCellEditEndingEventArgs e)
+    {
+        // Let the binding commit ReturnQuantity before recalculating the preview.
+        Dispatcher.BeginInvoke(new Action(RefreshCalculation), System.Windows.Threading.DispatcherPriority.Background);
+    }
+
     private void RefreshCalculation()
     {
         var ret = _lines.Sum(x => x.ReturnValueToman); var exchange = _exchange.Sum(x => x.Source.TotalToman); var diff = exchange-ret;
