@@ -27,7 +27,7 @@ db.Initialize();
 long Scalar(string sql) { using var c=db.OpenConnection(); using var q=c.CreateCommand(); q.CommandText=sql; return Convert.ToInt64(q.ExecuteScalar()); }
 void Exec(string sql) { using var c=db.OpenConnection(); using var q=c.CreateCommand(); q.CommandText=sql; q.ExecuteNonQuery(); }
 void Check(bool ok,string name) { if(!ok) throw new Exception("FAIL: "+name); Console.WriteLine("PASS | "+name); }
-void Reject(Action a,string name) { try { a(); } catch(InvalidOperationException) { Check(true,name); return; } throw new Exception("FAIL: "+name); }
+void Reject(Action a,string name) { try { a(); } catch(InvalidOperationException) { Check(true,name); return; } throw new Exception("FAIL: "+name); }\nvoid RejectType<T>(Action a,string name) where T:Exception { try { a(); } catch(T) { Check(true,name); return; } throw new Exception("FAIL: "+name); }
 
 // Recovery line normalization: duplicate variants must be combined before stock validation.
 var normalizedRecoveryLines = SalesRecoveryLinePolicy.Normalize(new[] { (VariantId: 7L, Quantity: 2), (VariantId: 7L, Quantity: 3), (VariantId: 8L, Quantity: 1) });
@@ -200,6 +200,18 @@ var recoveryPayload = new RecoveryTestPayload(new[] { new RecoveryTestLine(id, 2
 recovery.Save("qa-sales-cart", "sales-cart", recoveryPayload);
 var savedRecovery = recovery.Get("qa-sales-cart");
 Check(savedRecovery is not null && savedRecovery.OperationType == "sales-cart", "unfinished sales cart snapshot is persisted");
+var reviewService = new RecoveryReviewService(db);
+var sellerSession = new UserSession(1, "qa", "QA", "seller");
+var managerSession = new UserSession(2, "manager-qa", "مدیر آزمون", "manager");
+RejectType<UnauthorizedAccessException>(() => reviewService.RecordReviewNote(sellerSession, "qa-sales-cart", "بررسی اولیه توسط فروشنده"), "seller cannot append manager recovery review note");
+RejectType<ArgumentException>(() => reviewService.RecordReviewNote(managerSession, "qa-sales-cart", "   "), "blank manager review note rejected");
+Reject(() => reviewService.RecordReviewNote(managerSession, "missing-recovery", "این عملیات دیگر وجود ندارد"), "review note rejects missing recovery snapshot");
+reviewService.RecordReviewNote(managerSession, "qa-sales-cart", "رسید بررسی شد؛ نیازمند تطبیق نهایی مدیر است.");
+Check(Scalar("SELECT COUNT(*) FROM audit_log WHERE actor='manager-qa' AND action='recovery_review_note' AND entity_type='recovery_snapshot' AND entity_id='qa-sales-cart'")==1, "manager recovery note is appended to audit log with manager identity");
+Check(Scalar("SELECT COUNT(*) FROM audit_log WHERE actor='qa' AND action='recovery_review_note'")==0, "unauthorized seller creates no recovery review audit entry");
+Check(recovery.Get("qa-sales-cart")?.PayloadJson == savedRecovery!.PayloadJson, "audit-only manager note leaves recovery snapshot payload unchanged");
+Check(Scalar("SELECT COUNT(*) FROM audit_log WHERE entity_id='qa-sales-cart' AND details_json LIKE '%note_only_snapshot_unchanged%'")==1, "audit record explicitly states that note did not change recovery snapshot");
+
 var restoredRecovery = recovery.Deserialize<RecoveryTestPayload>(savedRecovery!);
 Check(restoredRecovery is not null && restoredRecovery.Lines.Length == 2 && restoredRecovery.Lines[0].Quantity == 2 && restoredRecovery.DiscountToman == 50 && restoredRecovery.OperationKey == "recover-operation-001" && restoredRecovery.CustomerId == 42 && restoredRecovery.PendingManualReference == "AB12-3456" && restoredRecovery.PendingManualAmount == 100, "unfinished sales cart snapshot deserializes with pending manual card reference and amount");
 
