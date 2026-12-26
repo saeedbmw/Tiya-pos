@@ -377,6 +377,18 @@ var staleCleanupSnapshot = savedRecovery!;
 Check(recovery.ClearIfMatches(staleCleanupSnapshot) == false, "stale cleanup cannot erase a newer cart snapshot");
 Check(recovery.Get("qa-sales-cart")?.PayloadJson == System.Text.Json.JsonSerializer.Serialize(changedRecovery), "newer cart snapshot survives stale cleanup");
 
+// Corrupt recovery timestamps must fail closed instead of being silently exposed as DateTime.MinValue.
+recovery.Save("qa-corrupt-timestamp", "sales-cart", recoveryPayload);
+Exec("UPDATE recovery_cache SET updated_at='not-a-timestamp' WHERE cache_key='qa-corrupt-timestamp'");
+RejectType<InvalidDataException>(() => recovery.Get("qa-corrupt-timestamp"),
+    "recovery Get rejects malformed persisted timestamp");
+RejectType<InvalidDataException>(() => recovery.ListPending(),
+    "manager pending list rejects malformed persisted timestamp");
+Exec("UPDATE recovery_cache SET updated_at=CURRENT_TIMESTAMP WHERE cache_key='qa-corrupt-timestamp'");
+Check(recovery.Get("qa-corrupt-timestamp") is not null,
+    "recovery timestamp can be read after data repair");
+recovery.Clear("qa-corrupt-timestamp");
+
 // Even an identical payload and operation type is stale if a later durable save
 // updated the snapshot timestamp after the UI selected its earlier version.
 recovery.Save("qa-timestamp-cleanup", "sales-cart", recoveryPayload);
