@@ -26,6 +26,12 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Stage61 restore failed" }
           dotnet build ./src/TiyaPos.Desktop/TiyaPos.Desktop.csproj --configuration Release --no-restore
           if ($LASTEXITCODE -ne 0) { throw "Stage61 build failed" }
+      - name: Run Stage61 debt allocation tests
+        if: github.ref == 'refs/heads/feature/stage61-credit-return-ledger'
+        shell: pwsh
+        run: |
+          dotnet test ./tests/TiyaPos.Stage61.Tests/TiyaPos.Stage61.Tests.csproj --configuration Release
+          if ($LASTEXITCODE -ne 0) { throw "Stage61 tests failed" }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
