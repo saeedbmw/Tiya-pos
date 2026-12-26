@@ -77,4 +77,28 @@ Reject(()=>Verified("card-rollback",Approval("card-rollback",100,"sim-provider-r
 Check(Scalar("SELECT COUNT(*) FROM sales WHERE operation_key='card-rollback'")==0 && Scalar("SELECT COUNT(*) FROM verified_card_sale_evidence WHERE operation_key='card-rollback'")==0,"failed sale rolls back header and evidence");
 Exec($"UPDATE variants SET stock_quantity={stock-3} WHERE id={id}");
 Check(!string.IsNullOrWhiteSpace(Verified("card-rollback",Approval("card-rollback",100,"sim-provider-rollback"))),"rolled-back evidence can be retried after stock recovery");
+// Exercise the actual post-commit receipt seam with a recording callback, never a physical printer.
+var receiptMethod=typeof(SalesService).GetMethod("CommitVerifiedCardSaleWithReceipt",BindingFlags.Instance|BindingFlags.NonPublic)!;
+string WithReceipt(string key, VerifiedCardApproval approval, Action<string> callback)
+{
+    try { return (string)receiptMethod.Invoke(service,new object?[]{new[]{line},0,card,key,approval,null,shift,"qa",callback})!; }
+    catch(TargetInvocationException ex) { throw ex.InnerException!; }
+}
+var issued=new List<string>();
+Reject(()=>WithReceipt("receipt-decline",Approval("receipt-decline",99,"sim-receipt-decline"),issued.Add),"invalid approval cannot issue receipt");
+Check(issued.Count==0 && Scalar("SELECT COUNT(*) FROM sales WHERE operation_key='receipt-decline'")==0,"rejected sale has no receipt callback or sale");
+var receiptInvoice=WithReceipt("receipt-ok",Approval("receipt-ok",100,"sim-receipt-ok"),i=>{
+    Check(Scalar($"SELECT COUNT(*) FROM sales WHERE invoice_number='{i}'")==1 && Scalar("SELECT COUNT(*) FROM verified_card_sale_evidence WHERE operation_key='receipt-ok'")==1,"receipt callback observes committed sale and evidence");
+    issued.Add(i);
+});
+Check(issued.Count==1 && issued[0]==receiptInvoice,"successful receipt receives committed invoice");
+Reject(()=>WithReceipt("receipt-ok",Approval("receipt-ok",100,"sim-receipt-changed"),issued.Add),"changed retry cannot issue receipt");
+Check(issued.Count==1,"rejected retry does not invoke receipt");
+var retriedReceipt=WithReceipt("receipt-ok",Approval("receipt-ok",100,"sim-receipt-ok"),issued.Add);
+Check(retriedReceipt==receiptInvoice && issued.Count==2 && issued[1]==receiptInvoice,"identical retry reissues same invoice to callback");
+Reject(()=>WithReceipt("receipt-failure",Approval("receipt-failure",100,"sim-receipt-failure"),_=>throw new InvalidOperationException("simulated printer failure")),"receipt callback failure reported");
+Check(Scalar("SELECT COUNT(*) FROM sales WHERE operation_key='receipt-failure'")==1,"receipt failure does not roll back committed sale");
+var recovered=new List<string>();
+WithReceipt("receipt-failure",Approval("receipt-failure",100,"sim-receipt-failure"),recovered.Add);
+Check(recovered.Count==1 && Scalar("SELECT COUNT(*) FROM sales WHERE operation_key='receipt-failure'")==1,"receipt retry recovers without duplicate sale");
 Console.WriteLine("Production SQLite verified-card gate integration passed with simulated evidence only. No provider authentication or receipt printing tested.");
