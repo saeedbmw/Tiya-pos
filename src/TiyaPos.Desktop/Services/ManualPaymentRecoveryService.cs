@@ -18,7 +18,7 @@ public sealed record ManualPaymentRecoveryApproval(
     DateTime ApprovedAt)
 {
     public SaleRecoveryContext RecoveryContext => new(
-        ManagerUserId, ManagerUsername, "manager", "crash_snapshot", CacheKey, ReviewNote);
+        ManagerUserId, ManagerUsername, "manager", "crash_snapshot", CacheKey, ReviewNote, true);
 }
 
 /// <summary>
