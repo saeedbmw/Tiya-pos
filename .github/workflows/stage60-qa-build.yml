@@ -18,6 +18,11 @@ jobs:
         run: |
           & ./scripts/verify_stage60_release.ps1
           if ($LASTEXITCODE -ne 0) { throw "QA build failed" }
+      - name: Run SQLite initialization smoke test
+        shell: pwsh
+        run: |
+          dotnet run --project tests/Stage60.DatabaseSmoke/Stage60.DatabaseSmoke.csproj --configuration Release
+          if ($LASTEXITCODE -ne 0) { throw "Stage60 SQLite smoke test failed" }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
