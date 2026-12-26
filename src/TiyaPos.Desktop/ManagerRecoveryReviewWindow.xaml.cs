@@ -84,7 +84,12 @@ public sealed class ManagerRecoveryReviewWindow : Window
     {
         if (_items.SelectedIndex < 0 || _items.SelectedIndex >= _snapshots.Count) return;
         var snapshot = _snapshots[_items.SelectedIndex];
+        var previousCacheKey = _selectedSnapshot?.CacheKey;
         _selectedSnapshot = snapshot;
+        // A draft note belongs to exactly one selected recovery operation. Never carry it
+        // across a selection change where it could be accidentally attached to another sale.
+        if (!string.Equals(previousCacheKey, snapshot.CacheKey, StringComparison.Ordinal))
+            _reviewNote.Clear();
         var output = new StringBuilder();
         output.AppendLine("شناسه ذخیره: " + snapshot.CacheKey);
         output.AppendLine("نوع عملیات: " + snapshot.OperationType);
