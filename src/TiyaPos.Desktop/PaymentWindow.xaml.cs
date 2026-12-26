@@ -39,7 +39,7 @@ public partial class PaymentWindow : Window
         {
             if (character is >= '۰' and <= '۹') normalized.Append((char)('0' + character - '۰'));
             else if (character is >= '٠' and <= '٩') normalized.Append((char)('0' + character - '٠'));
-            else if (character is ',' or '٬' or ' ' or '\\u00A0') continue;
+            else if (character is ',' or '٬' || char.IsWhiteSpace(character)) continue;
             else normalized.Append(character);
         }
         if (normalized.Length == 0) { value = 0; return true; }
