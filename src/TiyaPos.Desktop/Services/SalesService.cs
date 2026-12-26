@@ -43,7 +43,7 @@ public sealed class SalesService(PosDatabase database)
         // Re-read durable evidence after commit, before handing the invoice to the receipt layer.
         using var db = database.OpenConnection();
         using var cmd = db.CreateCommand();
-        cmd.CommandText = "SELECT COUNT(*) FROM sales s JOIN verified_card_sale_evidence e ON e.sale_id=s.id WHERE s.operation_key=$op AND s.invoice_number=$invoice AND e.operation_key=$op AND e.provider_transaction_id=$provider AND e.amount_toman=$amount";
+        cmd.CommandText = "SELECT COUNT(*) FROM sales s JOIN verified_card_sale_evidence e ON e.sale_id=s.id WHERE s.operation_key=$op AND s.invoice_number=$invoice AND e.operation_key=$op AND e.provider_transaction_id=$provider COLLATE NOCASE AND e.amount_toman=$amount";
         cmd.Parameters.AddWithValue("$op", operationKey);
         cmd.Parameters.AddWithValue("$invoice", invoice);
         cmd.Parameters.AddWithValue("$provider", approval.ProviderTransactionId);
