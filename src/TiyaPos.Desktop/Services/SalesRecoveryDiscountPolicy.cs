@@ -9,7 +9,7 @@ public static class SalesRecoveryDiscountPolicy
     public static long Restore(long savedDiscountToman, long subtotalToman, bool pendingManualPayment)
     {
         if (subtotalToman < 0)
-            throw new ArgumentOutOfRangeException(nameof(subtotalToman));
+            throw new InvalidOperationException("Recovered invoice subtotal is invalid.");
 
         if (pendingManualPayment)
         {
