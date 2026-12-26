@@ -1,0 +1,27 @@
+name: Stage61 credit return build
+on:
+  push:
+    branches:
+      - feature/stage61-credit-return-ledger
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Verify Stage60 baseline before Stage61 changes
+        shell: pwsh
+        run: |
+          & ./scripts/verify_stage60_release.ps1
+          if ($LASTEXITCODE -ne 0) { throw "Stage61 baseline build failed" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: stage61-credit-return-build-logs
+          path: artifacts/stage60-wip4/
+          if-no-files-found: warn
