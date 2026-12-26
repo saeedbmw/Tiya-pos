@@ -6,17 +6,17 @@
 
 - شاخه: `qa/stage60-b3-sales-simulation`
 - محدوده فعال: Stage 60 – B3
-- آخرین commit کد/تست با CI موفق: `57b6a2a8c6124a99c294507376708d785ce67676`
+- آخرین commit کد/تست با CI موفق: `fba542402b47105919c1bcaeaec2301ccf74063b`
 - Stage 61 تا زمان تکمیل و تأیید Stage 60 شروع نمی‌شود.
 
 ## آخرین اجرای تأییدشده CI
 
-روی commit `c157c066`، هر دو workflow با نتیجه موفق تکمیل شدند:
+روی commit `fba5424`، هر دو workflow با نتیجه موفق تکمیل شدند:
 
 | کنترل | شناسه اجرای GitHub Actions | نتیجه |
 |---|---:|---|
-| Production Build و Production SQLite integration | [52004308584](https://github.com/saeedbmw/Tiya-pos/actions/runs/52004308584) | موفق |
-| Sales Simulation و Hardware Smoke Simulation | [52004308537](https://github.com/saeedbmw/Tiya-pos/actions/runs/52004308537) | موفق |
+| Production Build و Production SQLite integration | [52009724128](https://github.com/saeedbmw/Tiya-pos/actions/runs/52009724128) | موفق |
+| Sales Simulation و Hardware Smoke Simulation | [52009724130](https://github.com/saeedbmw/Tiya-pos/actions/runs/52009724130) | موفق |
 
 در اجرای Production، Restore، Build دسکتاپ و SQLite integration موفق بودند. در اجرای Sales، شبیه‌سازی فروش Stage 60 و Hardware Smoke Simulation موفق بودند. این نتایج فقط شواهد خودکار CI هستند؛ Hardware Smoke همچنان شبیه‌سازی است و موارد فیزیکی فهرست‌شده در بخش معیارهای پذیرش باقی‌مانده، انجام‌شده محسوب نمی‌شوند.
 
@@ -39,6 +39,15 @@
 ## اعتبارسنجی صدور رسید پس از ثبت فروش
 
 روی commit `57b6a2a`، هر دو workflow موفق شدند: [Production](https://github.com/saeedbmw/Tiya-pos/actions/runs/52006633108) و [Sales](https://github.com/saeedbmw/Tiya-pos/actions/runs/52006633129). تست Production تأیید کرد که نبود callback صدور رسید با ArgumentNullException پیش از ثبت فروش رد می‌شود و هیچ رکورد فروش یا مدرک پرداخت الکترونیکی برای آن عملیات ایجاد نمی‌شود. همچنین شکست callback پس از ثبت، فروش را حذف نمی‌کند و retry همان عملیات فاکتور موجود را بدون ایجاد فروش تکراری بازیابی می‌کند. callback آزمایشی چاپگر واقعی نیست و این شواهد مجوز بازیابی بین کاربران یا تأیید سخت‌افزار محسوب نمی‌شوند.
+
+## تجمیع فروش در یک فاکتور
+
+روی commit `fba5424`، هر دو workflow موفق شدند: [Production](https://github.com/saeedbmw/Tiya-pos/actions/runs/52009724128) و [Sales](https://github.com/saeedbmw/Tiya-pos/actions/runs/52009724130).
+
+- اقلام هم‌کالا با قیمت واحد یکسان در ثبت نهایی به یک ردیف تجمیع می‌شوند؛ مقدار جمع می‌شود و یک سربرگ فروش ایجاد می‌شود.
+- تست SQLite دو قلم با snapshot موجودی صفر یا snapshotهای متفاوت را با موجودی واقعی ۲ بررسی می‌کند: یک ردیف با تعداد ۲، مبلغ ۲۰۰ و موجودی نهایی صفر.
+- retry با ترتیب معکوس اقلام همان فاکتور را بازمی‌گرداند؛ سربرگ دوم ایجاد نمی‌شود و موجودی دوباره کم نمی‌شود.
+- کنترل موجودی واقعی پایگاه داده جایگزین اعتماد به snapshot قدیمی است. این شواهد تست خودکار هستند؛ تعامل فیزیکی WPF و چاپگر هنوز تأیید نشده است.
 
 ## شواهد خودکار CI
 
