@@ -5,6 +5,9 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: stage61-credit-return-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   verify:
     runs-on: windows-latest
