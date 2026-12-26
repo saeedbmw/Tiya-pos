@@ -106,6 +106,9 @@ var recovered=new List<string>();
 WithReceipt("receipt-failure",Approval("receipt-failure",100,"sim-receipt-failure"),recovered.Add);
 Check(recovered.Count==1 && Scalar("SELECT COUNT(*) FROM sales WHERE operation_key='receipt-failure'")==1,"receipt retry recovers without duplicate sale");
 // Manual terminal fallback: operator attestation, not provider authentication.
+// Seed independent stock capacity after the preceding receipt scenarios consumed inventory.
+Exec($"UPDATE variants SET stock_quantity=10 WHERE id={id}");
+Check(Scalar($"SELECT stock_quantity FROM variants WHERE id={id}")==10,"manual scenarios start with sufficient stock");
 string Manual(string key,string reference,IReadOnlyList<TiyaPos.PaymentAllocation>? allocations=null) =>
  service.CommitManualCardSale(new[]{line},0,allocations??card,key,reference,null,shift,"qa");
 Reject(()=>Manual("manual-blank","  "),"manual blank reference rejected");
@@ -113,7 +116,7 @@ Reject(()=>Manual("manual-short","12"),"manual short reference rejected");
 Reject(()=>Manual("manual-invalid","ABC/123"),"manual invalid characters rejected");
 Reject(()=>Manual("manual-zero","ABC123",new[]{new TiyaPos.PaymentAllocation("کارتخوان",0)}),"manual zero amount rejected");
 Reject(()=>Manual("manual-wrong-total","ABC123",wrongAmount),"manual wrong invoice total rejected");
-Reject(()=>Manual("manual-no-shift","ABC123",card),"manual invalid amount rejected before persistence");
+Reject(()=>service.CommitManualCardSale(new[]{line},0,card,"manual-no-shift","ABC123",null,null,"qa"),"manual missing shift rejected before persistence");
 Check(Scalar("SELECT COUNT(*) FROM sales WHERE operation_key LIKE 'manual-%'")==0,"invalid manual attempts leave no sales");
 var manualInvoice=Manual("manual-ok"," ab12-3456 ");
 Check(!string.IsNullOrWhiteSpace(manualInvoice),"manual operator attestation commits invoice");
