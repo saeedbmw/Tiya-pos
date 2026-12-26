@@ -355,15 +355,17 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
                 _pendingManualAmount = payload.PendingManualAmount;
                 if (payload.PendingManualAmount is null or <= 0 || string.IsNullOrWhiteSpace(_pendingManualReference) || _pendingManualReference.Length is < 4 or > 64 || _pendingManualReference.Any(ch => !char.IsAsciiLetterOrDigit(ch) && ch != '-'))
                 {
+                    // Keep the original cart visible for manager reconciliation. The lock remains
+                    // active, so this incomplete attempt can never be checked out or swiped again.
                     _manualRecoveryNeedsReview = true;
-                    Status = "اطلاعات مبلغ یا شماره پیگیری پرداخت دستی معتبر نیست؛ برای جلوگیری از ثبت اشتباه، فروش مسدود و اطلاعات بازیابی حفظ شد.";
-                    MessageBox.Show(Status, "تطبیق پرداخت", MessageBoxButton.OK, MessageBoxImage.Warning);
-                    return;
+                    Status = "پرداخت کارتخوان شروع شده اما مبلغ یا شماره پیگیری معتبر و کامل نیست؛ فاکتور برای تطبیق مدیر بازیابی می‌شود و ثبت فروش مسدود می‌ماند.";
                 }
             }
             var answer = MessageBox.Show(
                 hasPendingManualPayment
-                    ? "برای این فاکتور پرداخت دستی کارتخوان با رسید موفق ثبت شده است. برای جلوگیری از دریافت دوباره وجه، بازیابی این فاکتور اجباری است و نمی‌توان آن را رد یا حذف کرد. آیا ادامه می‌دهید؟"
+                    ? (_manualRecoveryNeedsReview
+                        ? "برای این فاکتور یک تلاش پرداخت دستی کارتخوان ثبت شده اما اطلاعات رسید کامل یا معتبر نیست. مبلغ و اقلام فاکتور برای تطبیق مدیر بازیابی می‌شوند؛ دوباره کارت نکشید. بازیابی اجباری است و ثبت فروش تا تعیین تکلیف مسدود می‌ماند. ادامه می‌دهید؟"
+                        : "برای این فاکتور پرداخت دستی کارتخوان با رسید موفق ثبت شده است. برای جلوگیری از دریافت دوباره وجه، بازیابی این فاکتور اجباری است و نمی‌توان آن را رد یا حذف کرد. آیا ادامه می‌دهید؟")
                     : "یک سبد فروش نیمه‌تمام از اجرای قبلی پیدا شد. آیا بازیابی شود؟",
                 "بازیابی عملیات نیمه‌تمام",
                 hasPendingManualPayment ? MessageBoxButton.OK : MessageBoxButton.YesNo,
@@ -406,7 +408,13 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
                 }
                 else { _recovery.Clear(_recoveryKey); Status = "سبد قبلی قابل بازیابی نبود؛ کالاها ممکن است غیرفعال یا ناموجود شده باشند."; }
             }
-            else { Status = $"سبد نیمه‌تمام بازیابی شد ({Cart.Count} ردیف)."; SaveRecoverySnapshot(); }
+            else
+            {
+                Status = _manualRecoveryNeedsReview
+                    ? $"فاکتور دارای تلاش پرداخت دستی ({Cart.Count} ردیف) بازیابی شد؛ ثبت فروش قفل است و تطبیق مدیر لازم است."
+                    : $"سبد نیمه‌تمام بازیابی شد ({Cart.Count} ردیف).";
+                SaveRecoverySnapshot();
+            }
         }
         catch (Exception ex)
         {
