@@ -167,20 +167,33 @@ Exec($"UPDATE variants SET stock_quantity={stockBeforeManualFailure} WHERE id={i
 Check(!string.IsNullOrWhiteSpace(Manual("manual-stock-failure","STOCK12345")),"manual sale recovers after stock restoration");
 // Durable unfinished-cart recovery: persist, reload, reserve safely, and clear explicitly.
 var recovery = new RecoveryCacheService(db);
-var recoveryPayload = new RecoveryTestPayload(new[] { new RecoveryTestLine(id, 2), new RecoveryTestLine(id + 1, 1) }, 50);
+var recoveryPayload = new RecoveryTestPayload(new[] { new RecoveryTestLine(id, 2), new RecoveryTestLine(id + 1, 1) }, 50, "recover-operation-001");
 recovery.Save("qa-sales-cart", "sales-cart", recoveryPayload);
 var savedRecovery = recovery.Get("qa-sales-cart");
 Check(savedRecovery is not null && savedRecovery.OperationType == "sales-cart", "unfinished sales cart snapshot is persisted");
 var restoredRecovery = recovery.Deserialize<RecoveryTestPayload>(savedRecovery!);
-Check(restoredRecovery is not null && restoredRecovery.Lines.Length == 2 && restoredRecovery.Lines[0].Quantity == 2 && restoredRecovery.DiscountToman == 50, "unfinished sales cart snapshot deserializes with quantities and discount");
-Check(!recovery.TryReserve("qa-sales-cart", "sales-cart", new RecoveryTestPayload(Array.Empty<RecoveryTestLine>(), 0)), "reservation cannot overwrite an existing unfinished cart");
+Check(restoredRecovery is not null && restoredRecovery.Lines.Length == 2 && restoredRecovery.Lines[0].Quantity == 2 && restoredRecovery.DiscountToman == 50 && restoredRecovery.OperationKey == "recover-operation-001", "unfinished sales cart snapshot deserializes with quantities and discount");
+Check(!recovery.TryReserve("qa-sales-cart", "sales-cart", new RecoveryTestPayload(Array.Empty<RecoveryTestLine>(), 0, "other-operation")), "reservation cannot overwrite an existing unfinished cart");
 Check(recovery.Get("qa-sales-cart")?.PayloadJson == savedRecovery!.PayloadJson, "failed reservation preserves existing recovery snapshot");
-var changedRecovery = new RecoveryTestPayload(new[] { new RecoveryTestLine(id, 3) }, 25);
+var changedRecovery = new RecoveryTestPayload(new[] { new RecoveryTestLine(id, 3) }, 25, "recover-operation-002");
 recovery.Save("qa-sales-cart", "sales-cart", changedRecovery);
 Check(recovery.ClearIfMatches("qa-sales-cart", "sales-cart", recoveryPayload) == false, "stale cleanup cannot erase a newer cart snapshot");
 Check(recovery.Get("qa-sales-cart")?.PayloadJson == System.Text.Json.JsonSerializer.Serialize(changedRecovery), "newer cart snapshot survives stale cleanup");
 Check(recovery.ClearIfMatches("qa-sales-cart", "sales-cart", changedRecovery), "matching completed cart snapshot can be cleared");
 Check(recovery.Get("qa-sales-cart") is null, "completed cart snapshot is removed");
+
+// Simulate process loss after a committed sale but before clearing the cart recovery snapshot.
+var recoverySaleLine = new CartLine { Variant = new ProductVariant(id,1,"QA","TIYA-DEMO-001",null,null,100,10) };
+var recoverySaleKey = "recovery-committed-sale";
+var recoverySaleInvoice = service.CommitSale(new[] { recoverySaleLine }, 0, cash, recoverySaleKey, null, shift, "qa");
+recovery.Save("qa-crash-cart", "sales-cart", new RecoveryTestPayload(new[] { new RecoveryTestLine(id, 1) }, 0, recoverySaleKey));
+var crashSnapshot = recovery.Get("qa-crash-cart")!;
+var crashPayload = recovery.Deserialize<RecoveryTestPayload>(crashSnapshot)!;
+var retryInvoice = service.CommitSale(new[] { recoverySaleLine }, 0, cash, crashPayload.OperationKey!, null, shift, "qa");
+Check(retryInvoice == recoverySaleInvoice, "recovered operation key returns original committed invoice after simulated crash");
+Check(Scalar("SELECT COUNT(*) FROM sales WHERE operation_key='recovery-committed-sale'") == 1, "crash recovery retry cannot duplicate committed sale");
+Check(Scalar($"SELECT stock_quantity FROM variants WHERE id={id}") == 9, "crash recovery retry cannot decrement stock twice");
+recovery.Clear("qa-crash-cart");
 
 // Re-initialize the production database as a fresh application start would; durable manual and verified evidence must survive.
 var manualEvidenceBeforeRestart=Scalar("SELECT COUNT(*) FROM manual_card_sale_evidence");
@@ -193,4 +206,4 @@ Check(Scalar("SELECT COUNT(*) FROM sales")==salesBeforeRestart,"database re-init
 Console.WriteLine("Production SQLite sales, payment, amount parsing, and recovery-cache tests passed. WPF interaction and physical hardware are not exercised.");
 
 sealed record RecoveryTestLine(long VariantId, int Quantity);
-sealed record RecoveryTestPayload(RecoveryTestLine[] Lines, long DiscountToman);
+sealed record RecoveryTestPayload(RecoveryTestLine[] Lines, long DiscountToman, string? OperationKey = null);
