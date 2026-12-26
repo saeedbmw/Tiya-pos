@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 
@@ -32,19 +31,8 @@ public partial class PaymentWindow : Window
         UpdateAllocated();
     }
 
-    private static bool TryParse(TextBox box, out long value)
-    {
-        var normalized = new StringBuilder(box.Text.Length);
-        foreach (var character in box.Text.Trim())
-        {
-            if (character is >= '۰' and <= '۹') normalized.Append((char)('0' + character - '۰'));
-            else if (character is >= '٠' and <= '٩') normalized.Append((char)('0' + character - '٠'));
-            else if (character is ',' or '٬' || char.IsWhiteSpace(character)) continue;
-            else normalized.Append(character);
-        }
-        if (normalized.Length == 0) { value = 0; return true; }
-        return long.TryParse(normalized.ToString(), NumberStyles.None, CultureInfo.InvariantCulture, out value);
-    }
+    private static bool TryParse(TextBox box, out long value) =>
+        TiyaPos.Services.PaymentAmountParser.TryParse(box.Text, out value);
 
     private void UpdateAllocated()
     {
