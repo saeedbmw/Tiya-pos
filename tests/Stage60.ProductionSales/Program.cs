@@ -1,6 +1,24 @@
 using TiyaPos.Models;
 using TiyaPos.Services;
 
+// Payment amount parser: execute the exact production parser without WPF interaction.
+void Amount(string? input, bool expectedValid, long expectedValue, string name)
+{
+    var valid = PaymentAmountParser.TryParse(input, out var value);
+    Check(valid == expectedValid && (!valid || value == expectedValue), name);
+}
+Amount("۱۲۳۴۵", true, 12345, "Persian digits parsed");
+Amount("١٢٣٤٥", true, 12345, "Arabic-Indic digits parsed");
+Amount("12,345", true, 12345, "Western grouped amount parsed");
+Amount("۱۲٬۳۴۵", true, 12345, "Persian grouped amount parsed");
+Amount("  ۱۲ ۳۴۵  ", true, 12345, "whitespace ignored");
+Amount("", true, 0, "empty amount defaults to zero");
+Amount(null, true, 0, "null amount defaults to zero");
+Amount("-1", false, 0, "negative amount rejected");
+Amount("12.5", false, 0, "decimal amount rejected");
+Amount("۱۲x", false, 0, "alphabetic amount rejected");
+Amount("9223372036854775808", false, 0, "long overflow rejected");
+
 var folder = Path.Combine(Path.GetTempPath(), "tiya-stage60-" + Guid.NewGuid());
 Directory.CreateDirectory(folder);
 Environment.SetEnvironmentVariable("TIYA_DB_PATH", Path.Combine(folder, "test.db"));
