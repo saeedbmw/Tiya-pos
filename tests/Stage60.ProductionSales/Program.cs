@@ -153,6 +153,9 @@ Reject(()=>WithReceipt("receipt-ok",Approval("receipt-ok",100,"sim-receipt-chang
 Check(issued.Count==1,"rejected retry does not invoke receipt");
 var retriedReceipt=WithReceipt("receipt-ok",Approval("receipt-ok",100,"sim-receipt-ok"),issued.Add);
 Check(retriedReceipt==receiptInvoice && issued.Count==2 && issued[1]==receiptInvoice,"identical retry reissues same invoice to callback");
+var caseReceipt=WithReceipt("receipt-ok",Approval("receipt-ok",100,"SIM-RECEIPT-OK"),issued.Add);
+Check(caseReceipt==receiptInvoice && issued.Count==3 && issued[2]==receiptInvoice,"case-insensitive evidence retry reissues the same invoice");
+Check(Scalar("SELECT COUNT(*) FROM sales WHERE operation_key='receipt-ok'")==1,"case-insensitive receipt retry creates no duplicate sale");
 Reject(()=>WithReceipt("receipt-failure",Approval("receipt-failure",100,"sim-receipt-failure"),_=>throw new InvalidOperationException("simulated printer failure")),"receipt callback failure reported");
 Check(Scalar("SELECT COUNT(*) FROM sales WHERE operation_key='receipt-failure'")==1,"receipt failure does not roll back committed sale");
 var recovered=new List<string>();
