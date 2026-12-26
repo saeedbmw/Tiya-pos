@@ -472,8 +472,8 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
                 _pendingManualReference = payload.PendingManualReference?.Trim().ToUpperInvariant();
                 _pendingManualAmount = payload.PendingManualAmount;
                 // A seller-entered receipt reference is an attestation, not provider verification.
-                // Until the manager's recovery decision policy is approved and implemented,
-                // every recovered manual-payment attempt must remain blocked from checkout.
+                // Every recovered manual-payment attempt remains blocked until an immutable,
+                // manager-authenticated approval is recorded for this exact snapshot.
                 if (!_manualPaymentApproved)
                 {
                     _manualRecoveryNeedsReview =
