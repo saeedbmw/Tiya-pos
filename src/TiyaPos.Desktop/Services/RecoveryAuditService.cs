@@ -10,8 +10,9 @@ public sealed record RecoveredInvoiceRow(
 /// <summary>Read-only searchable history of invoices committed from recovered carts.</summary>
 public sealed class RecoveryAuditService(PosDatabase database)
 {
-    public IReadOnlyList<RecoveredInvoiceRow> Search(string? searchText = null, int limit = 500)
+    public IReadOnlyList<RecoveredInvoiceRow> Search(UserSession actor, string? searchText = null, int limit = 500)
     {
+        if (actor is null || !actor.IsManager) throw new UnauthorizedAccessException("سوابق فاکتورهای بازیابی‌شده فقط برای مدیر مجاز است.");
         var query = (searchText ?? "").Trim();
         using var db = database.OpenConnection();
         using var cmd = db.CreateCommand();
