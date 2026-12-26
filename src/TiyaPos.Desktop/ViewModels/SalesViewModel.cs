@@ -242,14 +242,13 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
                     confirm.Click += (_, _) => { if (confirmed.IsChecked == true && !string.IsNullOrWhiteSpace(referenceBox.Text)) dialog.DialogResult = true; };
                     if (dialog.ShowDialog() != true)
                     {
-                        // No receipt was attested; clear the durable in-flight marker.
-                        _pendingManualAmount = null;
+                        // Closing this dialog does NOT prove that the terminal transaction failed.
+                        // Keep the durable amount-only marker and require manager reconciliation;
+                        // clearing it here could allow a second swipe after a successful first swipe.
+                        _manualRecoveryNeedsReview = true;
                         if (!SaveRecoverySnapshot())
-                        {
-                            _manualRecoveryNeedsReview = true;
-                            throw new InvalidOperationException("لغو پرداخت انجام شد اما پاک‌سازی وضعیت پرداخت در حال انجام ذخیره نشد؛ برای جلوگیری از ثبت اشتباه، فروش تا بررسی مدیر مسدود شد.");
-                        }
-                        return;
+                            throw new InvalidOperationException("پنجره پرداخت بسته شد، اما وضعیت تلاش کارتخوان برای بازیابی ذخیره نشد. فروش در همین اجرا قفل شد؛ کارت را دوباره نکشید و فوراً با مدیر تطبیق دهید.");
+                        throw new InvalidOperationException("پنجره پرداخت بسته شد و نتیجه تراکنش کارتخوان مشخص نیست. وضعیت پرداخت حفظ شد؛ کارت را دوباره نکشید و ابتدا رسید یا گردش حساب را با مدیر تطبیق دهید.");
                     }
                     manualReference = referenceBox.Text;
                     _pendingManualReference = manualReference.Trim().ToUpperInvariant();
