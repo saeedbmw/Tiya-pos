@@ -48,3 +48,18 @@ The historical ZIP binaries remain in ChatGPT Library; they have not yet been up
 3. Resolve the early Greek-name mapping and the Stage25 duplicate by comparing internal manifests and hashes.
 4. Locate or reconstruct Stage58 only from a real source artifact; do not infer it from adjacent versions.
 5. Compare Stage60 WIP4 against the Stage59 candidate by source-tree diff before selecting `source/latest/`.
+
+
+## Stage57 → Stage59 source-level comparison (verified 2026-12-26)
+Both Library archives were materialized and CRC-tested. The Stage59 outer transfer ZIP contains a 173-entry inner candidate ZIP; its SHA-256 is `ab33ebe80366037c26111eef3ace0cbc2cefe5f5ae7ddd5db9ca64a6065b9365`. The Stage57 ZIP has 187 archive entries and 165 normalized source files; Stage59 has 173 normalized source files.
+- Added: 8 files.
+- Removed: 0 files.
+- Changed: 8 files.
+- The exact file list and Stage59 handoff are stored in `history/Stage59/TIYA_POS_Project_Handoff_Stage59.md`.
+- Test report summary: `history/Stage59/TEST_REPORT_SUMMARY.md`.
+
+### App.xaml.cs identity check
+The Git blob SHA computed from Stage57 and Stage59 bytes is `cdc653003612082465d717fc1c16b3f6cbd08cd5`, exactly matching the blob SHA returned by GitHub for `src/TiyaPos.Desktop/App.xaml.cs` on `import/stage60-wip4`. Thus the file contents in Stage57, Stage59 and the Stage60 branch match byte-for-byte. The same path does not exist on `main`; no comparison with a main-branch source file is possible.
+
+### Stage59 report caveat
+The raw test report contains repeated Spreadsheet runtime warmup errors during Python startup (`Element ordering requires an owning element collection`), while each stage verifier still reports exit=0 and the declared PASS totals. This should be documented rather than silently omitted. No .NET build or WPF runtime test is established.
