@@ -46,3 +46,21 @@ The Stage57 archive, Stage59 candidate archive, and Stage60 WIP4 branch file con
 - The mismatch may cause the importer to reject the archive. Actual ZIP bytes have not yet been independently hashed.
 - The write-enabled workflow was inspected but not dispatched or modified.
 - Full audit: `history/Stage60/IMPORT_AUDIT.md`.
+
+
+## Independent regression run (2026-12-26)
+The Stage59 candidate was extracted and its latest-stage verifiers were independently executed with Python 3.13.5:
+- Stage57: 31/31 PASS
+- Stage58: 15/15 PASS
+- Stage59: 8/8 PASS
+- Total: 54/54 PASS
+
+Selected earlier regression scripts also exposed issues:
+- Stage24: 16/17 (PWA-served assets mismatch)
+- Stage36: 12/13 (served assets synchronization)
+- Stage37 and Stage38: verifier references missing `src/TiyaPos.WakeGateway/Program.cs`
+- Stage40: 12/13 (manager WebSocket active-device check)
+- Stage42: 15/17 (wake manager WebSocket tracking and authorization recheck)
+Other selected scripts passed: Stage20, 29, 39, 41, 43, 46, 48, 51, 52, 55, 56. See `history/Stage59/INDEPENDENT_TEST_RUN_2026-12-26.md` for details and scope interpretation.
+
+A local Git CLI import bundle for original Stage51–57 and Stage59 archives has been prepared because the current GitHub connector cannot upload binary Library files directly. The bundle is not itself a GitHub commit; its included PowerShell script performs hash validation, source extraction, commit and push from an authenticated local clone. Stage58 remains absent.
