@@ -254,7 +254,7 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
     }
 
     private sealed record RecoveryLine(long VariantId, int Quantity);
-    private sealed record SalesRecoveryPayload(List<RecoveryLine> Lines, long DiscountToman);
+    private sealed record SalesRecoveryPayload(List<RecoveryLine> Lines, long DiscountToman, string? OperationKey = null);
 
     private void SaveRecoverySnapshot()
     {
@@ -262,7 +262,7 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
         try
         {
             if (Cart.Count == 0) { _recovery.Clear(_recoveryKey); return; }
-            var payload = new SalesRecoveryPayload(Cart.Select(x => new RecoveryLine(x.Variant.Id, x.Quantity)).ToList(), Discount);
+            var payload = new SalesRecoveryPayload(Cart.Select(x => new RecoveryLine(x.Variant.Id, x.Quantity)).ToList(), Discount, _operationKey);
             _recovery.Save(_recoveryKey, "sales-cart", payload);
         }
         catch (Exception ex) { Status = "ذخیره موقت عملیات ناموفق بود: " + ex.Message; }
@@ -278,6 +278,10 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
             if (payload is null || payload.Lines.Count == 0) { _recovery.Clear(_recoveryKey); return; }
             var answer = MessageBox.Show("یک سبد فروش نیمه‌تمام از اجرای قبلی پیدا شد. آیا بازیابی شود؟", "بازیابی عملیات نیمه‌تمام", MessageBoxButton.YesNo, MessageBoxImage.Question);
             if (answer != MessageBoxResult.Yes) { _recovery.Clear(_recoveryKey); return; }
+            // Reuse the original idempotency key after a crash. If the sale committed
+            // before the recovery cache was cleared, retry returns that invoice instead
+            // of creating a second sale or decrementing stock again.
+            if (!string.IsNullOrWhiteSpace(payload.OperationKey)) _operationKey = payload.OperationKey;
             _restoringRecovery = true;
             using var db = _database.OpenConnection();
             foreach (var line in payload.Lines)
