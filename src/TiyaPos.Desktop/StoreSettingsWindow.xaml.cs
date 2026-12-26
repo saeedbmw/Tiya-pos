@@ -70,7 +70,12 @@ public partial class StoreSettingsWindow : Window
         if (!int.TryParse(LowStockBox.Text, out var threshold)) { StatusText.Text = "آستانه موجودی باید عدد صحیح باشد."; return; }
         try
         {
-            var settings = new StoreSettings(StoreNameBox.Text, ReceiptTitleBox.Text, "تومان", threshold, true, true, true);
+            // Preserve the existing legacy payment toggles; dynamic methods are managed separately.
+            // Replacing these values with hard-coded true would silently re-enable options on every save.
+            var current = _service.Load();
+            var settings = new StoreSettings(
+                StoreNameBox.Text, ReceiptTitleBox.Text, "تومان", threshold,
+                current.CashEnabled, current.CardEnabled, current.DebtEnabled);
             _service.Save(settings, _user.Username, _loadedRevision);
             StatusText.Text = "تنظیمات با موفقیت ذخیره شد.";
             LoadSettings();
