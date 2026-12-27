@@ -14,6 +14,7 @@ try {
 "@ | Set-Content (Join-Path $temp 'Smoke.csproj')
     @'
 using TiyaPos.Services;
+using Microsoft.Data.Sqlite;
 var db = new PosDatabase();
 db.Initialize();
 var auth = new AuthService(db);
