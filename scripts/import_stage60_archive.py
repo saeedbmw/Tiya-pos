@@ -22,6 +22,8 @@ SKIP = {
     "src/TiyaPos.Desktop/Models/ReturnModels.cs",
     "src/TiyaPos.Desktop/Services/ReturnsService.cs",
     "src/TiyaPos.ManagerApi/Program.cs",
+    "src/TiyaPos.ManagerApi/TiyaPos.ManagerApi.csproj",
+    "src/TiyaPos.ManagerApi/Services/DeviceAuthorizationOutboxWorker.cs",
 }
 PATCH_FILES = {"SalesService.cs", "ShiftService.cs", "ReportsService.cs", "InventoryService.cs"}
 def patched(path, data):
