@@ -30,7 +30,7 @@ while (!shutdown.IsCancellationRequested)
 {
     try
     {
-        await RunConnectionAsync(config, localHttp, remoteInput, shutdown.Token);
+        await RunConnectionAsync(config, localHttp, remoteInput, powerManagement, shutdown.Token);
         delaySeconds = 2;
     }
     catch (OperationCanceledException) when (shutdown.IsCancellationRequested) { break; }
@@ -47,7 +47,7 @@ while (!shutdown.IsCancellationRequested)
 }
 Console.WriteLine("TIYA Relay Agent stopped.");
 
-static async Task RunConnectionAsync(RelayAgentConfig config, HttpClient localHttp, RemoteInputService? remoteInput, CancellationToken cancellationToken)
+static async Task RunConnectionAsync(RelayAgentConfig config, HttpClient localHttp, RemoteInputService? remoteInput, PowerManagementService? powerManagement, CancellationToken cancellationToken)
 {
     using var socket = new ClientWebSocket();
     socket.Options.AddSubProtocol("tiya-relay.v1");
