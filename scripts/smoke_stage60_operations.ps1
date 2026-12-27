@@ -1,0 +1,188 @@
+param([string]$Root = (Split-Path -Parent $PSScriptRoot))
+$ErrorActionPreference = 'Stop'
+$temp = Join-Path ([IO.Path]::GetTempPath()) ("tiya-operations-smoke-" + [guid]::NewGuid())
+$old = $env:TIYA_DB_PATH
+try {
+    New-Item -ItemType Directory -Force $temp | Out-Null
+    $env:TIYA_DB_PATH = Join-Path $temp 'operations.db'
+    $project = (Join-Path $Root 'src/TiyaPos.Desktop/TiyaPos.Desktop.csproj').Replace('&','&amp;')
+    @"
+<Project Sdk="Microsoft.NET.Sdk">
+<PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0-windows</TargetFramework><ImplicitUsings>enable</ImplicitUsings></PropertyGroup>
+<ItemGroup><ProjectReference Include="$project" /></ItemGroup>
+</Project>
+"@ | Set-Content (Join-Path $temp 'OperationsSmoke.csproj')
+    @'
+using TiyaPos;
+using TiyaPos.Models;
+using TiyaPos.Services;
+
+static void Require(bool value, string message)
+{
+    if (!value) throw new Exception(message);
+}
+static void Expect<T>(Action action, string message) where T : Exception
+{
+    try { action(); }
+    catch (T) { return; }
+    throw new Exception(message);
+}
+static long Scalar(PosDatabase db, string sql)
+{
+    using var c = db.OpenConnection();
+    using var cmd = c.CreateCommand();
+    cmd.CommandText = sql;
+    return Convert.ToInt64(cmd.ExecuteScalar());
+}
+static string ScalarText(PosDatabase db, string sql)
+{
+    using var c = db.OpenConnection();
+    using var cmd = c.CreateCommand();
+    cmd.CommandText = sql;
+    return Convert.ToString(cmd.ExecuteScalar()) ?? "";
+}
+
+var db = new PosDatabase();
+db.Initialize();
+var auth = new AuthService(db);
+auth.CreateInitialManager("admin", "مدیر", "test-password-123");
+var manager = auth.Authenticate("admin", "test-password-123").Session!;
+Require(manager.IsManager, "Manager session not created.");
+
+var inventory = new InventoryService(db);
+var supplierId = inventory.AddSupplier("تأمین‌کننده تست", "09120000001", "smoke");
+var variantId = inventory.AddProduct("کالای آزمون عملیات", "تست", "TIYA-OPS-001", "۶ سال", "آبی", 1000, 400, 10, 3);
+var purchaseLines = new[] { new PurchaseLineInput(variantId, 5, 500) };
+var receiptId = inventory.ReceivePurchase(supplierId, "INV-OPS-001", purchaseLines, "خرید آزمون", "purchase-op-001", manager.Username);
+Require(receiptId > 0, "Purchase receipt was not created.");
+Require(inventory.Search("TIYA-OPS-001").Single().Stock == 15, "Purchase did not increase stock.");
+Require(inventory.SupplierBalance(supplierId) == 2500, "Supplier purchase balance is incorrect.");
+var retryReceiptId = inventory.ReceivePurchase(supplierId, "INV-OPS-001", purchaseLines, "خرید آزمون", "purchase-op-001", manager.Username);
+Require(retryReceiptId == receiptId && inventory.Search("TIYA-OPS-001").Single().Stock == 15, "Purchase retry duplicated stock.");
+Expect<InvalidOperationException>(
+    () => inventory.ReceivePurchase(supplierId, "INV-OPS-001", new[] { new PurchaseLineInput(variantId, 6, 500) }, "خرید آزمون", "purchase-op-001", manager.Username),
+    "Purchase operation key accepted different content.");
+
+inventory.RecordSupplierPayment(supplierId, 1000, "نقدی", null, null, null, "پرداخت بخشی", manager.Username);
+Require(inventory.SupplierBalance(supplierId) == 1500, "Supplier payment balance is incorrect.");
+Expect<InvalidOperationException>(
+    () => inventory.RecordSupplierPayment(supplierId, 2000, "نقدی", null, null, null, "بیش از بدهی", manager.Username),
+    "Supplier overpayment was accepted.");
+Require(inventory.SupplierBalance(supplierId) == 1500, "Rejected supplier payment changed the balance.");
+
+var shiftService = new ShiftService(db);
+var shiftId = shiftService.OpenShift(manager, 10000, "شیفت آزمون");
+Require(shiftService.GetOpenShiftId(manager.UserId) == shiftId, "Open shift was not found.");
+var customerService = new CustomerService(db);
+var customerId = customerService.Save("09120000002", "مشتری آزمون");
+var row = inventory.Search("TIYA-OPS-001").Single();
+var variant = new ProductVariant(row.VariantId, row.ProductId, row.ProductName, row.Barcode, row.Size, row.Color, row.SalePrice, row.Stock);
+var sales = new SalesService(db);
+var mixedLine = new CartLine { Variant = variant, Quantity = 2 };
+var mixedPayments = new[] { new PaymentAllocation("نقدی", 900), new PaymentAllocation("کارتخوان", 1000) };
+var saleCountBefore = Scalar(db, "SELECT COUNT(*) FROM sales");
+var mixedInvoice = sales.CommitSale(new[] { mixedLine }, 100, mixedPayments, "sale-op-mixed-001", customerId, shiftId, manager.Username);
+Require(!string.IsNullOrWhiteSpace(mixedInvoice), "Mixed-payment invoice was not returned.");
+Require(inventory.Search("TIYA-OPS-001").Single().Stock == 13, "Mixed sale did not reduce stock by two.");
+Require(Scalar(db, "SELECT COUNT(*) FROM sale_payments") == 2, "Mixed sale did not persist both payment rows.");
+Require(ScalarText(db, "SELECT status FROM sale_payments WHERE method='کارتخوان' ORDER BY id DESC LIMIT 1") == "ثبت_دستی_بدون_تأیید_دستگاه", "Card payment was incorrectly marked as device-confirmed.");
+
+var replayInvoice = sales.CommitSale(new[] { mixedLine }, 100, mixedPayments, "sale-op-mixed-001", customerId, shiftId, manager.Username);
+Require(replayInvoice == mixedInvoice, "Identical sale retry did not return the original invoice.");
+Require(inventory.Search("TIYA-OPS-001").Single().Stock == 13, "Sale retry reduced stock a second time.");
+Expect<InvalidOperationException>(
+    () => sales.CommitSale(new[] { mixedLine }, 100, new[] { new PaymentAllocation("نقدی", 800), new PaymentAllocation("کارتخوان", 1100) }, "sale-op-mixed-001", customerId, shiftId, manager.Username),
+    "Sale operation key accepted different payment allocation.");
+Require(Scalar(db, "SELECT COUNT(*) FROM sales") == saleCountBefore + 1, "Conflicting sale retry created another sale.");
+
+var creditLine = new CartLine { Variant = variant, Quantity = 1 };
+sales.CommitSale(new[] { creditLine }, 0, new[] { new PaymentAllocation("نسیه", 1000) }, "sale-op-credit-001", customerId, shiftId, manager.Username);
+Require(customerService.Search().Single(x => x.Id == customerId).BalanceToman == 1000, "Customer debt was not recorded.");
+customerService.ReceiveDebtPayment(customerId, 300, "نقدی", "تسویه بخشی", "customer-payment-001", manager);
+customerService.AddDeposit(customerId, 300, "بیعانه", "customer-deposit-001", manager);
+customerService.ApplyDepositToDebt(customerId, 200, "customer-deposit-apply-001", manager);
+var customer = customerService.Search().Single(x => x.Id == customerId);
+Require(customer.BalanceToman == 500 && customer.DepositToman == 100, "Customer debt/deposit ledger totals are incorrect.");
+Require(customerService.GetStatement(customerId).Count >= 4, "Customer statement is incomplete.");
+
+var cashLine = new CartLine { Variant = variant, Quantity = 1 };
+sales.CommitSale(new[] { cashLine }, 0, new[] { new PaymentAllocation("نقدی", 1000) }, "sale-op-cash-001", customerId, shiftId, manager.Username);
+Require(inventory.Search("TIYA-OPS-001").Single().Stock == 11, "Sales stock total is incorrect.");
+
+Expect<InvalidOperationException>(
+    () => sales.CommitSale(new[] { new CartLine { Variant = variant, Quantity = 1 } }, 0, new[] { new PaymentAllocation("نقدی", 999) }, "sale-op-invalid-payment", customerId, shiftId, manager.Username),
+    "Mismatched payment total was accepted.");
+
+var emptyStockVariantId = inventory.AddProduct("کالای بدون موجودی", "تست", "TIYA-OPS-002", "۷ سال", "مشکی", 700, 300, 0, 1);
+var emptyRow = inventory.Search("TIYA-OPS-002").Single();
+var emptyLine = new CartLine { Variant = new ProductVariant(emptyRow.VariantId, emptyRow.ProductId, emptyRow.ProductName, emptyRow.Barcode, emptyRow.Size, emptyRow.Color, emptyRow.SalePrice, emptyRow.Stock), Quantity = 1 };
+var salesBeforeInsufficient = Scalar(db, "SELECT COUNT(*) FROM sales");
+Expect<InvalidOperationException>(
+    () => sales.CommitSale(new[] { emptyLine }, 0, new[] { new PaymentAllocation("نقدی", 700) }, "sale-op-insufficient-stock", null, shiftId, manager.Username),
+    "Sale with insufficient stock was accepted.");
+Require(Scalar(db, "SELECT COUNT(*) FROM sales") == salesBeforeInsufficient, "Failed sale left a partial sales record.");
+Require(inventory.Search("TIYA-OPS-002").Single().Stock == 0, "Failed sale changed zero stock.");
+
+Expect<InvalidOperationException>(
+    () => sales.CommitSale(new[] { cashLine }, 0, new[] { new PaymentAllocation("نقدی", 1000) }, "sale-op-no-shift", customerId, null, manager.Username),
+    "Sale without an open shift was accepted.");
+
+inventory.AdjustStock(variantId, -1, "اصلاح شمارش", manager.Username);
+Require(inventory.Search("TIYA-OPS-001").Single().Stock == 10, "Manual stock adjustment failed.");
+Expect<InvalidOperationException>(() => inventory.AdjustStock(variantId, -100, "کاهش نامعتبر", manager.Username), "Negative stock adjustment was accepted.");
+Require(inventory.Search("TIYA-OPS-001").Single().Stock == 10, "Rejected stock adjustment changed stock.");
+
+var stocktakeId = inventory.RecordStocktake(variantId, 9, "انبارگردانی آزمون", "stocktake-op-001", manager.Username);
+Require(stocktakeId > 0 && inventory.Search("TIYA-OPS-001").Single().Stock == 9, "Stocktake did not set counted stock.");
+Require(inventory.RecordStocktake(variantId, 9, "انبارگردانی آزمون", "stocktake-op-001", manager.Username) == stocktakeId, "Identical stocktake retry was not idempotent.");
+inventory.MoveToDefective(variantId, 1, "پارگی لباس", manager.Username);
+var afterDefective = inventory.Search("TIYA-OPS-001").Single();
+Require(afterDefective.Stock == 8 && afterDefective.DefectiveStock == 1, "Defective transfer totals are incorrect.");
+inventory.DisposeDefective(variantId, 1, "غیرقابل فروش", manager.Username);
+var afterDispose = inventory.Search("TIYA-OPS-001").Single();
+Require(afterDispose.Stock == 8 && afterDispose.DefectiveStock == 0, "Defective disposal totals are incorrect.");
+
+inventory.AddProduct("کالای کم‌موجودی", "تست", "TIYA-OPS-003", "۵ سال", "سبز", 500, null, 2, 3);
+var lowStock = new ReportsService(db).GetLowStock(manager);
+Require(lowStock.Any(x => x.Name == "کالای کم‌موجودی" && x.Stock == 2), "Low-stock report missed a low-stock variant.");
+
+var reports = new ReportsService(db);
+reports.AddExpense(manager, "بسته‌بندی", 100, "نقدی", "هزینه آزمون");
+shiftService.AddCashMovement(manager, shiftId, "cash_out", 200, "برداشت آزمون");
+var snapshot = shiftService.GetSnapshot(shiftId)!;
+Require(snapshot.CashSales == 1900 && snapshot.CardSales == 1000 && snapshot.CreditSales == 1000, "Shift payment breakdown is incorrect.");
+Require(snapshot.ExpectedCash == 11700, "Expected shift cash calculation is incorrect.");
+var close = shiftService.CloseShift(manager, shiftId, 11700, "بستن شیفت آزمون");
+Require(close.ExpectedCash == 11700 && close.Difference == 0, "Shift close reconciliation is incorrect.");
+
+var today = DateOnly.FromDateTime(DateTime.UtcNow);
+var summary = reports.GetSummary(today, today, manager);
+Require(summary.SalesCount == 3 && summary.GrossSales == 4000 && summary.Discounts == 100 && summary.NetSales == 3900, "Sales report totals are incorrect.");
+Require(summary.Cash == 1900 && summary.Card == 1000 && summary.Credit == 1000, "Sales report payment totals are incorrect.");
+Require(summary.EstimatedCost == 2000 && summary.EstimatedGrossProfit == 1900 && summary.Expenses == 100 && summary.EstimatedNetProfit == 1800, "Profit/loss report calculations are incorrect.");
+Require(summary.CustomerDebt == 500 && summary.SupplierDebt == 1500, "Customer/supplier balances in report are incorrect.");
+var top = reports.GetTopProducts(today, today, manager, 5);
+Require(top.Any(x => x.Name == "کالای آزمون عملیات" && x.Quantity == 4), "Top-products report missed sold quantities.");
+
+var sellerAuth = auth;
+sellerAuth.CreateSeller(manager, "seller", "فروشنده", "seller-password-123");
+var seller = sellerAuth.Authenticate("seller", "seller-password-123").Session!;
+Expect<UnauthorizedAccessException>(() => reports.GetSummary(today, today, seller), "Seller accessed financial reports.");
+Expect<UnauthorizedAccessException>(() => shiftService.ListRecentShifts(seller), "Seller accessed manager shift reports.");
+Expect<UnauthorizedAccessException>(() => customerService.AddDeposit(customerId, 1, null, "seller-deposit-001", seller), "Seller performed customer financial operation.");
+
+using (var integrity = db.OpenConnection())
+{
+    using var cmd = integrity.CreateCommand();
+    cmd.CommandText = "PRAGMA integrity_check";
+    Require(Convert.ToString(cmd.ExecuteScalar()) == "ok", "SQLite integrity_check failed after sales/inventory operations.");
+}
+Require(Scalar(db, "SELECT COUNT(*) FROM stock_movements WHERE variant_id=" + variantId) >= 6, "Stock movement history is incomplete.");
+Console.WriteLine("OPERATIONS SMOKE PASSED: purchase, supplier ledger, sales, mixed payments, customer debt/deposit, stock, shifts, reports, role boundaries and SQLite integrity.");
+'@ | Set-Content (Join-Path $temp 'Program.cs')
+    & dotnet.exe run --project (Join-Path $temp 'OperationsSmoke.csproj') --configuration Release
+    if ($LASTEXITCODE -ne 0) { throw 'Operations smoke test failed' }
+} finally {
+    $env:TIYA_DB_PATH = $old
+    if (Test-Path $temp) { Remove-Item $temp -Recurse -Force -ErrorAction SilentlyContinue }
+}

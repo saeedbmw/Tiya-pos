@@ -45,8 +45,11 @@ try {
     }
     $runtime = Get-Content -LiteralPath $runtimeFiles[0].FullName -Raw | ConvertFrom-Json
     if ($runtime.runtimeOptions.tfm -ne 'net10.0') { throw 'Unexpected target framework' }
-    Measure-Stage 'smoke' { & (Join-Path $PSScriptRoot 'smoke_stage60_auth.ps1') -Root $Root }
-    $status = 'BUILD AND AUTH SMOKE PASSED; WPF AND HARDWARE NOT TESTED'
+    Measure-Stage 'auth-smoke' { & (Join-Path $PSScriptRoot 'smoke_stage60_auth.ps1') -Root $Root }
+    if ($LASTEXITCODE -ne 0) { throw 'Authentication smoke failed' }
+    Measure-Stage 'operations-smoke' { & (Join-Path $PSScriptRoot 'smoke_stage60_operations.ps1') -Root $Root }
+    if ($LASTEXITCODE -ne 0) { throw 'Operations smoke failed' }
+    $status = 'BUILD, AUTH AND OPERATIONS SMOKE PASSED; WPF AND HARDWARE NOT TESTED'
     $exitCode = 0
 } catch {
     $status = "NOT VERIFIED: $($_.Exception.Message)"
