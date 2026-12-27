@@ -68,6 +68,8 @@ Require(svc.ListBackups().Any(x=>x.Path==auto1 && x.IsAutomatic),"Automatic back
 var auditBackup=Path.Combine(Path.GetDirectoryName(backup)!,"audit-check.db");
 svc.CreateBackup(auditBackup,actor);
 long Audit(string action) { using var c=db.OpenConnection(); using var cmd=c.CreateCommand(); cmd.CommandText="SELECT COUNT(*) FROM audit_log WHERE action=$a"; cmd.Parameters.AddWithValue("$a",action); return (long)cmd.ExecuteScalar()!; }
+long Scalar(string sql) { using var c=db.OpenConnection(); using var cmd=c.CreateCommand(); cmd.CommandText=sql; return Convert.ToInt64(cmd.ExecuteScalar()); }
+string ScalarText(string sql) { using var c=db.OpenConnection(); using var cmd=c.CreateCommand(); cmd.CommandText=sql; return Convert.ToString(cmd.ExecuteScalar()) ?? ""; }
 Require(Audit("backup.manual")>=1 && Audit("backup.restore")>=1 && Audit("backup.automatic")>=1,"Backup audit records missing");
 Console.WriteLine("BACKUP BATCH SMOKE PASSED");
 
@@ -414,6 +416,256 @@ Console.WriteLine("BACKUP TRANSACTION REGRESSION BATCH PASSED");
 {
 var dest=Path.Combine(Path.GetDirectoryName(backup)!,"batch-50.db"); var before=Audit("backup.manual"); svc.CreateBackup(dest,actor); var hash=System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(dest)); Require(hash.Length==32 && File.Exists(dest+".json") && Audit("backup.manual")==before+1,"Final backup integrity failed");
 Console.WriteLine("FINAL BACKUP HASH REGRESSION BATCH PASSED");
+}
+// Batch 51
+{
+Require(Path.IsPathFullyQualified(db.DatabasePath),"Database path is not absolute");
+Console.WriteLine("DATABASE ABSOLUTE PATH BATCH PASSED");
+}
+// Batch 52
+{
+Require(File.Exists(db.DatabasePath),"Database file missing");
+Console.WriteLine("DATABASE FILE PRESENCE BATCH PASSED");
+}
+// Batch 53
+{
+Require(ScalarText("PRAGMA journal_mode;").Equals("wal",StringComparison.OrdinalIgnoreCase),"WAL mode is not active");
+Console.WriteLine("DATABASE WAL MODE BATCH PASSED");
+}
+// Batch 54
+{
+Require(Scalar("PRAGMA foreign_keys;")==1,"Foreign keys are disabled on application connection");
+Console.WriteLine("DATABASE FOREIGN KEY MODE BATCH PASSED");
+}
+// Batch 55
+{
+Require(ScalarText("PRAGMA integrity_check;")=="ok","Database integrity check failed");
+Console.WriteLine("DATABASE INTEGRITY CHECK BATCH PASSED");
+}
+// Batch 56
+{
+using var c=db.OpenConnection(); using var cmd=c.CreateCommand(); cmd.CommandText="PRAGMA foreign_key_check;"; using var reader=cmd.ExecuteReader(); Require(!reader.Read(),"Database contains foreign key violations");
+Console.WriteLine("DATABASE FOREIGN KEY CHECK BATCH PASSED");
+}
+// Batch 57
+{
+Require(Scalar("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('products','variants','sales','sale_lines','app_users','audit_log','store_settings')")==7,"Core schema table missing");
+Console.WriteLine("CORE SCHEMA INVENTORY BATCH PASSED");
+}
+// Batch 58
+{
+Require(Scalar("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")>=25,"Expected application tables missing");
+Console.WriteLine("APPLICATION SCHEMA COVERAGE BATCH PASSED");
+}
+// Batch 59
+{
+Require(Scalar("SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name='ix_variants_barcode'")==1,"Barcode index missing");
+Console.WriteLine("BARCODE INDEX PRESENCE BATCH PASSED");
+}
+// Batch 60
+{
+Require(Scalar("SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name='ix_products_name'")==1,"Product name index missing");
+Console.WriteLine("PRODUCT INDEX PRESENCE BATCH PASSED");
+}
+// Batch 61
+{
+Require(Scalar("SELECT COUNT(*) FROM products WHERE is_active=1")>=1,"No active products available");
+Console.WriteLine("ACTIVE PRODUCT INVENTORY BATCH PASSED");
+}
+// Batch 62
+{
+Require(Scalar("SELECT COUNT(*) FROM variants WHERE is_active=1")>=1,"No active variants available");
+Console.WriteLine("ACTIVE VARIANT INVENTORY BATCH PASSED");
+}
+// Batch 63
+{
+Require(Scalar("SELECT COUNT(*) FROM expense_categories")>=8,"Default expense categories missing");
+Console.WriteLine("DEFAULT EXPENSE CATEGORY BATCH PASSED");
+}
+// Batch 64
+{
+Require(svc.DefaultBackupDirectory==Path.Combine(Path.GetDirectoryName(db.DatabasePath)!,"Backups"),"Default backup directory mismatch");
+Console.WriteLine("DEFAULT BACKUP DIRECTORY BATCH PASSED");
+}
+// Batch 65
+{
+Require(svc.ListBackups().Any(x=>Path.GetFullPath(x.Path)==Path.GetFullPath(backup)),"Created backup absent from listing");
+Console.WriteLine("BACKUP LIST DISCOVERY BATCH PASSED");
+}
+// Batch 66
+{
+var item=svc.ListBackups().Single(x=>Path.GetFullPath(x.Path)==Path.GetFullPath(backup)); Require(!item.IsAutomatic,"Manual backup marked automatic");
+Console.WriteLine("MANUAL BACKUP CLASSIFICATION BATCH PASSED");
+}
+// Batch 67
+{
+var item=svc.ListBackups().Single(x=>Path.GetFullPath(x.Path)==Path.GetFullPath(backup)); Require(item.SizeBytes==new FileInfo(backup).Length && item.SizeBytes>0,"Backup listing size mismatch");
+Console.WriteLine("BACKUP LIST SIZE BATCH PASSED");
+}
+// Batch 68
+{
+Require(File.Exists(backup+".json"),"Backup manifest missing");
+Console.WriteLine("BACKUP MANIFEST FILE BATCH PASSED");
+}
+// Batch 69
+{
+using var j=System.Text.Json.JsonDocument.Parse(File.ReadAllText(backup+".json")); Require(j.RootElement.GetProperty("databaseFile").GetString()==Path.GetFileName(backup),"Manifest database filename mismatch");
+Console.WriteLine("BACKUP MANIFEST FILENAME BATCH PASSED");
+}
+// Batch 70
+{
+using var j=System.Text.Json.JsonDocument.Parse(File.ReadAllText(backup+".json")); Require(j.RootElement.GetProperty("formatVersion").GetInt32()==1,"Unsupported backup manifest version");
+Console.WriteLine("BACKUP FORMAT VERSION BATCH PASSED");
+}
+// Batch 71
+{
+Require(File.Exists(auto1+".json"),"Automatic backup manifest missing");
+Console.WriteLine("AUTOMATIC BACKUP MANIFEST BATCH PASSED");
+}
+// Batch 72
+{
+Require(svc.ListBackups().Any(x=>Path.GetFullPath(x.Path)==Path.GetFullPath(auto1) && x.IsAutomatic),"Automatic backup absent or misclassified");
+Console.WriteLine("AUTOMATIC BACKUP LIST BATCH PASSED");
+}
+// Batch 73
+{
+using var j=System.Text.Json.JsonDocument.Parse(File.ReadAllText(auto1+".json")); Require(j.RootElement.GetProperty("automatic").GetBoolean(),"Automatic manifest flag is false");
+Console.WriteLine("AUTOMATIC BACKUP METADATA BATCH PASSED");
+}
+// Batch 74
+{
+Require(!Directory.GetFiles(Path.GetDirectoryName(backup)!,"*.tmp").Any(),"Temporary backup files leaked");
+Console.WriteLine("BACKUP TEMPORARY FILE CLEANUP BATCH PASSED");
+}
+// Batch 75
+{
+Require(Audit("backup.manual")>=2,"Manual backup audit entries missing");
+Console.WriteLine("MANUAL BACKUP AUDIT COVERAGE BATCH PASSED");
+}
+// Batch 76
+{
+Require(Audit("backup.automatic")>=1,"Automatic backup audit entry missing");
+Console.WriteLine("AUTOMATIC BACKUP AUDIT COVERAGE BATCH PASSED");
+}
+// Batch 77
+{
+using var c=db.OpenConnection(); using var cmd=c.CreateCommand(); cmd.CommandText="SELECT details_json FROM audit_log WHERE action='backup.manual' ORDER BY id DESC LIMIT 1"; var json=Convert.ToString(cmd.ExecuteScalar()); Require(!string.IsNullOrWhiteSpace(json),"Backup audit details missing"); using var doc=System.Text.Json.JsonDocument.Parse(json!); Require(doc.RootElement.TryGetProperty("path",out _),"Backup audit path missing");
+Console.WriteLine("BACKUP AUDIT DETAIL JSON BATCH PASSED");
+}
+// Batch 78
+{
+Require(svc.ListBackups(Path.Combine(Path.GetDirectoryName(backup)!,"not-created-folder")).Count==0,"Missing backup folder should return empty list");
+Console.WriteLine("MISSING BACKUP DIRECTORY LIST BATCH PASSED");
+}
+// Batch 79
+{
+var listed=svc.ListBackups(); Require(listed.All(x=>x.Path.EndsWith(".db",StringComparison.OrdinalIgnoreCase)),"Backup listing included non-database files");
+Console.WriteLine("BACKUP LIST FILE FILTER BATCH PASSED");
+}
+// Batch 80
+{
+Require(!svc.ListBackups().Any(x=>x.Path.EndsWith(".tmp",StringComparison.OrdinalIgnoreCase)),"Temporary file appeared in backup listing");
+Console.WriteLine("BACKUP LIST TEMP FILTER BATCH PASSED");
+}
+// Batch 81
+{
+var empty=Path.Combine(Path.GetDirectoryName(backup)!,"empty-sqlite.db"); try { using(var c=new SqliteConnection("Data Source="+empty)){c.Open();} Expect<InvalidDataException>(()=>svc.Restore(empty,actor),"Empty SQLite file accepted as TIYA backup"); } finally { if(File.Exists(empty)) File.Delete(empty); }
+Console.WriteLine("EMPTY SQLITE RESTORE REJECTION BATCH PASSED");
+}
+// Batch 82
+{
+var bad=Path.Combine(Path.GetDirectoryName(backup)!,"malformed-sqlite.db"); try { File.WriteAllText(bad,"not a sqlite database"); Expect<SqliteException>(()=>svc.Restore(bad,actor),"Malformed SQLite file accepted"); } finally { if(File.Exists(bad)) File.Delete(bad); }
+Console.WriteLine("MALFORMED SQLITE RESTORE REJECTION BATCH PASSED");
+}
+// Batch 83
+{
+Expect<ArgumentException>(()=>svc.Restore("",actor),"Empty restore path accepted");
+Console.WriteLine("EMPTY RESTORE PATH REJECTION BATCH PASSED");
+}
+// Batch 84
+{
+var before=Count(); var beforeAudit=Audit("backup.restore"); var bad=Path.Combine(Path.GetDirectoryName(backup)!,"not-a-backup-84.db"); try { File.WriteAllText(bad,"invalid"); try { svc.Restore(bad,actor); throw new Exception("Invalid backup unexpectedly restored"); } catch(SqliteException) {} Require(Count()==before && Audit("backup.restore")==beforeAudit,"Rejected malformed restore changed live database"); } finally { if(File.Exists(bad)) File.Delete(bad); }
+Console.WriteLine("MALFORMED RESTORE NONMUTATION BATCH PASSED");
+}
+// Batch 85
+{
+Expect<ArgumentException>(()=>svc.CreateBackup(" ",actor),"Whitespace backup destination accepted");
+Console.WriteLine("EMPTY BACKUP PATH REJECTION BATCH PASSED");
+}
+// Batch 86
+{
+Expect<InvalidOperationException>(()=>svc.CreateBackup(db.DatabasePath.ToUpperInvariant(),actor),"Case-variant live database path accepted");
+Console.WriteLine("CASE INSENSITIVE LIVE PATH GUARD BATCH PASSED");
+}
+// Batch 87
+{
+Require(Scalar("SELECT COUNT(*) FROM app_users WHERE role='manager' AND is_active=1")>=1,"No active manager remains");
+Console.WriteLine("ACTIVE MANAGER SAFETY INVARIANT BATCH PASSED");
+}
+// Batch 88
+{
+Require(Scalar("SELECT COUNT(*) FROM app_users WHERE username='admin' COLLATE NOCASE AND role='manager' AND is_active=1")==1,"Primary manager record invalid");
+Console.WriteLine("PRIMARY MANAGER RECORD BATCH PASSED");
+}
+// Batch 89
+{
+Require(Scalar("SELECT COUNT(*) FROM app_users WHERE username='seller' COLLATE NOCASE AND role='seller' AND is_active=1")==1,"Seller account record invalid");
+Console.WriteLine("SELLER ACCOUNT RECORD BATCH PASSED");
+}
+// Batch 90
+{
+var a=auth.Authenticate("admin","test-password-123"); Require(a.Status==LoginStatus.Success && a.Session?.Role=="manager","Manager authentication contract failed");
+Console.WriteLine("MANAGER AUTHENTICATION CONTRACT BATCH PASSED");
+}
+// Batch 91
+{
+var a=auth.Authenticate("seller","replacement-password"); Require(a.Status==LoginStatus.Success && a.Session?.Role=="seller","Seller authentication contract failed");
+Console.WriteLine("SELLER AUTHENTICATION CONTRACT BATCH PASSED");
+}
+// Batch 92
+{
+Require(auth.ListUsers(actor).Any(x=>x.Username=="admin" && x.Role=="manager"),"Manager missing from user list");
+Console.WriteLine("MANAGER USER LIST PRESENCE BATCH PASSED");
+}
+// Batch 93
+{
+Require(auth.ListUsers(actor).Any(x=>x.Username=="seller" && x.Role=="seller"),"Seller missing from user list");
+Console.WriteLine("SELLER USER LIST PRESENCE BATCH PASSED");
+}
+// Batch 94
+{
+Require(auth.ListUsers(actor).All(x=>!string.IsNullOrWhiteSpace(x.Username) && !string.IsNullOrWhiteSpace(x.Role)),"User list contains incomplete records");
+Console.WriteLine("USER LIST DATA INTEGRITY BATCH PASSED");
+}
+// Batch 95
+{
+Require(Scalar("SELECT COUNT(*) FROM app_users WHERE failed_attempts<0")==0,"Negative failed login counter found");
+Console.WriteLine("AUTH FAILURE COUNTER INVARIANT BATCH PASSED");
+}
+// Batch 96
+{
+Require(Scalar("SELECT COUNT(*) FROM app_users WHERE is_active NOT IN (0,1)")==0,"Invalid account activation flag found");
+Console.WriteLine("AUTH ACCOUNT STATUS INVARIANT BATCH PASSED");
+}
+// Batch 97
+{
+Require(Scalar("SELECT COUNT(*) FROM app_users WHERE role NOT IN ('manager','seller')")==0,"Invalid account role found");
+Console.WriteLine("AUTH ROLE DOMAIN INVARIANT BATCH PASSED");
+}
+// Batch 98
+{
+Require(Scalar("SELECT COUNT(*) FROM audit_log WHERE actor IS NULL OR action IS NULL OR entity_type IS NULL")==0,"Incomplete audit record found");
+Console.WriteLine("AUDIT REQUIRED FIELD INVARIANT BATCH PASSED");
+}
+// Batch 99
+{
+Require(Scalar("SELECT COUNT(*) FROM audit_log WHERE action='login_success'")>=1,"Successful login audit record missing");
+Console.WriteLine("LOGIN SUCCESS AUDIT PRESENCE BATCH PASSED");
+}
+// Batch 100
+{
+var a=auth.Authenticate("admin","test-password-123"); Require(a.Status==LoginStatus.Success && a.Session?.Role=="manager" && auth.ListUsers(a.Session).Count>=2,"Final manager authorization smoke failed"); Require(ScalarText("PRAGMA integrity_check;")=="ok","Final database integrity check failed");
+Console.WriteLine("FINAL STAGE60 BATCH 100 PASSED");
 }
 
 
