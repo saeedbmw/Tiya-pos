@@ -259,7 +259,46 @@ using (var legacySettings = db.OpenConnection())
 }
 Require(settingsService.Load().CreditPaymentMethods.Count == 0, "Legacy settings without credit providers did not load with safe defaults.");
 Require(ScalarText(db, "PRAGMA integrity_check") == "ok", "SQLite integrity_check failed after schema migration.");
-Console.WriteLine("OPERATIONS SMOKE PASSED: purchase, supplier ledger, cash/card/provider-credit sales, customer debt/deposit, stock, shifts, reports, role boundaries, legacy migration and SQLite integrity.");
+
+var previousDbPath = Environment.GetEnvironmentVariable("TIYA_DB_PATH");
+try
+{
+    Environment.SetEnvironmentVariable("TIYA_DB_PATH", Path.Combine(Path.GetDirectoryName(db.DatabasePath)!, "concurrency.db"));
+    var concurrentDb = new PosDatabase();
+    concurrentDb.Initialize();
+    var concurrentAuth = new AuthService(concurrentDb);
+    concurrentAuth.CreateInitialManager("concurrency-admin", "مدیر آزمون هم‌زمانی", "concurrency-password-123");
+    var concurrentManager = concurrentAuth.Authenticate("concurrency-admin", "concurrency-password-123").Session!;
+    var concurrentInventory = new InventoryService(concurrentDb);
+    var concurrentVariantId = concurrentInventory.AddProduct("کالای آزمون هم‌زمانی", "تست", "TIYA-CONC-001", "۶ سال", "قرمز", 1000, 500, 5, 0);
+    var concurrentShiftId = new ShiftService(concurrentDb).OpenShift(concurrentManager, 0, "شیفت هم‌زمانی");
+    var concurrentRow = concurrentInventory.Search("TIYA-CONC-001").Single();
+    var concurrentVariant = new ProductVariant(concurrentRow.VariantId, concurrentRow.ProductId, concurrentRow.ProductName, concurrentRow.Barcode, concurrentRow.Size, concurrentRow.Color, concurrentRow.SalePrice, concurrentRow.Stock);
+    var concurrentSales = new SalesService(concurrentDb);
+    var concurrentLine = new CartLine { Variant = concurrentVariant, Quantity = 1 };
+    var attempts = Enumerable.Range(0, 6).Select(_ => Task.Run(() =>
+        concurrentSales.CommitSale(new[] { concurrentLine }, 0, new[] { new PaymentAllocation("نقدی", 1000) },
+            "concurrent-sale-idempotency-001", null, concurrentShiftId, concurrentManager.Username))).ToArray();
+    var concurrentInvoices = await Task.WhenAll(attempts);
+    Require(concurrentInvoices.Distinct(StringComparer.Ordinal).Count() == 1, "Concurrent identical sale requests returned different invoices.");
+    using (var concurrentConnection = concurrentDb.OpenConnection())
+    {
+        using var countCommand = concurrentConnection.CreateCommand();
+        countCommand.CommandText = "SELECT COUNT(*) FROM sales";
+        Require(Convert.ToInt64(countCommand.ExecuteScalar()) == 1, "Concurrent identical sale requests created duplicate sales.");
+        countCommand.CommandText = "SELECT COUNT(*) FROM sale_payments";
+        Require(Convert.ToInt64(countCommand.ExecuteScalar()) == 1, "Concurrent identical sale requests duplicated payment rows.");
+        countCommand.CommandText = "PRAGMA integrity_check";
+        Require(Convert.ToString(countCommand.ExecuteScalar()) == "ok", "SQLite integrity failed after concurrent sale requests.");
+    }
+    Require(concurrentInventory.Search("TIYA-CONC-001").Single().Stock == 4, "Concurrent identical sale requests decremented stock more than once.");
+    Console.WriteLine("CONCURRENT SALE IDEMPOTENCY SMOKE PASSED: six simultaneous identical requests produced one invoice, one payment and one stock decrement.");
+}
+finally
+{
+    Environment.SetEnvironmentVariable("TIYA_DB_PATH", previousDbPath);
+}
+Console.WriteLine("OPERATIONS SMOKE PASSED: purchase, supplier ledger, cash/card/provider-credit sales, customer debt/deposit, stock, shifts, reports, role boundaries, legacy migration, SQLite integrity and concurrent sale idempotency.");
 '@ | Set-Content (Join-Path $temp 'Program.cs')
     & dotnet.exe run --project (Join-Path $temp 'OperationsSmoke.csproj') --configuration Release
     if ($LASTEXITCODE -ne 0) { throw 'Operations smoke test failed' }

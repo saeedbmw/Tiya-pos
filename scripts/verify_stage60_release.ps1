@@ -35,6 +35,13 @@ try {
     $sdkText | Set-Content (Join-Path $reportDir 'sdks.txt') -Encoding utf8
     if (-not ($sdkText -match '^10\.')) { throw '.NET 10 SDK missing' }
     Measure-Stage 'restore' { Invoke-Dotnet 'restore' @('restore', ('"' + $project + '"')) }
+    Measure-Stage 'dependency-audit' {
+        Invoke-Dotnet 'dependency-audit' @('list', ('"' + $project + '"'), 'package', '--vulnerable', '--include-transitive')
+        $auditOutput = Get-Content -LiteralPath (Join-Path $reportDir 'dependency-audit.stdout.txt') -Raw
+        if ($auditOutput -match 'has the following vulnerable packages|Severity\s+Advisory URL') {
+            throw 'NuGet reported vulnerable direct or transitive packages; inspect dependency-audit.stdout.txt'
+        }
+    }
     Measure-Stage 'build' { Invoke-Dotnet 'build' @('build', ('"' + $project + '"'), '--configuration', 'Release', '--no-restore', ('-bl:"' + $binlog + '"')) }
     $runtimeFiles = @(Get-ChildItem -LiteralPath (Join-Path $Root 'src\TiyaPos.Desktop\bin\Release') -Filter 'TiyaPos.Desktop.runtimeconfig.json' -File -Recurse)
     if ($runtimeFiles.Count -ne 1) { throw 'Expected exactly one desktop runtimeconfig' }
