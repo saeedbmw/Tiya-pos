@@ -223,7 +223,43 @@ using (var integrity = db.OpenConnection())
     Require(Convert.ToString(cmd.ExecuteScalar()) == "ok", "SQLite integrity_check failed after sales/inventory operations.");
 }
 Require(Scalar(db, "SELECT COUNT(*) FROM stock_movements WHERE variant_id=" + variantId) >= 6, "Stock movement history is incomplete.");
-Console.WriteLine("OPERATIONS SMOKE PASSED: purchase, supplier ledger, sales, mixed payments, customer debt/deposit, stock, shifts, reports, role boundaries and SQLite integrity.");
+
+var paymentRowsBeforeMigration = Scalar(db, "SELECT COUNT(*) FROM sale_payments");
+using (var legacySchema = db.OpenConnection())
+{
+    using var cmd = legacySchema.CreateCommand();
+    cmd.CommandText = "DROP INDEX IF EXISTS ix_sale_payments_provider; ALTER TABLE sale_payments DROP COLUMN provider_key; ALTER TABLE sale_payments DROP COLUMN provider_name;";
+    cmd.ExecuteNonQuery();
+}
+db.Initialize();
+var migratedPaymentColumns = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+using (var schema = db.OpenConnection())
+{
+    using var cmd = schema.CreateCommand();
+    cmd.CommandText = "PRAGMA table_info(sale_payments)";
+    using var reader = cmd.ExecuteReader();
+    while (reader.Read()) migratedPaymentColumns.Add(reader.GetString(1));
+}
+Require(migratedPaymentColumns.Contains("provider_key") && migratedPaymentColumns.Contains("provider_name"), "Legacy sale_payments schema was not upgraded.");
+Require(Scalar(db, "SELECT COUNT(*) FROM sale_payments") == paymentRowsBeforeMigration, "Payment migration lost historical payment rows.");
+
+var settingsBeforeLegacyRead = settingsService.Load();
+var legacySettingsJson = System.Text.Json.JsonSerializer.Serialize(new
+{
+    settingsBeforeLegacyRead.StoreName, settingsBeforeLegacyRead.ReceiptTitle, settingsBeforeLegacyRead.CurrencyDisplay,
+    settingsBeforeLegacyRead.LowStockThreshold, settingsBeforeLegacyRead.CashEnabled, settingsBeforeLegacyRead.CardEnabled,
+    settingsBeforeLegacyRead.DebtEnabled, settingsBeforeLegacyRead.SchemaVersion, settingsBeforeLegacyRead.Revision
+});
+using (var legacySettings = db.OpenConnection())
+{
+    using var cmd = legacySettings.CreateCommand();
+    cmd.CommandText = "UPDATE store_settings SET settings_json=$json WHERE settings_key='store'";
+    cmd.Parameters.AddWithValue("$json", legacySettingsJson);
+    cmd.ExecuteNonQuery();
+}
+Require(settingsService.Load().CreditPaymentMethods.Count == 0, "Legacy settings without credit providers did not load with safe defaults.");
+Require(ScalarText(db, "PRAGMA integrity_check") == "ok", "SQLite integrity_check failed after schema migration.");
+Console.WriteLine("OPERATIONS SMOKE PASSED: purchase, supplier ledger, cash/card/provider-credit sales, customer debt/deposit, stock, shifts, reports, role boundaries, legacy migration and SQLite integrity.");
 '@ | Set-Content (Join-Path $temp 'Program.cs')
     & dotnet.exe run --project (Join-Path $temp 'OperationsSmoke.csproj') --configuration Release
     if ($LASTEXITCODE -ne 0) { throw 'Operations smoke test failed' }

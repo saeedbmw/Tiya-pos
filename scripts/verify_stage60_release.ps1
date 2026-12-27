@@ -56,7 +56,7 @@ try {
 } finally {
     if (Test-Path -LiteralPath $reportDir) {
         @('stage,elapsed_ms') + $timings.ToArray() | Set-Content -LiteralPath $timingPath -Encoding utf8
-        @('Stage60 WIP4', $status, 'Scope: desktop Release build and isolated authentication smoke', 'WPF launch and hardware not executed') | Set-Content -LiteralPath $report -Encoding utf8
+        @('Stage60 WIP4', $status, 'Scope: desktop Release build, authentication, sales/inventory operations and legacy SQLite migration smoke', 'WPF launch and hardware not executed') | Set-Content -LiteralPath $report -Encoding utf8
     }
 }
 exit $exitCode
