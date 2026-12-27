@@ -91,6 +91,16 @@ public sealed class BackupService(PosDatabase database)
             source.Open(); using var check = source.CreateCommand(); check.CommandText = "PRAGMA integrity_check;";
             if (!string.Equals(Convert.ToString(check.ExecuteScalar()), "ok", StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("فایل پشتیبان سالم نیست و بازیابی متوقف شد.");
+            // An empty SQLite database passes integrity_check but is not a TIYA backup.
+            using var schema = source.CreateCommand();
+            schema.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('products','variants','sales','sale_lines','app_users','audit_log','store_settings')";
+            if (Convert.ToInt32(schema.ExecuteScalar()) != 7)
+                throw new InvalidDataException("ساختار نسخه پشتیبان TIYA ناقص است؛ بازیابی متوقف شد.");
+            using var foreignKeys = source.CreateCommand();
+            foreignKeys.CommandText = "PRAGMA foreign_key_check;";
+            using var violations = foreignKeys.ExecuteReader();
+            if (violations.Read())
+                throw new InvalidDataException("روابط داده نسخه پشتیبان ناسالم است؛ بازیابی متوقف شد.");
         }
         // Always create an emergency snapshot of the current database before restore.
         var emergency = Path.Combine(DefaultBackupDirectory, $"TIYA_BEFORE_RESTORE_{DateTime.Now:yyyyMMdd_HHmmss_fffffff}_{Guid.NewGuid():N}.db");

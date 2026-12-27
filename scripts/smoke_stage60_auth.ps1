@@ -123,6 +123,12 @@ Console.WriteLine("BACKUP INTEGRITY BATCH PASSED");
 
 var restoreAuditBefore=Audit("backup.restore");
 var stableCount=Count();
+var incomplete=Path.Combine(Path.GetDirectoryName(backup)!,"incomplete.db");
+using(var emptySchema=new Microsoft.Data.Sqlite.SqliteConnection("Data Source="+incomplete)) {
+ emptySchema.Open(); using var cmd=emptySchema.CreateCommand(); cmd.CommandText="CREATE TABLE products(id INTEGER PRIMARY KEY,name TEXT);"; cmd.ExecuteNonQuery();
+}
+Expect<InvalidDataException>(()=>svc.Restore(incomplete,actor),"Incomplete TIYA schema accepted");
+Require(Count()==stableCount && Audit("backup.restore")==restoreAuditBefore,"Incomplete schema altered live data");
 foreach(var bad in new[]{ "empty.db","truncated.db" }) {
  var path=Path.Combine(Path.GetDirectoryName(backup)!,bad);
  if(bad=="empty.db") File.WriteAllBytes(path,Array.Empty<byte>());
