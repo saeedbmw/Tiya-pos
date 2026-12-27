@@ -24,7 +24,9 @@ internal static class Program
             database.Initialize();
 
             var login = new LoginWindow(new AuthService(database)) { ShowBootstrap = true };
-            login.Closed += (_, _) => application.Shutdown();
+            // Do not call Application.Shutdown from Window.Closed here: this harness
+            // drives ShowDialog directly without Application.Run, and explicit shutdown
+            // can keep the modal dispatcher alive after DialogResult has been set.
 
             // FlaUI drives the actual WPF controls through Windows UI Automation while
             // ShowDialog pumps the STA dispatcher on this Windows runner.
