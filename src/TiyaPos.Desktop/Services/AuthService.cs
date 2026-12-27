@@ -135,6 +135,10 @@ public sealed class AuthService
 
     private static void InsertUser(SqliteConnection db, SqliteTransaction tx, string username,string displayName,string password,string role)
     {
+        using var existing = db.CreateCommand(); existing.Transaction = tx;
+        existing.CommandText = "SELECT EXISTS(SELECT 1 FROM app_users WHERE username=$u COLLATE NOCASE)";
+        existing.Parameters.AddWithValue("$u", username.Trim());
+        if (Convert.ToInt64(existing.ExecuteScalar()) != 0) throw new InvalidOperationException("نام کاربری قبلاً ثبت شده است.");
         using var cmd=db.CreateCommand(); cmd.Transaction=tx; cmd.CommandText="INSERT INTO app_users(username,display_name,password_hash,role,password_changed_at) VALUES($u,$d,$h,$r,CURRENT_TIMESTAMP)";
         cmd.Parameters.AddWithValue("$u",username.Trim()); cmd.Parameters.AddWithValue("$d",string.IsNullOrWhiteSpace(displayName)?username.Trim():displayName.Trim()); cmd.Parameters.AddWithValue("$h",HashPassword(password)); cmd.Parameters.AddWithValue("$r",role); cmd.ExecuteNonQuery();
     }
