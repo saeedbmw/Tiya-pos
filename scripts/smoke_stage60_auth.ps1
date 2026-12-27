@@ -571,7 +571,7 @@ Console.WriteLine("BACKUP LIST TEMP FILTER BATCH PASSED");
 }
 // Batch 81
 {
-var empty=Path.Combine(Path.GetDirectoryName(backup)!,"empty-sqlite.db"); try { using(var c=new SqliteConnection("Data Source="+empty)){c.Open();} Expect<InvalidDataException>(()=>svc.Restore(empty,actor),"Empty SQLite file accepted as TIYA backup"); } finally { if(File.Exists(empty)) File.Delete(empty); }
+var empty=Path.Combine(Path.GetDirectoryName(backup)!,"empty-sqlite.db"); try { using(var c=new SqliteConnection(new SqliteConnectionStringBuilder { DataSource=empty, Pooling=false }.ToString())){c.Open();} Expect<InvalidDataException>(()=>svc.Restore(empty,actor),"Empty SQLite file accepted as TIYA backup"); } finally { if(File.Exists(empty)) File.Delete(empty); }
 Console.WriteLine("EMPTY SQLITE RESTORE REJECTION BATCH PASSED");
 }
 // Batch 82
