@@ -8,6 +8,7 @@ permissions:
 jobs:
   wpf-window-smoke:
     runs-on: windows-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -18,4 +19,5 @@ jobs:
       - name: Build WPF desktop application and smoke harness
         run: dotnet build tests/Stage60.WpfSmoke/Stage60.WpfSmoke.csproj --configuration Release
       - name: Automate WPF bootstrap login through Windows UI Automation
+        timeout-minutes: 3
         run: dotnet run --configuration Release --no-build --project tests/Stage60.WpfSmoke/Stage60.WpfSmoke.csproj
