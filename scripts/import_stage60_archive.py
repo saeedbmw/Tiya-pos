@@ -110,35 +110,7 @@ def main():
                     timed = timed.replace("    Invoke-Dotnet 'build' @('build', ('\"' + $project + '\"'), '--configuration', 'Release', '--no-restore', ('-bl:\"' + $binlog + '\"'))", "    Measure-Stage 'build' { Invoke-Dotnet 'build' @('build', ('\"' + $project + '\"'), '--configuration', 'Release', '--no-restore', ('-bl:\"' + $binlog + '\"')) }")
                     timed = timed.replace("    & (Join-Path $PSScriptRoot 'smoke_stage60_auth.ps1') -Root $Root", "    Measure-Stage 'smoke' { & (Join-Path $PSScriptRoot 'smoke_stage60_auth.ps1') -Root $Root }")
                     timed = timed.replace("    if (Test-Path -LiteralPath $reportDir) {", "    if (Test-Path -LiteralPath $reportDir) {\n        @('stage,elapsed_ms') + $timings.ToArray() | Set-Content -LiteralPath $timingPath -Encoding utf8")
-                    fast = timed.replace("    $p = Start-Process -FilePath 'dotnet.exe' -ArgumentList $Arguments -Wait -PassThru -NoNewWindow -RedirectStandardOutput $stdout -RedirectStandardError $stderr\n    if ($p.ExitCode -ne 0) { throw \"$Name failed with exit code $($p.ExitCode)\" }", "    $nativeArguments = $Arguments | ForEach-Object { $_ -replace '^\"|\"
-                        continue
-                if info.filename == "src/TiyaPos.Desktop/TiyaPos.Desktop.csproj":
-                    guard = b'    <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Version="3.0.5" />'
-                    matches = [guard + eol for eol in (b"\n", b"\r\n") if existing.count(guard + eol) == 1 and existing.replace(guard + eol, b"", 1) == raw]
-                    if matches:
-                        continue
-                raise SystemExit("Existing file differs: " + info.filename)
-            if not target.exists() or target.read_bytes() != data:
-                target.write_bytes(data)
-                count += 1
-    print(f"Imported {count} new files; existing matching files preserved.")
-if __name__ == "__main__":
-    main()
-, '' -replace '^(-bl:)\"(.*)\"
-                        continue
-                if info.filename == "src/TiyaPos.Desktop/TiyaPos.Desktop.csproj":
-                    guard = b'    <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Version="3.0.5" />'
-                    matches = [guard + eol for eol in (b"\n", b"\r\n") if existing.count(guard + eol) == 1 and existing.replace(guard + eol, b"", 1) == raw]
-                    if matches:
-                        continue
-                raise SystemExit("Existing file differs: " + info.filename)
-            if not target.exists() or target.read_bytes() != data:
-                target.write_bytes(data)
-                count += 1
-    print(f"Imported {count} new files; existing matching files preserved.")
-if __name__ == "__main__":
-    main()
-, '$1$2' }\n    & dotnet.exe @nativeArguments 1> $stdout 2> $stderr\n    $code = $LASTEXITCODE\n    if ($code -ne 0) { throw \"$Name failed with exit code $code\" }")
+                    fast = timed.replace("    $p = Start-Process -FilePath 'dotnet.exe' -ArgumentList $Arguments -Wait -PassThru -NoNewWindow -RedirectStandardOutput $stdout -RedirectStandardError $stderr\n    if ($p.ExitCode -ne 0) { throw \"$Name failed with exit code $($p.ExitCode)\" }", "    $nativeArguments = $Arguments | ForEach-Object { $_.Replace('\"', '') }\n    & dotnet.exe @nativeArguments 1> $stdout 2> $stderr\n    $code = $LASTEXITCODE\n    if ($code -ne 0) { throw \"$Name failed with exit code $code\" }")
                     if normalize(raw) == expected_old and normalize(existing) in (timed, fast):
                         continue
                 if info.filename == "src/TiyaPos.Desktop/TiyaPos.Desktop.csproj":
