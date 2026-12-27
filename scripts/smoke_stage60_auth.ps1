@@ -21,8 +21,10 @@ auth.CreateInitialManager("admin","Admin","test-password-123");
 if(auth.Authenticate("ADMIN","test-password-123").Status != LoginStatus.Success) throw new Exception("Login failed");
 var actor = auth.Authenticate("admin","test-password-123").Session!;
 auth.CreateSeller(actor,"seller","Seller","test-password-123");
-try { auth.CreateSeller(actor,"SELLER","Duplicate","test-password-123"); throw new Exception("Duplicate accepted"); }
-catch(InvalidOperationException) {}
+bool duplicateRejected = false;
+try { auth.CreateSeller(actor,"SELLER","Duplicate","test-password-123"); }
+catch(InvalidOperationException) { duplicateRejected = true; }
+if (!duplicateRejected) throw new Exception("Duplicate accepted");
 for(int i=0;i<4;i++) if(auth.Authenticate("seller","wrong").Status != LoginStatus.InvalidCredentials) throw new Exception("Unexpected login status");
 if(auth.Authenticate("seller","wrong").Status != LoginStatus.Locked) throw new Exception("Lockout failed");
 Console.WriteLine("AUTH SMOKE PASSED");
