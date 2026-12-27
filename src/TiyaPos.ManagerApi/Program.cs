@@ -72,8 +72,8 @@ builder.Services.AddAuthorization();
 // disabled mode uses a non-production localhost RP and all ceremonies fail closed.
 builder.Services.AddFido2(options =>
 {
-    options.ServerDomain = webAuthnEnabled ? webAuthnRpId : "localhost";
-    options.ServerName = "TIYA POS";
+    options.RPID = webAuthnEnabled ? webAuthnRpId : "localhost";
+    options.RPName = "TIYA POS";
     options.Origins = new HashSet<string>(webAuthnEnabled ? webAuthnOrigins : new[] { "https://localhost" }, StringComparer.Ordinal);
 });
 var devOrigins = new[] { "http://localhost:4173", "http://127.0.0.1:4173" };

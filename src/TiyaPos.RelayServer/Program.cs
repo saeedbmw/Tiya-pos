@@ -371,7 +371,6 @@ static bool TryValidateTicket(string raw, string requestedAgent, byte[] secret, 
     }
     catch { return false; }
 }
-static string Base64UrlEncode(byte[] value) => Convert.ToBase64String(value).TrimEnd('=').Replace('+','-').Replace('/','_');
 static byte[] FromBase64Url(string value) => Convert.FromBase64String(value.Replace('-', '+').Replace('_', '/') + new string('=', (4 - value.Length % 4) % 4));
 
 static byte[] ReEnvelope(byte[] bytes, long seq)
