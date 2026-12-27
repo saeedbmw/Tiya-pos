@@ -209,8 +209,11 @@ foreach(var badSellerPassword in new[]{""," ","incorrect-seller-password",new st
  var sellerFailure=auth.Authenticate("seller",badSellerPassword);
  Require(sellerFailure.Status!=LoginStatus.Success && sellerFailure.Session==null,"Invalid seller password created session");
 }
+var sellerLocked=auth.Authenticate("seller","replacement-password");
+Require(sellerLocked.Status==LoginStatus.Locked && sellerLocked.Session==null,"Repeated invalid seller passwords did not lock account");
+auth.ResetPassword(actor,"seller","replacement-password");
 var sellerRecovered=auth.Authenticate("seller","replacement-password");
-Require(sellerRecovered.Status==LoginStatus.Success && sellerRecovered.Session!=null,"Seller cannot login after invalid passwords");
+Require(sellerRecovered.Status==LoginStatus.Success && sellerRecovered.Session!=null,"Seller cannot login after authorized password reset");
 Require(Count()==sellerStateCount && Audit("backup.restore")==sellerRestoreAudit,"Seller recovery altered product count or restore audit");
 Console.WriteLine("SELLER PASSWORD RECOVERY BATCH PASSED");
 
