@@ -49,6 +49,12 @@ def main():
             raw = z.read(info)
             data = patched(path, raw)
             if target.exists() and target.read_bytes() not in (raw, data):
+                existing = target.read_bytes()
+                if info.filename == "src/TiyaPos.Desktop/Services/AuthService.cs":
+                    guard = "        using var existing = db.CreateCommand(); existing.Transaction = tx;\n        existing.CommandText = \"SELECT EXISTS(SELECT 1 FROM app_users WHERE username=$u COLLATE NOCASE)\";\n        existing.Parameters.AddWithValue(\"$u\", username.Trim());\n        if (Convert.ToInt64(existing.ExecuteScalar()) != 0) throw new InvalidOperationException(\"نام کاربری قبلاً ثبت شده است.\");".encode("utf-8")
+                    matches = [guard + eol for eol in (b"\n", b"\r\n") if existing.count(guard + eol) == 1 and existing.replace(guard + eol, b"", 1) == raw]
+                    if matches:
+                        continue
                 raise SystemExit("Existing file differs: " + info.filename)
             if not target.exists() or target.read_bytes() != data:
                 target.write_bytes(data)
