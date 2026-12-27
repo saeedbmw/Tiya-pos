@@ -12,9 +12,19 @@ EXPECTED = "828eef76970761cccec5a85af4faf5760518e74c8eec0fa43bdb4ac42ffcb02f"
 SKIP = {"README.md", ".gitignore"}
 PATCH_FILES = {"SalesService.cs", "ShiftService.cs", "ReturnsService.cs", "ReportsService.cs", "InventoryService.cs"}
 def patched(path, data):
-    if path.name not in PATCH_FILES or path.parent.name != "Services":
+    if path.parent.name != "Services":
         return data
-    return re.sub(rb'\.LastInsertRowId\b(?!\s*\()', b'.LastInsertRowId()', data)
+    if path.name in PATCH_FILES:
+        return re.sub(rb'\.LastInsertRowId\b(?!\s*\()', b'.LastInsertRowId()', data)
+    if path.name == "BackupService.cs":
+        old = b'Path.GetFileName(f).StartsWith("TIYA_AUTO_"'
+        new = b'f.Name.StartsWith("TIYA_AUTO_"'
+        if data.count(old) == 1:
+            return data.replace(old, new)
+        if data.count(new) == 1:
+            return data
+        raise SystemExit("Unexpected BackupService archive content; refusing patch")
+    return data
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("archive", type=pathlib.Path)
