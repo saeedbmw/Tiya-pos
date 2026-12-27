@@ -1,16 +1,15 @@
-name: Stage60 import and build
+name: Stage60 source verification
 on:
   workflow_dispatch:
   push:
     branches: [import/stage60-wip4]
     paths:
-      - 'TIYA_POS_GitHub_Import_Stage60_WIP4.zip'
       - 'src/**'
       - 'config/**'
       - 'scripts/**'
       - '.github/workflows/stage60-build.yml'
 permissions:
-  contents: write
+  contents: read
 concurrency:
   group: stage60-${{ github.ref }}
   cancel-in-progress: false
@@ -31,18 +30,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
-      - name: Preserve archive line endings during checkout
-        shell: pwsh
-        run: git config --global core.autocrlf false
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - name: Import verified archive
-        shell: pwsh
-        run: |
-          python scripts/import_stage60_archive.py TIYA_POS_GitHub_Import_Stage60_WIP4.zip
-          if ($LASTEXITCODE -ne 0) { throw "Import failed" }
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
@@ -63,21 +51,6 @@ jobs:
         run: |
           & ./scripts/verify_stage60_all_projects.ps1
           if ($LASTEXITCODE -ne 0) { throw "Additional project verification failed" }
-      - name: Commit extracted files
-        shell: pwsh
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -- src scripts
-          if (Test-Path config) { git add -- config }
-          if ($LASTEXITCODE -ne 0) { throw "Staging failed" }
-          git diff --cached --quiet
-          if ($LASTEXITCODE -eq 1) {
-            git commit -m "Import verified Stage60 source"
-            if ($LASTEXITCODE -ne 0) { throw "Commit failed" }
-            git push
-            if ($LASTEXITCODE -ne 0) { throw "Push failed" }
-          } elseif ($LASTEXITCODE -ne 0) { throw "Diff failed" }
       - name: Publish verification summary
         if: always()
         shell: pwsh
