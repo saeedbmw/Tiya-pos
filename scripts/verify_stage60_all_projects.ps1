@@ -28,7 +28,7 @@ try {
         & dotnet.exe build $project.FullName --configuration Release --no-restore 1> $buildOut 2> $buildErr
         $code = $LASTEXITCODE
         if ($code -ne 0) { throw "Release build failed for $name (exit $code); see $buildErr" }
-        $results.Add("$name: RESTORE PASS; RELEASE BUILD PASS")
+        $results.Add("${name}: RESTORE PASS; RELEASE BUILD PASS")
         Write-Host "STAGE60 PROJECT PASS: $name"
     }
     $status = "PASS: Desktop verified by verify_stage60_release.ps1; $($projects.Count) additional projects restored and built."
