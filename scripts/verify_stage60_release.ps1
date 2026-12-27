@@ -65,7 +65,7 @@ try {
 } finally {
     if (Test-Path -LiteralPath $reportDir) {
         @('stage,elapsed_ms') + $timings.ToArray() | Set-Content -LiteralPath $timingPath -Encoding utf8
-        @('Stage60 WIP4', $status, 'Scope: desktop Release build, authentication, sales/inventory operations, concurrent sale idempotency, process-crash SQLite transaction recovery, persisted recovery-cache/open-cart reload, legacy SQLite migration, NuGet vulnerability audit and WPF login-window startup', 'Physical hardware and interactive sales workflow not tested') | Set-Content -LiteralPath $report -Encoding utf8
+        @('Stage60 WIP4', $status, 'Scope: desktop Release build, authentication, sales/inventory operations, concurrent sale idempotency, process-crash SQLite transaction rollback plus persisted sales-recovery-cache survival, open-cart reload, legacy SQLite migration, NuGet vulnerability audit and WPF login-window startup', 'Physical hardware and interactive sales workflow not tested') | Set-Content -LiteralPath $report -Encoding utf8
     }
 }
 exit $exitCode

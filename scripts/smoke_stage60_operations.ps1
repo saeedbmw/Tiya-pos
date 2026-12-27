@@ -47,6 +47,8 @@ if (args.Length > 0 && args[0] == "crash-child")
     Environment.SetEnvironmentVariable("TIYA_DB_PATH", args[1]);
     var childDb = new PosDatabase();
     childDb.Initialize();
+    new RecoveryCacheService(childDb).Save("crash-recovery-cart", "sales-cart",
+        new { Lines = new[] { new { VariantId = 42L, Quantity = 1 } }, DiscountToman = 0L });
     using var childConnection = childDb.OpenConnection();
     using var childTransaction = childConnection.BeginTransaction();
     using var childCommand = childConnection.CreateCommand();
@@ -373,7 +375,15 @@ var recoveredDb = new PosDatabase();
 Require(Scalar(recoveredDb, "SELECT COUNT(*) FROM products") == crashBaseline, "Uncommitted product row survived abrupt process termination.");
 Require(Scalar(recoveredDb, "SELECT COUNT(*) FROM products WHERE name='uncommitted-crash-row'") == 0, "Partial transaction was committed during crash recovery.");
 Require(ScalarText(recoveredDb, "PRAGMA integrity_check") == "ok", "SQLite integrity_check failed after abrupt process termination.");
-Console.WriteLine("PROCESS CRASH RECOVERY SMOKE PASSED: killed child during an open SQLite transaction; uncommitted write rolled back and database integrity remained ok.");
+var crashRecoverySnapshot = new RecoveryCacheService(recoveredDb).Get("crash-recovery-cart");
+Require(crashRecoverySnapshot is not null && crashRecoverySnapshot.OperationType == "sales-cart",
+    "Persisted sales recovery cache did not survive abrupt process termination.");
+using (var crashPayload = System.Text.Json.JsonDocument.Parse(crashRecoverySnapshot!.PayloadJson))
+{
+    Require(crashPayload.RootElement.GetProperty("DiscountToman").GetInt64() == 0,
+        "Persisted recovery payload was corrupted after abrupt process termination.");
+}
+Console.WriteLine("PROCESS CRASH RECOVERY SMOKE PASSED: killed child during an open SQLite transaction; uncommitted write rolled back, recovery cache survived restart and database integrity remained ok.");
 
 Console.WriteLine("OPERATIONS SMOKE PASSED: purchase, supplier ledger, cash/card/provider-credit sales, customer debt/deposit, stock, shifts, reports, role boundaries, legacy migration, SQLite integrity, concurrent sale idempotency and process-crash transaction recovery.");
 '@ | Set-Content (Join-Path $temp 'Program.cs')
