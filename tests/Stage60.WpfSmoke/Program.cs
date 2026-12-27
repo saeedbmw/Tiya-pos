@@ -63,7 +63,29 @@ internal static class Program
                     confirm.Focus();
                     Keyboard.Type("Stage60!Automation#2026");
                     submit.AsButton().Invoke();
-                    Console.WriteLine("PASS | FlaUI located WPF controls and submitted the initial-manager form through Windows UI Automation.");
+
+                    // A click is not proof of successful bootstrap. Require the modal
+                    // login window to disappear; otherwise report the UI validation text
+                    // and let the catch block close the window instead of hanging CI.
+                    var closeDeadline = DateTime.UtcNow.AddSeconds(12);
+                    FlaUI.Core.AutomationElements.AutomationElement? remainingWindow;
+                    do
+                    {
+                        remainingWindow = desktop.FindFirstChild(cf => cf.ByName("ورود به TIYA POS"));
+                        if (remainingWindow is null) break;
+                        Thread.Sleep(200);
+                    } while (DateTime.UtcNow < closeDeadline);
+
+                    if (remainingWindow is not null)
+                    {
+                        var message = remainingWindow.FindFirstDescendant(cf => cf.ByAutomationId("MessageText"))?.AsLabel().Text;
+                        throw new InvalidOperationException(
+                            string.IsNullOrWhiteSpace(message)
+                                ? "The bootstrap dialog remained open after submit; no validation message was exposed."
+                                : "The bootstrap dialog remained open after submit: " + message);
+                    }
+
+                    Console.WriteLine("PASS | FlaUI submitted the initial-manager form and verified that the WPF dialog closed.");
                 }
                 catch (Exception ex)
                 {
