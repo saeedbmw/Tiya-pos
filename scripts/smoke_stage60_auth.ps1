@@ -227,11 +227,11 @@ Console.WriteLine("SELLER SELF ADMIN ISOLATION BATCH PASSED");
 
 var sellerProtectedCount=Count(); var sellerProtectedAudit=Audit("backup.restore");
 var sellerProtectedSession=auth.Authenticate("seller","replacement-password").Session!;
-Expect<UnauthorizedAccessException>(()=>service.CreateBackup(sellerProtectedSession,"seller-protected.db"),"Seller created protected backup");
-Expect<UnauthorizedAccessException>(()=>service.RestoreBackup(sellerProtectedSession,"seller-protected.db"),"Seller restored protected backup");
+Expect<UnauthorizedAccessException>(()=>svc.CreateBackup(Path.Combine(Path.GetDirectoryName(backup)!,"seller-protected.db"),sellerProtectedSession),"Seller created protected backup");
+Expect<UnauthorizedAccessException>(()=>svc.Restore(Path.Combine(Path.GetDirectoryName(backup)!,"seller-protected.db"),sellerProtectedSession),"Seller restored protected backup");
 Require(auth.Authenticate("seller","replacement-password").Status==LoginStatus.Success,"Rejected backup operations changed seller login");
 Require(Count()==sellerProtectedCount && Audit("backup.restore")==sellerProtectedAudit,"Rejected backup operations changed protected state");
-Require(!File.Exists(Path.Combine(backupDir,"seller-protected.db")),"Rejected backup operation created file");
+Require(!File.Exists(Path.Combine(Path.GetDirectoryName(backup)!,"seller-protected.db")),"Rejected backup operation created file");
 Console.WriteLine("SELLER BACKUP AUTHORIZATION BATCH PASSED");
 
 
