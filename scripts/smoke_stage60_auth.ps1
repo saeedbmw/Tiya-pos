@@ -162,6 +162,14 @@ Require(edgeHash.SequenceEqual(System.Security.Cryptography.SHA256.HashData(File
 Require(Count()==edgeCount && Audit("backup.manual")==edgeAudit,"Collision altered database or success audit");
 Require(!Directory.GetFiles(Path.GetDirectoryName(backup)!,"*.tmp",SearchOption.AllDirectories).Any(),"Temporary files remain");
 Console.WriteLine("BACKUP EDGE BATCH PASSED");
+foreach(var invalid in new[]{("", "test-password-123"),("   ","test-password-123"),("unknown-edge-user", ""),("unknown-edge-user",new string('x',512)),(new string('u',512),"test-password-123")}) {
+ var result=auth.Authenticate(invalid.Item1,invalid.Item2);
+ Require(result.Status!=LoginStatus.Success && result.Session==null,"Invalid input created session");
+}
+var emptyPassword=auth.Authenticate("admin","");
+Require(emptyPassword.Status!=LoginStatus.Success && emptyPassword.Session==null,"Empty password accepted");
+Require(auth.Authenticate("admin","test-password-123").Status==LoginStatus.Success,"Invalid inputs damaged admin login");
+Console.WriteLine("AUTH EDGE BATCH PASSED");
 
 
 
