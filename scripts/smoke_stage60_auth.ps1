@@ -142,6 +142,21 @@ foreach(var bad in new[]{ "empty.db","truncated.db" }) {
 Require(!Directory.GetFiles(Path.GetDirectoryName(backup)!,"*.tmp").Any(),"Invalid restore leaked temp files");
 Console.WriteLine("BACKUP CORRUPTION BATCH PASSED");
 
+var originalHash=System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(backup));
+var originalManifestHash=System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(backup+".json"));
+Expect<IOException>(()=>svc.CreateBackup(backup,actor),"Original collision accepted");
+Require(originalHash.SequenceEqual(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(backup))),"Collision changed original backup");
+Require(originalManifestHash.SequenceEqual(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(backup+".json"))),"Collision changed original manifest");
+using(var manifest=System.Text.Json.JsonDocument.Parse(File.ReadAllText(backup+".json"))) {
+ var created=manifest.RootElement.GetProperty("createdAtUtc").GetDateTime();
+ Require(created.Kind==DateTimeKind.Utc && created<=DateTime.UtcNow && created>=DateTime.UtcNow.AddMinutes(-10),"Manifest UTC timestamp invalid");
+}
+Require(auth.Authenticate("admin","test-password-123").Status==LoginStatus.Success,"Manager cannot login after restore");
+Require(auth.Authenticate("seller","test-password-123").Status==LoginStatus.Success,"Seller cannot login after restore");
+Require(Count()==stableCount && Audit("backup.restore")==restoreAuditBefore,"Additional checks altered live database");
+Console.WriteLine("BACKUP REGRESSION BATCH PASSED");
+
+
 
 '@ | Set-Content (Join-Path $temp 'Program.cs')
     & dotnet run --project (Join-Path $temp 'Smoke.csproj') --configuration Release
