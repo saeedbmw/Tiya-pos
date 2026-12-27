@@ -52,6 +52,26 @@ def main():
                 existing = target.read_bytes()
                 if info.filename == "src/TiyaPos.Desktop/Services/BackupService.cs":
                     reverse = [["    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, object> RestoreLocks = new(StringComparer.OrdinalIgnoreCase);\n",""],["    public void Restore(string backupPath, UserSession actor)\n    {\n        var gate = RestoreLocks.GetOrAdd(database.DatabasePath, _ => new object());\n        lock (gate) RestoreCore(backupPath, actor);\n    }\n\n    private void RestoreCore(string backupPath, UserSession actor)\n    {","    public void Restore(string backupPath, UserSession actor)\n    {"],["if (File.Exists(fullPath)) throw new IOException(\"Backup destination already exists.\");\n            File.Move(temp, fullPath);","if (File.Exists(fullPath)) File.Delete(fullPath);\n            File.Move(temp, fullPath);"],["var temp = fullPath + \".\" + Guid.NewGuid().ToString(\"N\") + \".tmp\";","var temp = fullPath + \".tmp\";"],["TIYA_BEFORE_RESTORE_{DateTime.Now:yyyyMMdd_HHmmss_fffffff}_{Guid.NewGuid():N}.db","TIYA_BEFORE_RESTORE_{DateTime.Now:yyyyMMdd_HHmmss}.db"]]
+                    reverse.append(['''                var destinationString = new SqliteConnectionStringBuilder { DataSource = temp, Mode = SqliteOpenMode.ReadWriteCreate, ForeignKeys = true, Pooling = false }.ToString();
+                using (var destination = new SqliteConnection(destinationString))
+                {
+                    destination.Open();
+                    source.BackupDatabase(destination);
+                    using (var integrity = destination.CreateCommand())
+                    {
+                        integrity.CommandText = "PRAGMA integrity_check;";
+                        var result = Convert.ToString(integrity.ExecuteScalar());
+                        if (!string.Equals(result, "ok", StringComparison.OrdinalIgnoreCase))
+                            throw new InvalidDataException("بررسی سلامت نسخه پشتیبان موفق نبود: " + result);
+                    }
+                    destination.Close();
+                }''', '''                using var destination = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = temp, Mode = SqliteOpenMode.ReadWriteCreate, ForeignKeys = true }.ToString());
+                destination.Open();
+                source.BackupDatabase(destination);
+                using var integrity = destination.CreateCommand(); integrity.CommandText = "PRAGMA integrity_check;";
+                var result = Convert.ToString(integrity.ExecuteScalar());
+                if (!string.Equals(result, "ok", StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException("بررسی سلامت نسخه پشتیبان موفق نبود: " + result);'''])
                     normalized = existing.replace(b"\r\n", b"\n")
                     for new, old in reverse:
                         new, old = new.encode("utf-8"), old.encode("utf-8")
