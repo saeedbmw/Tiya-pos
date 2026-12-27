@@ -58,14 +58,14 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Operations smoke failed' }
     Measure-Stage 'wpf-startup-smoke' { & (Join-Path $PSScriptRoot 'smoke_stage60_wpf_startup.ps1') -Root $Root }
     if ($LASTEXITCODE -ne 0) { throw 'WPF startup smoke failed' }
-    $status = 'BUILD, AUTH, OPERATIONS AND WPF STARTUP SMOKE PASSED; HARDWARE NOT TESTED'
+    $status = 'BUILD, DEPENDENCY AUDIT, AUTH, OPERATIONS, CRASH RECOVERY AND WPF STARTUP SMOKE PASSED; HARDWARE NOT TESTED'
     $exitCode = 0
 } catch {
     $status = "NOT VERIFIED: $($_.Exception.Message)"
 } finally {
     if (Test-Path -LiteralPath $reportDir) {
         @('stage,elapsed_ms') + $timings.ToArray() | Set-Content -LiteralPath $timingPath -Encoding utf8
-        @('Stage60 WIP4', $status, 'Scope: desktop Release build, authentication, sales/inventory operations, legacy SQLite migration and WPF login-window startup', 'Physical hardware and interactive sales workflow not tested') | Set-Content -LiteralPath $report -Encoding utf8
+        @('Stage60 WIP4', $status, 'Scope: desktop Release build, authentication, sales/inventory operations, concurrent sale idempotency, process-crash SQLite transaction recovery, legacy SQLite migration, NuGet vulnerability audit and WPF login-window startup', 'Physical hardware and interactive sales workflow not tested') | Set-Content -LiteralPath $report -Encoding utf8
     }
 }
 exit $exitCode

@@ -42,6 +42,23 @@ static string ScalarText(PosDatabase db, string sql)
     return Convert.ToString(cmd.ExecuteScalar()) ?? "";
 }
 
+if (args.Length > 0 && args[0] == "crash-child")
+{
+    Environment.SetEnvironmentVariable("TIYA_DB_PATH", args[1]);
+    var childDb = new PosDatabase();
+    childDb.Initialize();
+    using var childConnection = childDb.OpenConnection();
+    using var childTransaction = childConnection.BeginTransaction();
+    using var childCommand = childConnection.CreateCommand();
+    childCommand.Transaction = childTransaction;
+    childCommand.CommandText = "INSERT INTO products(name) VALUES('uncommitted-crash-row')";
+    childCommand.ExecuteNonQuery();
+    Console.WriteLine("CRASH_CHILD_READY");
+    Console.Out.Flush();
+    Thread.Sleep(Timeout.Infinite);
+    return;
+}
+
 var db = new PosDatabase();
 db.Initialize();
 var auth = new AuthService(db);
@@ -298,9 +315,45 @@ finally
 {
     Environment.SetEnvironmentVariable("TIYA_DB_PATH", previousDbPath);
 }
-Console.WriteLine("OPERATIONS SMOKE PASSED: purchase, supplier ledger, cash/card/provider-credit sales, customer debt/deposit, stock, shifts, reports, role boundaries, legacy migration, SQLite integrity and concurrent sale idempotency.");
+var crashDbPath = Path.Combine(Path.GetDirectoryName(db.DatabasePath)!, "crash-recovery.db");
+Environment.SetEnvironmentVariable("TIYA_DB_PATH", crashDbPath);
+var crashDb = new PosDatabase();
+crashDb.Initialize();
+var crashBaseline = Scalar(crashDb, "SELECT COUNT(*) FROM products");
+var childStart = new System.Diagnostics.ProcessStartInfo
+{
+    FileName = "dotnet.exe",
+    UseShellExecute = false,
+    RedirectStandardOutput = true,
+    RedirectStandardError = true,
+    CreateNoWindow = true
+};
+childStart.ArgumentList.Add("run");
+childStart.ArgumentList.Add("--project");
+childStart.ArgumentList.Add(Path.Combine(args[0], "OperationsSmoke.csproj"));
+childStart.ArgumentList.Add("--configuration");
+childStart.ArgumentList.Add("Release");
+childStart.ArgumentList.Add("--no-build");
+childStart.ArgumentList.Add("--");
+childStart.ArgumentList.Add("crash-child");
+childStart.ArgumentList.Add(crashDbPath);
+using (var child = System.Diagnostics.Process.Start(childStart) ?? throw new Exception("Could not start crash-recovery child process."))
+{
+    var ready = child.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(45)).GetAwaiter().GetResult();
+    Require(ready == "CRASH_CHILD_READY", "Crash-recovery child did not reach its uncommitted transaction state. Output: " + ready);
+    child.Kill(entireProcessTree: true);
+    Require(child.WaitForExit(10000), "Crash-recovery child did not terminate after forced process kill.");
+}
+Environment.SetEnvironmentVariable("TIYA_DB_PATH", crashDbPath);
+var recoveredDb = new PosDatabase();
+Require(Scalar(recoveredDb, "SELECT COUNT(*) FROM products") == crashBaseline, "Uncommitted product row survived abrupt process termination.");
+Require(Scalar(recoveredDb, "SELECT COUNT(*) FROM products WHERE name='uncommitted-crash-row'") == 0, "Partial transaction was committed during crash recovery.");
+Require(ScalarText(recoveredDb, "PRAGMA integrity_check") == "ok", "SQLite integrity_check failed after abrupt process termination.");
+Console.WriteLine("PROCESS CRASH RECOVERY SMOKE PASSED: killed child during an open SQLite transaction; uncommitted write rolled back and database integrity remained ok.");
+
+Console.WriteLine("OPERATIONS SMOKE PASSED: purchase, supplier ledger, cash/card/provider-credit sales, customer debt/deposit, stock, shifts, reports, role boundaries, legacy migration, SQLite integrity, concurrent sale idempotency and process-crash transaction recovery.");
 '@ | Set-Content (Join-Path $temp 'Program.cs')
-    & dotnet.exe run --project (Join-Path $temp 'OperationsSmoke.csproj') --configuration Release
+    & dotnet.exe run --project (Join-Path $temp 'OperationsSmoke.csproj') --configuration Release -- $temp
     if ($LASTEXITCODE -ne 0) { throw 'Operations smoke test failed' }
 } finally {
     $env:TIYA_DB_PATH = $old
