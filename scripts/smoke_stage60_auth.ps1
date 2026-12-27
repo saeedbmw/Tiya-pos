@@ -490,17 +490,18 @@ Console.WriteLine("DEFAULT BACKUP DIRECTORY BATCH PASSED");
 }
 // Batch 65
 {
-Require(svc.ListBackups().Any(x=>Path.GetFullPath(x.Path)==Path.GetFullPath(backup)),"Created backup absent from listing");
+var manualListing=svc.ListBackups(Path.GetDirectoryName(backup)!);
+Require(manualListing.Any(x=>Path.GetFullPath(x.Path)==Path.GetFullPath(backup)),"Created backup absent from its directory listing");
 Console.WriteLine("BACKUP LIST DISCOVERY BATCH PASSED");
 }
 // Batch 66
 {
-var item=svc.ListBackups().Single(x=>Path.GetFullPath(x.Path)==Path.GetFullPath(backup)); Require(!item.IsAutomatic,"Manual backup marked automatic");
+var item=svc.ListBackups(Path.GetDirectoryName(backup)!).Single(x=>Path.GetFullPath(x.Path)==Path.GetFullPath(backup)); Require(!item.IsAutomatic,"Manual backup marked automatic");
 Console.WriteLine("MANUAL BACKUP CLASSIFICATION BATCH PASSED");
 }
 // Batch 67
 {
-var item=svc.ListBackups().Single(x=>Path.GetFullPath(x.Path)==Path.GetFullPath(backup)); Require(item.SizeBytes==new FileInfo(backup).Length && item.SizeBytes>0,"Backup listing size mismatch");
+var item=svc.ListBackups(Path.GetDirectoryName(backup)!).Single(x=>Path.GetFullPath(x.Path)==Path.GetFullPath(backup)); Require(item.SizeBytes==new FileInfo(backup).Length && item.SizeBytes>0,"Backup listing size mismatch");
 Console.WriteLine("BACKUP LIST SIZE BATCH PASSED");
 }
 // Batch 68
