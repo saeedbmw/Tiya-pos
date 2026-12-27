@@ -72,6 +72,7 @@ def main():
                 var result = Convert.ToString(integrity.ExecuteScalar());
                 if (!string.Equals(result, "ok", StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException("بررسی سلامت نسخه پشتیبان موفق نبود: " + result);'''])
+                    reverse.append(["        backup.Open();\n        backup.BackupDatabase(live);", "        backup.BackupDatabase(live);"])
                     normalized = existing.replace(b"\r\n", b"\n")
                     for new, old in reverse:
                         new, old = new.encode("utf-8"), old.encode("utf-8")
