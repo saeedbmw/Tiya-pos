@@ -11,9 +11,25 @@ on:
       - '.github/workflows/stage60-build.yml'
 permissions:
   contents: write
+concurrency:
+  group: stage60-${{ github.ref }}
+  cancel-in-progress: false
 jobs:
+  fast-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Validate Python scripts
+        run: python -m compileall -q scripts
   verify:
     runs-on: windows-latest
+    timeout-minutes: 60
     steps:
       - name: Preserve archive line endings during checkout
         shell: pwsh
@@ -50,6 +66,15 @@ jobs:
             git push
             if ($LASTEXITCODE -ne 0) { throw "Push failed" }
           } elseif ($LASTEXITCODE -ne 0) { throw "Diff failed" }
+      - name: Publish verification summary
+        if: always()
+        shell: pwsh
+        run: |
+          $report = 'artifacts/stage60-wip4/result.txt'
+          "## Stage 60 verification" >> $env:GITHUB_STEP_SUMMARY
+          "Commit: $env:GITHUB_SHA" >> $env:GITHUB_STEP_SUMMARY
+          if (Test-Path $report) { Get-Content $report | ForEach-Object { "$_" >> $env:GITHUB_STEP_SUMMARY } }
+          else { "Verification report unavailable; inspect job logs." >> $env:GITHUB_STEP_SUMMARY }
       - uses: actions/upload-artifact@v4
         if: always()
         with:

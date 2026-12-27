@@ -73,6 +73,18 @@ def main():
                 if (!string.Equals(result, "ok", StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException("بررسی سلامت نسخه پشتیبان موفق نبود: " + result);'''])
                     reverse.append(["        backup.Open();\n        backup.BackupDatabase(live);", "        backup.BackupDatabase(live);"])
+                    schema_guard = '''            // An empty SQLite database passes integrity_check but is not a TIYA backup.
+            using var schema = source.CreateCommand();
+            schema.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('products','variants','sales','sale_lines','app_users','audit_log','store_settings')";
+            if (Convert.ToInt32(schema.ExecuteScalar()) != 7)
+                throw new InvalidDataException("ساختار نسخه پشتیبان TIYA ناقص است؛ بازیابی متوقف شد.");
+            using var foreignKeys = source.CreateCommand();
+            foreignKeys.CommandText = "PRAGMA foreign_key_check;";
+            using var violations = foreignKeys.ExecuteReader();
+            if (violations.Read())
+                throw new InvalidDataException("روابط داده نسخه پشتیبان ناسالم است؛ بازیابی متوقف شد.");
+'''
+                    reverse.append([schema_guard, ""])
                     normalized = existing.replace(b"\r\n", b"\n")
                     for new, old in reverse:
                         new, old = new.encode("utf-8"), old.encode("utf-8")
