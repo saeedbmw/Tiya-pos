@@ -10,6 +10,7 @@ public sealed class BackupService(PosDatabase database)
 {
     public string DefaultBackupDirectory => Path.Combine(Path.GetDirectoryName(database.DatabasePath)!, "Backups");
     private const int AutomaticRetention = 30;
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, object> RestoreLocks = new(StringComparer.OrdinalIgnoreCase);
 
     public string CreateBackup(string destinationPath, UserSession actor, bool automatic = false)
     {
@@ -19,7 +20,7 @@ public sealed class BackupService(PosDatabase database)
         if (string.Equals(fullPath, database.DatabasePath, StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("مسیر پشتیبان نمی‌تواند با فایل اصلی پایگاه داده یکسان باشد.");
         Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
-        var temp = fullPath + ".tmp";
+        var temp = fullPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
             using (var source = database.OpenConnection())
@@ -33,7 +34,7 @@ public sealed class BackupService(PosDatabase database)
                 if (!string.Equals(result, "ok", StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException("بررسی سلامت نسخه پشتیبان موفق نبود: " + result);
             }
-            if (File.Exists(fullPath)) File.Delete(fullPath);
+            if (File.Exists(fullPath)) throw new IOException("Backup destination already exists.");
             File.Move(temp, fullPath);
             var manifest = new { product = "TIYA POS", formatVersion = 1, createdAtUtc = DateTime.UtcNow, automatic, databaseFile = Path.GetFileName(fullPath) };
             File.WriteAllText(fullPath + ".json", JsonSerializer.Serialize(manifest, new JsonSerializerOptions { WriteIndented = true }));
@@ -67,6 +68,12 @@ public sealed class BackupService(PosDatabase database)
 
     public void Restore(string backupPath, UserSession actor)
     {
+        var gate = RestoreLocks.GetOrAdd(database.DatabasePath, _ => new object());
+        lock (gate) RestoreCore(backupPath, actor);
+    }
+
+    private void RestoreCore(string backupPath, UserSession actor)
+    {
         if (!actor.IsManager) throw new UnauthorizedAccessException("بازیابی نسخه پشتیبان فقط برای مدیر مجاز است.");
         var fullPath = Path.GetFullPath(backupPath);
         if (!File.Exists(fullPath)) throw new FileNotFoundException("فایل پشتیبان پیدا نشد.", fullPath);
@@ -79,7 +86,7 @@ public sealed class BackupService(PosDatabase database)
                 throw new InvalidDataException("فایل پشتیبان سالم نیست و بازیابی متوقف شد.");
         }
         // Always create an emergency snapshot of the current database before restore.
-        var emergency = Path.Combine(DefaultBackupDirectory, $"TIYA_BEFORE_RESTORE_{DateTime.Now:yyyyMMdd_HHmmss}.db");
+        var emergency = Path.Combine(DefaultBackupDirectory, $"TIYA_BEFORE_RESTORE_{DateTime.Now:yyyyMMdd_HHmmss_fffffff}_{Guid.NewGuid():N}.db");
         CreateBackup(emergency, actor, automatic: true);
         using var backup = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = fullPath, Mode = SqliteOpenMode.ReadOnly }.ToString());
         using var live = database.OpenConnection();
