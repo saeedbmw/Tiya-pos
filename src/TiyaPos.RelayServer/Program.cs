@@ -21,7 +21,7 @@ var identityEnabled = string.Equals(Environment.GetEnvironmentVariable("TIYA_CEN
 var identityRpId = Environment.GetEnvironmentVariable("TIYA_WEBAUTHN_RP_ID")?.Trim().ToLowerInvariant() ?? "";
 var identityOrigins = (Environment.GetEnvironmentVariable("TIYA_WEBAUTHN_ORIGINS") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 if (identityEnabled) { if (identityRpId.Length is < 1 or > 253 || Uri.CheckHostName(identityRpId) != UriHostNameType.Dns || identityRpId.EndsWith(".", StringComparison.Ordinal) || identityOrigins.Length == 0) throw new InvalidOperationException("Central identity requires a valid RP ID and HTTPS origins."); foreach (var item in identityOrigins) { if (!Uri.TryCreate(item, UriKind.Absolute, out var u) || u.Scheme != "https" || u.AbsolutePath != "/" || !string.IsNullOrEmpty(u.UserInfo) || !string.IsNullOrEmpty(u.Query) || !string.IsNullOrEmpty(u.Fragment) || !(u.Host.Equals(identityRpId, StringComparison.OrdinalIgnoreCase) || u.Host.EndsWith("." + identityRpId, StringComparison.OrdinalIgnoreCase))) throw new InvalidOperationException("Invalid central WebAuthn origin."); } }
-builder.Services.AddFido2(o => { o.ServerDomain = identityEnabled ? identityRpId : "localhost"; o.ServerName = "TIYA POS Central Identity"; o.Origins = new HashSet<string>(identityEnabled ? identityOrigins : new[] { "https://localhost" }, StringComparer.Ordinal); });
+builder.Services.AddFido2(o => { o.RPID = identityEnabled ? identityRpId : "localhost"; o.RPName = "TIYA POS Central Identity"; o.Origins = new HashSet<string>(identityEnabled ? identityOrigins : new[] { "https://localhost" }, StringComparer.Ordinal); });
 var app = builder.Build();
 
 var credentials = RelayCredentials.Load();
@@ -135,10 +135,11 @@ app.MapGet("/health", (RelayRegistry registry) => Results.Ok(new
 
 app.Map("/ws/agent", async (HttpContext ctx, RelayRegistry registry, RelayAudit audit) =>
 {
+    var requestedProtocols = ctx.Request.Headers["Sec-WebSocket-Protocol"].ToString().Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
     if (!ctx.WebSockets.IsWebSocketRequest) { ctx.Response.StatusCode = 400; return; }
     if (!Bearer(ctx, out var token) || !credentials.TryAgent(token, out var expectedAgent))
     { ctx.Response.StatusCode = 401; return; }
-    if (!ctx.WebSockets.WebSocketRequestedProtocols.Contains("tiya-relay.v1")) { ctx.Response.StatusCode = 400; return; }
+    if (!requestedProtocols.Contains("tiya-relay.v1")) { ctx.Response.StatusCode = 400; return; }
     using var socket = await ctx.WebSockets.AcceptWebSocketAsync("tiya-relay.v1");
     try
     {
@@ -198,6 +199,7 @@ app.Map("/ws/wake-manager/{agentId}", (HttpContext ctx) => { ctx.Response.Status
 
 app.Map("/ws/manager/{agentId}", async (HttpContext ctx, string agentId, RelayRegistry registry, RelayAudit audit) =>
 {
+    var requestedProtocols = ctx.Request.Headers["Sec-WebSocket-Protocol"].ToString().Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
     if (!ctx.WebSockets.IsWebSocketRequest) { ctx.Response.StatusCode = 400; return; }
     if (!SafeId(agentId) || !ctx.WebSocketRequestedProtocols.Contains("tiya-relay.v1")) { ctx.Response.StatusCode = 400; return; }
     var ticketProtocol = ctx.WebSocketRequestedProtocols.FirstOrDefault(x => x.StartsWith("tiya-ticket.", StringComparison.Ordinal));
