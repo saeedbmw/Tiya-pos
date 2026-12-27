@@ -15,7 +15,6 @@
       <Border Background="White" CornerRadius="10" Padding="12" Margin="3"><StackPanel><TextBlock Text="تعداد فاکتور" Foreground="#777"/><TextBlock x:Name="SalesCountText" FontSize="21" FontWeight="Bold"/></StackPanel></Border>
       <Border Background="White" CornerRadius="10" Padding="12" Margin="3"><StackPanel><TextBlock Text="فروش خالص" Foreground="#777"/><TextBlock x:Name="NetSalesText" FontSize="19" FontWeight="Bold"/></StackPanel></Border>
       <Border Background="White" CornerRadius="10" Padding="12" Margin="3"><StackPanel><TextBlock Text="تخفیف‌ها" Foreground="#777"/><TextBlock x:Name="DiscountText" FontSize="19" FontWeight="Bold"/></StackPanel></Border>
-      <Border Background="White" CornerRadius="10" Padding="12" Margin="3"><StackPanel><TextBlock Text="مرجوعی‌ها" Foreground="#777"/><TextBlock x:Name="ReturnsText" FontSize="19" FontWeight="Bold"/></StackPanel></Border>
       <Border Background="White" CornerRadius="10" Padding="12" Margin="3"><StackPanel><TextBlock Text="فروش ناخالص" Foreground="#777"/><TextBlock x:Name="GrossSalesText" FontSize="19" FontWeight="Bold"/></StackPanel></Border>
       <Border Background="White" CornerRadius="10" Padding="12" Margin="3"><StackPanel><TextBlock Text="نقدی" Foreground="#777"/><TextBlock x:Name="CashText" FontSize="17" FontWeight="Bold"/></StackPanel></Border>
       <Border Background="White" CornerRadius="10" Padding="12" Margin="3"><StackPanel><TextBlock Text="کارتخوان" Foreground="#777"/><TextBlock x:Name="CardText" FontSize="17" FontWeight="Bold"/></StackPanel></Border>

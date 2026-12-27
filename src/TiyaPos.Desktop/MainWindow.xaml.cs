@@ -71,9 +71,4 @@ public partial class MainWindow : Window
         dialog.ShowDialog();
     }
 
-    private void ReturnExchange_Click(object sender, RoutedEventArgs e)
-    {
-        var dialog = new ReturnWindow(App.Database) { Owner = this };
-        dialog.ShowDialog();
-    }
 }

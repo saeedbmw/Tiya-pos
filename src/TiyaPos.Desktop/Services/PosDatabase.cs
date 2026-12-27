@@ -190,35 +190,6 @@ public sealed class PosDatabase
           note TEXT NOT NULL, actor TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
         );
         CREATE INDEX IF NOT EXISTS ix_customer_ledger_customer ON customer_ledger(customer_id, created_at DESC);
-        CREATE TABLE IF NOT EXISTS sales_returns (
-          id INTEGER PRIMARY KEY, operation_key TEXT NOT NULL UNIQUE,
-          original_sale_id INTEGER NOT NULL REFERENCES sales(id),
-          returned_value_toman INTEGER NOT NULL CHECK(returned_value_toman >= 0),
-          exchange_value_toman INTEGER NOT NULL CHECK(exchange_value_toman >= 0),
-          difference_toman INTEGER NOT NULL, settlement_method TEXT NOT NULL,
-          note TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-          created_by TEXT NOT NULL DEFAULT 'local-operator'
-        );
-        CREATE INDEX IF NOT EXISTS ix_sales_returns_original ON sales_returns(original_sale_id);
-        CREATE TABLE IF NOT EXISTS sales_return_lines (
-          id INTEGER PRIMARY KEY, return_id INTEGER NOT NULL REFERENCES sales_returns(id),
-          original_sale_line_id INTEGER NOT NULL REFERENCES sale_lines(id),
-          variant_id INTEGER NOT NULL REFERENCES variants(id), quantity INTEGER NOT NULL CHECK(quantity > 0),
-          unit_value_toman INTEGER NOT NULL CHECK(unit_value_toman >= 0),
-          restocked INTEGER NOT NULL DEFAULT 1 CHECK(restocked IN (0,1))
-        );
-        CREATE TABLE IF NOT EXISTS sales_exchange_lines (
-          id INTEGER PRIMARY KEY, return_id INTEGER NOT NULL REFERENCES sales_returns(id),
-          variant_id INTEGER NOT NULL REFERENCES variants(id), quantity INTEGER NOT NULL CHECK(quantity > 0),
-          unit_price_toman INTEGER NOT NULL CHECK(unit_price_toman >= 0)
-        );
-        CREATE TABLE IF NOT EXISTS return_settlements (
-          id INTEGER PRIMARY KEY, return_id INTEGER NOT NULL REFERENCES sales_returns(id),
-          direction TEXT NOT NULL CHECK(direction IN ('refund','collect','balanced')),
-          method TEXT NOT NULL CHECK(method IN ('نقدی','کارت‌به‌کارت','تعویض')),
-          amount_toman INTEGER NOT NULL CHECK(amount_toman >= 0),
-          created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-        );
         """;
         cmd.ExecuteNonQuery();
         using (var salesColumns = db.CreateCommand())
