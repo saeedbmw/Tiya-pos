@@ -3,6 +3,8 @@ using System.Text.Json;
 
 namespace TiyaPos.Services;
 
+public sealed record CreditPaymentMethod(string Key, string Name, bool Enabled = true, int SortOrder = 0);
+
 public sealed record StoreSettings(
     string StoreName,
     string ReceiptTitle,
@@ -12,7 +14,10 @@ public sealed record StoreSettings(
     bool CardEnabled,
     bool DebtEnabled,
     int SchemaVersion = 1,
-    long Revision = 0);
+    long Revision = 0)
+{
+    public IReadOnlyList<CreditPaymentMethod> CreditPaymentMethods { get; init; } = Array.Empty<CreditPaymentMethod>();
+}
 
 /// <summary>Versioned, additive settings storage. Secrets are deliberately excluded.</summary>
 public sealed class StoreSettingsService(PosDatabase database)
@@ -28,7 +33,9 @@ public sealed class StoreSettingsService(PosDatabase database)
         using var reader = cmd.ExecuteReader();
         if (!reader.Read()) return Defaults;
         var settings = JsonSerializer.Deserialize<StoreSettings>(reader.GetString(0), JsonOptions) ?? Defaults;
-        return settings with { Revision = reader.GetInt64(1) };
+        var methods = (settings.CreditPaymentMethods ?? Array.Empty<CreditPaymentMethod>())
+            .OrderBy(x => x.SortOrder).ThenBy(x => x.Key, StringComparer.Ordinal).ToArray();
+        return settings with { Revision = reader.GetInt64(1), CreditPaymentMethods = methods };
     }
 
     public void Save(StoreSettings settings, string actor, long expectedRevision)
@@ -40,7 +47,16 @@ public sealed class StoreSettingsService(PosDatabase database)
             throw new ArgumentException("عنوان فاکتور باید بین ۱ تا ۱۲۰ نویسه باشد.");
         if (settings.CurrencyDisplay != "تومان") throw new ArgumentException("واحد نمایش نسخه اول فقط تومان است.");
         if (settings.LowStockThreshold is < 0 or > 100000) throw new ArgumentOutOfRangeException(nameof(settings.LowStockThreshold));
-        if (!settings.CashEnabled && !settings.CardEnabled && !settings.DebtEnabled)
+
+        var methods = (settings.CreditPaymentMethods ?? Array.Empty<CreditPaymentMethod>()).ToArray();
+        if (methods.Any(x => x is null || !ValidKey(x.Key) || string.IsNullOrWhiteSpace(x.Name) ||
+            x.Name.Trim().Length > 60 || x.Name.Any(char.IsControl) || x.SortOrder < 0))
+            throw new ArgumentException("مشخصات یکی از روش‌های اعتباری معتبر نیست.");
+        if (methods.Select(x => x.Key).Distinct(StringComparer.Ordinal).Count() != methods.Length)
+            throw new ArgumentException("شناسه روش‌های اعتباری باید یکتا باشد.");
+        if (methods.Select(x => x.Name.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).Count() != methods.Length)
+            throw new ArgumentException("نام روش‌های اعتباری نباید تکراری باشد.");
+        if (!settings.CashEnabled && !settings.CardEnabled && !settings.DebtEnabled && !methods.Any(x => x.Enabled))
             throw new ArgumentException("حداقل یک روش پرداخت باید فعال باشد.");
 
         if (expectedRevision < 0 || expectedRevision == long.MaxValue)
@@ -61,10 +77,12 @@ public sealed class StoreSettingsService(PosDatabase database)
             throw new InvalidOperationException($"تنظیمات در جای دیگری تغییر کرده‌اند (نسخه فعلی: {currentRevision}، نسخه فرم: {expectedRevision}). ابتدا «بارگذاری مجدد» را بزنید؛ مقادیر فعلی فرم حفظ شده‌اند.");
         }
         var revision = currentRevision + 1;
+        var normalizedMethods = methods.OrderBy(x => x.SortOrder).ThenBy(x => x.Key, StringComparer.Ordinal)
+            .Select((x, index) => x with { Name = x.Name.Trim(), SortOrder = index }).ToArray();
         var normalized = settings with
         {
             StoreName = settings.StoreName.Trim(), ReceiptTitle = settings.ReceiptTitle.Trim(),
-            SchemaVersion = 1, Revision = revision
+            SchemaVersion = 1, Revision = revision, CreditPaymentMethods = normalizedMethods
         };
         var json = JsonSerializer.Serialize(normalized, JsonOptions);
         using (var write = db.CreateCommand())
@@ -86,11 +104,20 @@ public sealed class StoreSettingsService(PosDatabase database)
             audit.Transaction = tx;
             audit.CommandText = "INSERT INTO audit_log(actor,action,entity_type,entity_id,details_json) VALUES($actor,'store_settings.updated','store_settings','store',$details)";
             audit.Parameters.AddWithValue("$actor", actor);
-            audit.Parameters.AddWithValue("$details", JsonSerializer.Serialize(new { revision, normalized.StoreName, normalized.ReceiptTitle, normalized.CurrencyDisplay, normalized.LowStockThreshold, normalized.CashEnabled, normalized.CardEnabled, normalized.DebtEnabled }));
+            audit.Parameters.AddWithValue("$details", JsonSerializer.Serialize(new
+            {
+                revision, normalized.StoreName, normalized.ReceiptTitle, normalized.CurrencyDisplay,
+                normalized.LowStockThreshold, normalized.CashEnabled, normalized.CardEnabled,
+                normalized.DebtEnabled, creditPaymentMethods = normalized.CreditPaymentMethods
+            }));
             audit.ExecuteNonQuery();
         }
         tx.Commit();
     }
+
+    private static bool ValidKey(string key) =>
+        !string.IsNullOrWhiteSpace(key) && key.Length <= 64 &&
+        key.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');
 
     public static StoreSettings Defaults => new("بوتیک وحید", "بوتیک وحید", "تومان", 3, true, true, true);
 }

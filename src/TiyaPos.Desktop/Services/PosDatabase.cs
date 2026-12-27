@@ -169,6 +169,7 @@ public sealed class PosDatabase
           method TEXT NOT NULL CHECK(method IN ('نقدی','کارتخوان','نسیه')),
           amount_toman INTEGER NOT NULL CHECK(amount_toman >= 0),
           status TEXT NOT NULL DEFAULT 'ثبت_دستی',
+          provider_key TEXT, provider_name TEXT,
           reference TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
         );
         CREATE INDEX IF NOT EXISTS ix_sale_payments_sale ON sale_payments(sale_id);
@@ -192,6 +193,21 @@ public sealed class PosDatabase
         CREATE INDEX IF NOT EXISTS ix_customer_ledger_customer ON customer_ledger(customer_id, created_at DESC);
         """;
         cmd.ExecuteNonQuery();
+        using (var paymentColumns = db.CreateCommand())
+        {
+            paymentColumns.CommandText = "PRAGMA table_info(sale_payments)";
+            using var reader = paymentColumns.ExecuteReader();
+            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            while (reader.Read()) names.Add(reader.GetString(1));
+            reader.Close();
+            if (!names.Contains("provider_key")) { using var alter = db.CreateCommand(); alter.CommandText = "ALTER TABLE sale_payments ADD COLUMN provider_key TEXT"; alter.ExecuteNonQuery(); }
+            if (!names.Contains("provider_name")) { using var alter = db.CreateCommand(); alter.CommandText = "ALTER TABLE sale_payments ADD COLUMN provider_name TEXT"; alter.ExecuteNonQuery(); }
+        }
+        using (var providerIndex = db.CreateCommand())
+        {
+            providerIndex.CommandText = "CREATE INDEX IF NOT EXISTS ix_sale_payments_provider ON sale_payments(provider_key)";
+            providerIndex.ExecuteNonQuery();
+        }
         using (var salesColumns = db.CreateCommand())
         {
             salesColumns.CommandText = "PRAGMA table_info(sales)";

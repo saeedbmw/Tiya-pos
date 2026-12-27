@@ -12,16 +12,20 @@ public sealed class SalesService(PosDatabase database)
     {
         if (lines.Count == 0) throw new InvalidOperationException("سبد خرید خالی است.");
         if (string.IsNullOrWhiteSpace(operationKey) || operationKey.Length > 128) throw new InvalidOperationException("شناسه یکتای عملیات فروش معتبر نیست.");
-        if (payments.Count is < 1 or > 3 || payments.Any(x => x.AmountToman < 0 || x.Method is not ("نقدی" or "کارتخوان" or "نسیه"))) throw new InvalidOperationException("روش پرداخت معتبر نیست.");
+        if (payments.Count == 0 || payments.Any(x => x.AmountToman < 0 || string.IsNullOrWhiteSpace(x.Method) ||
+            (x.ProviderKey is not null && string.IsNullOrWhiteSpace(x.ProviderKey))))
+            throw new InvalidOperationException("روش پرداخت معتبر نیست.");
+        var paymentIdentities = payments.Select(x => x.ProviderKey is null ? "method:" + x.Method : "provider:" + x.ProviderKey);
+        if (paymentIdentities.Distinct(StringComparer.Ordinal).Count() != payments.Count)
+            throw new InvalidOperationException("هر روش پرداخت فقط یک‌بار قابل ثبت است.");
         var subtotal = lines.Sum(x => x.LineTotal);
         if (discountToman < 0 || discountToman > subtotal) throw new InvalidOperationException("مبلغ تخفیف معتبر نیست.");
         var total = subtotal - discountToman;
         if (payments.Sum(x => x.AmountToman) != total) throw new InvalidOperationException("مجموع روش‌های پرداخت باید با مبلغ فاکتور برابر باشد.");
-        if (payments.GroupBy(x => x.Method).Any(g => g.Count() > 1)) throw new InvalidOperationException("هر روش پرداخت فقط یک‌بار قابل ثبت است.");
+        var headerMethod = string.Join("+", payments.Select(HeaderMethod));
+        var receivedAmount = payments.Where(x => !IsCustomerDebt(x)).Sum(x => x.AmountToman);
         var invoice = $"T{DateTime.Now:yyMMddHHmmssfff}";
         using var db = database.OpenConnection(); using var tx = db.BeginTransaction();
-        // Idempotent retry: if the previous commit succeeded but the caller did not receive
-        // the response, return the original invoice only when the submitted sale is identical.
         using (var prior = db.CreateCommand())
         {
             prior.Transaction = tx;
@@ -32,8 +36,8 @@ public sealed class SalesService(PosDatabase database)
             {
                 var priorId = reader.GetInt64(0); var priorInvoice = reader.GetString(1);
                 var sameHeader = reader.GetInt64(2) == subtotal && reader.GetInt64(3) == discountToman &&
-                    reader.GetInt64(4) == total && reader.GetString(5) == string.Join("+", payments.Select(x => x.Method)) &&
-                    reader.GetInt64(6) == payments.Where(x => x.Method != "نسیه").Sum(x => x.AmountToman) &&
+                    reader.GetInt64(4) == total && reader.GetString(5) == headerMethod &&
+                    reader.GetInt64(6) == receivedAmount &&
                     (reader.IsDBNull(7) ? customerId is null : customerId == reader.GetInt64(7));
                 reader.Close();
                 if (!sameHeader || !ExistingLinesMatch(db, tx, priorId, lines) || !ExistingPaymentsMatch(db, tx, priorId, payments))
@@ -42,13 +46,25 @@ public sealed class SalesService(PosDatabase database)
                 return priorInvoice;
             }
         }
-        // Only a genuinely new operation is checked against current shift/settings state.
-        // A retry of an already committed sale must remain replayable after the shift closes.
         if (shiftId is null) throw new InvalidOperationException("برای ثبت فروش باید شیفت خود را باز کنید.");
         var activeSettings = new StoreSettingsService(database).Load();
         foreach (var payment in payments)
         {
-            var enabled = payment.Method switch { "نقدی" => activeSettings.CashEnabled, "کارتخوان" => activeSettings.CardEnabled, "نسیه" => activeSettings.DebtEnabled, _ => false };
+            if (payment.ProviderKey is not null)
+            {
+                var provider = activeSettings.CreditPaymentMethods.FirstOrDefault(x =>
+                    x.Enabled && string.Equals(x.Key, payment.ProviderKey, StringComparison.Ordinal));
+                if (provider is null || !string.Equals(provider.Name, payment.Method, StringComparison.Ordinal))
+                    throw new InvalidOperationException($"روش اعتباری «{payment.Method}» فعال نیست یا تنظیمات آن تغییر کرده است.");
+                continue;
+            }
+            var enabled = payment.Method switch
+            {
+                "نقدی" => activeSettings.CashEnabled,
+                "کارتخوان" => activeSettings.CardEnabled,
+                "نسیه" => activeSettings.DebtEnabled,
+                _ => false
+            };
             if (!enabled) throw new InvalidOperationException($"روش پرداخت «{payment.Method}» توسط مدیر غیرفعال شده است.");
         }
         using (var shiftCheck = db.CreateCommand())
@@ -62,11 +78,11 @@ public sealed class SalesService(PosDatabase database)
         {
             sale.Transaction = tx; sale.CommandText = "INSERT INTO sales(operation_key,invoice_number,subtotal_toman,discount_toman,total_toman,payment_method,received_toman,customer_id,shift_id,created_by) VALUES($key,$invoice,$sub,$discount,$total,$method,$received,$customer,$shift,$actor)";
             sale.Parameters.AddWithValue("$key", operationKey); sale.Parameters.AddWithValue("$invoice", invoice); sale.Parameters.AddWithValue("$sub", subtotal); sale.Parameters.AddWithValue("$discount", discountToman); sale.Parameters.AddWithValue("$total", total);
-            sale.Parameters.AddWithValue("$method", string.Join("+", payments.Select(x => x.Method))); sale.Parameters.AddWithValue("$received", payments.Where(x => x.Method != "نسیه").Sum(x => x.AmountToman)); sale.Parameters.AddWithValue("$customer", (object?)customerId ?? DBNull.Value); sale.Parameters.AddWithValue("$shift", (object?)shiftId ?? DBNull.Value); sale.Parameters.AddWithValue("$actor", createdBy); sale.ExecuteNonQuery();
+            sale.Parameters.AddWithValue("$method", headerMethod); sale.Parameters.AddWithValue("$received", receivedAmount); sale.Parameters.AddWithValue("$customer", (object?)customerId ?? DBNull.Value); sale.Parameters.AddWithValue("$shift", (object?)shiftId ?? DBNull.Value); sale.Parameters.AddWithValue("$actor", createdBy); sale.ExecuteNonQuery();
         }
         var saleId = db.LastInsertRowId();
-        var creditAmount = payments.Where(x => x.Method == "نسیه").Sum(x => x.AmountToman);
-        if (creditAmount > 0 && customerId is null) throw new InvalidOperationException("برای ثبت نسیه، ابتدا مشتری را انتخاب کنید یا بسازید.");
+        var customerDebtAmount = payments.Where(IsCustomerDebt).Sum(x => x.AmountToman);
+        if (customerDebtAmount > 0 && customerId is null) throw new InvalidOperationException("برای ثبت نسیه مشتری، ابتدا مشتری را انتخاب کنید یا بسازید.");
         if (customerId is not null)
         {
             using var customerCheck = db.CreateCommand(); customerCheck.Transaction = tx;
@@ -76,15 +92,23 @@ public sealed class SalesService(PosDatabase database)
         }
         foreach (var payment in payments)
         {
-            using var pay = db.CreateCommand(); pay.Transaction = tx; pay.CommandText = "INSERT INTO sale_payments(sale_id,method,amount_toman,status) VALUES($sale,$method,$amount,$status)";
-            pay.Parameters.AddWithValue("$sale", saleId); pay.Parameters.AddWithValue("$method", payment.Method); pay.Parameters.AddWithValue("$amount", payment.AmountToman);
-            pay.Parameters.AddWithValue("$status", payment.Method == "کارتخوان" ? "ثبت_دستی_بدون_تأیید_دستگاه" : "ثبت_شده"); pay.ExecuteNonQuery();
+            using var pay = db.CreateCommand(); pay.Transaction = tx;
+            pay.CommandText = "INSERT INTO sale_payments(sale_id,method,amount_toman,status,provider_key,provider_name) VALUES($sale,$method,$amount,$status,$providerKey,$providerName)";
+            pay.Parameters.AddWithValue("$sale", saleId);
+            pay.Parameters.AddWithValue("$method", StoredMethod(payment));
+            pay.Parameters.AddWithValue("$amount", payment.AmountToman);
+            var status = payment.ProviderKey is not null ? "ثبت_دستی_بدون_تأیید_سرویس" :
+                payment.Method == "کارتخوان" ? "ثبت_دستی_بدون_تأیید_دستگاه" : "ثبت_شده";
+            pay.Parameters.AddWithValue("$status", status);
+            pay.Parameters.AddWithValue("$providerKey", (object?)payment.ProviderKey ?? DBNull.Value);
+            pay.Parameters.AddWithValue("$providerName", payment.ProviderKey is null ? DBNull.Value : payment.Method);
+            pay.ExecuteNonQuery();
         }
-        if (creditAmount > 0)
+        if (customerDebtAmount > 0)
         {
             using var debt = db.CreateCommand(); debt.Transaction = tx;
             debt.CommandText = "INSERT INTO customer_ledger(customer_id,sale_id,entry_type,amount_toman,note) VALUES($customer,$sale,'debt',$amount,'بدهی ناشی از فروش')";
-            debt.Parameters.AddWithValue("$customer", customerId!.Value); debt.Parameters.AddWithValue("$sale", saleId); debt.Parameters.AddWithValue("$amount", creditAmount); debt.ExecuteNonQuery();
+            debt.Parameters.AddWithValue("$customer", customerId!.Value); debt.Parameters.AddWithValue("$sale", saleId); debt.Parameters.AddWithValue("$amount", customerDebtAmount); debt.ExecuteNonQuery();
         }
         foreach (var line in lines)
         {
@@ -101,6 +125,10 @@ public sealed class SalesService(PosDatabase database)
         tx.Commit(); return invoice;
     }
 
+    private static bool IsCustomerDebt(TiyaPos.PaymentAllocation payment) => payment.ProviderKey is null && payment.Method == "نسیه";
+    private static string HeaderMethod(TiyaPos.PaymentAllocation payment) => payment.ProviderKey is null ? payment.Method : "اعتباری:" + payment.ProviderKey;
+    private static string StoredMethod(TiyaPos.PaymentAllocation payment) => payment.ProviderKey is null ? payment.Method : "نسیه";
+
     private static bool ExistingLinesMatch(SqliteConnection db, SqliteTransaction tx, long saleId, IReadOnlyCollection<CartLine> lines)
     {
         using var cmd = db.CreateCommand(); cmd.Transaction = tx;
@@ -115,12 +143,14 @@ public sealed class SalesService(PosDatabase database)
     private static bool ExistingPaymentsMatch(SqliteConnection db, SqliteTransaction tx, long saleId, IReadOnlyList<TiyaPos.PaymentAllocation> payments)
     {
         using var cmd = db.CreateCommand(); cmd.Transaction = tx;
-        cmd.CommandText = "SELECT method,amount_toman FROM sale_payments WHERE sale_id=$sale";
+        cmd.CommandText = "SELECT method,amount_toman,provider_key,provider_name FROM sale_payments WHERE sale_id=$sale";
         cmd.Parameters.AddWithValue("$sale", saleId);
-        var actual = new List<(string Method, long Amount)>();
-        using (var r = cmd.ExecuteReader()) while (r.Read()) actual.Add((r.GetString(0), r.GetInt64(1)));
-        var expected = payments.Select(x => (Method: x.Method, Amount: x.AmountToman)).ToList();
-        return actual.Count == expected.Count && actual.OrderBy(x => x.Method, StringComparer.Ordinal).SequenceEqual(expected.OrderBy(x => x.Method, StringComparer.Ordinal));
+        var actual = new List<(string Method, long Amount, string? ProviderKey, string? ProviderName)>();
+        using (var r = cmd.ExecuteReader())
+            while (r.Read()) actual.Add((r.GetString(0), r.GetInt64(1), r.IsDBNull(2) ? null : r.GetString(2), r.IsDBNull(3) ? null : r.GetString(3)));
+        var expected = payments.Select(x => (Method: StoredMethod(x), Amount: x.AmountToman, ProviderKey: x.ProviderKey, ProviderName: x.ProviderKey is null ? null : x.Method)).ToList();
+        return actual.Count == expected.Count &&
+            actual.OrderBy(x => x.ProviderKey ?? "", StringComparer.Ordinal).ThenBy(x => x.Method, StringComparer.Ordinal)
+                .SequenceEqual(expected.OrderBy(x => x.ProviderKey ?? "", StringComparer.Ordinal).ThenBy(x => x.Method, StringComparer.Ordinal));
     }
-
 }

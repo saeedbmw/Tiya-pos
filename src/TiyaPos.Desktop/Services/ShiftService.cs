@@ -2,9 +2,9 @@ using Microsoft.Data.Sqlite;
 
 namespace TiyaPos.Services;
 
-public sealed record ShiftSnapshot(long Id, long OpeningCash, long CashSales, long CardSales, long CreditSales,
+public sealed record ShiftSnapshot(long Id, long OpeningCash, long CashSales, long CardSales, long CreditSales, long ProviderCreditSales,
     long CashIn, long CashOut, long ExpectedCash, DateTime OpenedAt);
-public sealed record ShiftCloseResult(long ExpectedCash, long ActualCash, long Difference, long CashSales, long CardSales, long CreditSales);
+public sealed record ShiftCloseResult(long ExpectedCash, long ActualCash, long Difference, long CashSales, long CardSales, long CreditSales, long ProviderCreditSales);
 
 public sealed class ShiftService(PosDatabase database)
 {
@@ -42,17 +42,18 @@ public sealed class ShiftService(PosDatabase database)
         SELECT s.id,s.opening_cash_toman,s.opened_at,
           COALESCE(SUM(CASE WHEN p.method='نقدی' THEN p.amount_toman ELSE 0 END),0),
           COALESCE(SUM(CASE WHEN p.method='کارتخوان' THEN p.amount_toman ELSE 0 END),0),
-          COALESCE(SUM(CASE WHEN p.method='نسیه' THEN p.amount_toman ELSE 0 END),0)
+          COALESCE(SUM(CASE WHEN p.method='نسیه' AND p.provider_key IS NULL THEN p.amount_toman ELSE 0 END),0),
+          COALESCE(SUM(CASE WHEN p.provider_key IS NOT NULL THEN p.amount_toman ELSE 0 END),0)
         FROM shift_sessions s LEFT JOIN sales x ON x.shift_id=s.id LEFT JOIN sale_payments p ON p.sale_id=x.id
         WHERE s.id=$id GROUP BY s.id
         """;
         cmd.Parameters.AddWithValue("$id", shiftId);
-        using var r=cmd.ExecuteReader(); if(!r.Read()) return null;
+        using var r = cmd.ExecuteReader(); if(!r.Read()) return null;
         var opening=r.GetInt64(1); var opened=DateTime.TryParse(r.GetString(2),out var dt)?dt:DateTime.Now;
-        var cash=r.GetInt64(3); var card=r.GetInt64(4); var credit=r.GetInt64(5); r.Close();
+        var cash=r.GetInt64(3); var card=r.GetInt64(4); var credit=r.GetInt64(5); var providerCredit=r.GetInt64(6); r.Close();
         using var moves=db.CreateCommand(); moves.CommandText="SELECT COALESCE(SUM(CASE WHEN movement_type='cash_in' THEN amount_toman ELSE -amount_toman END),0),COALESCE(SUM(CASE WHEN movement_type='cash_in' THEN amount_toman ELSE 0 END),0),COALESCE(SUM(CASE WHEN movement_type='cash_out' THEN amount_toman ELSE 0 END),0) FROM shift_cash_movements WHERE shift_id=$id"; moves.Parameters.AddWithValue("$id",shiftId);
         using var mr=moves.ExecuteReader(); mr.Read(); var net=mr.GetInt64(0); var cashIn=mr.GetInt64(1); var cashOut=mr.GetInt64(2);
-        return new ShiftSnapshot(shiftId,opening,cash,card,credit,cashIn,cashOut,opening+cash+net,opened);
+        return new ShiftSnapshot(shiftId,opening,cash,card,credit,providerCredit,cashIn,cashOut,opening+cash+net,opened);
     }
 
     public void AddCashMovement(UserSession actor,long shiftId,string type,long amount,string reason)
@@ -75,16 +76,17 @@ public sealed class ShiftService(PosDatabase database)
         SELECT s.opening_cash_toman,
           COALESCE(SUM(CASE WHEN p.method='نقدی' THEN p.amount_toman ELSE 0 END),0),
           COALESCE(SUM(CASE WHEN p.method='کارتخوان' THEN p.amount_toman ELSE 0 END),0),
-          COALESCE(SUM(CASE WHEN p.method='نسیه' THEN p.amount_toman ELSE 0 END),0)
+          COALESCE(SUM(CASE WHEN p.method='نسیه' AND p.provider_key IS NULL THEN p.amount_toman ELSE 0 END),0),
+          COALESCE(SUM(CASE WHEN p.provider_key IS NOT NULL THEN p.amount_toman ELSE 0 END),0)
         FROM shift_sessions s LEFT JOIN sales x ON x.shift_id=s.id LEFT JOIN sale_payments p ON p.sale_id=x.id
         WHERE s.id=$id AND s.user_id=$u AND s.status='open' GROUP BY s.id
         """; read.Parameters.AddWithValue("$id",shiftId);read.Parameters.AddWithValue("$u",actor.UserId);
         using var r=read.ExecuteReader(); if(!r.Read()) throw new InvalidOperationException("شیفت باز برای بستن پیدا نشد.");
-        var opening=r.GetInt64(0);var cash=r.GetInt64(1);var card=r.GetInt64(2);var credit=r.GetInt64(3);r.Close();
+        var opening=r.GetInt64(0);var cash=r.GetInt64(1);var card=r.GetInt64(2);var credit=r.GetInt64(3);var providerCredit=r.GetInt64(4);r.Close();
         long net; using(var m=db.CreateCommand()){m.Transaction=tx;m.CommandText="SELECT COALESCE(SUM(CASE WHEN movement_type='cash_in' THEN amount_toman ELSE -amount_toman END),0) FROM shift_cash_movements WHERE shift_id=$id";m.Parameters.AddWithValue("$id",shiftId);net=Convert.ToInt64(m.ExecuteScalar());}
         var expected=checked(opening+cash+net);var difference=actualCashToman-expected;
         using(var close=db.CreateCommand()){close.Transaction=tx;close.CommandText="UPDATE shift_sessions SET status='closed',closed_by=$a,closed_at=CURRENT_TIMESTAMP,actual_cash_toman=$actual,expected_cash_toman=$expected,cash_difference_toman=$diff,note=CASE WHEN $note IS NULL THEN note ELSE COALESCE(note || ' | ','') || $note END WHERE id=$id AND status='open'";close.Parameters.AddWithValue("$a",actor.Username);close.Parameters.AddWithValue("$actual",actualCashToman);close.Parameters.AddWithValue("$expected",expected);close.Parameters.AddWithValue("$diff",difference);close.Parameters.AddWithValue("$note",(object?)note??DBNull.Value);close.Parameters.AddWithValue("$id",shiftId);if(close.ExecuteNonQuery()!=1)throw new InvalidOperationException("شیفت هم‌زمان بسته شده است.");}
-        Audit(db,tx,actor.Username,"shift.closed",shiftId,new{opening,cash,card,credit,expected,actualCashToman,difference,note});tx.Commit();return new ShiftCloseResult(expected,actualCashToman,difference,cash,card,credit);
+        Audit(db,tx,actor.Username,"shift.closed",shiftId,new{opening,cash,card,credit,providerCredit,expected,actualCashToman,difference,note});tx.Commit();return new ShiftCloseResult(expected,actualCashToman,difference,cash,card,credit,providerCredit);
     }
 
     public IReadOnlyList<(string User,string OpenedAt,long Expected,string Status)> ListRecentShifts(UserSession actor)

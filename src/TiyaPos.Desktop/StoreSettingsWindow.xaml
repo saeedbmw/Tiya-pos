@@ -1,5 +1,5 @@
 <Window x:Class="TiyaPos.StoreSettingsWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="تنظیمات فروشگاه" Height="620" Width="760" MinHeight="560" MinWidth="650" WindowStartupLocation="CenterOwner" FlowDirection="RightToLeft" Background="#F7F5F3" FontFamily="Vazirmatn">
+        Title="تنظیمات فروشگاه" Height="760" Width="780" MinHeight="650" MinWidth="680" WindowStartupLocation="CenterOwner" FlowDirection="RightToLeft" Background="#F7F5F3" FontFamily="Vazirmatn">
   <Grid Margin="24"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
     <StackPanel><TextBlock Text="تنظیمات مرکزی فروشگاه" FontSize="24" FontWeight="Bold" Foreground="#342F2D"/><TextBlock Text="تنظیمات ضروری نسخه اول؛ تغییرات با نسخه و سابقه ممیزی ذخیره می‌شوند." Foreground="#827A75" Margin="0,5,0,18"/></StackPanel>
     <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto"><StackPanel>
@@ -10,14 +10,29 @@
         <TextBlock Text="واحد نمایش مبلغ: تومان" Foreground="#827A75"/>
       </StackPanel></Border>
       <Border Background="White" BorderBrush="#E6E0DC" BorderThickness="1" CornerRadius="12" Padding="18" Margin="0,0,0,12"><StackPanel>
-        <TextBlock Text="موجودی و پرداخت" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,12"/>
+        <TextBlock Text="موجودی و روش‌های پرداخت" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,12"/>
         <TextBlock Text="آستانه هشدار کمبود موجودی (تعداد)"/><TextBox x:Name="LowStockBox" Height="38" Margin="0,5,0,12" Padding="8"/>
         <CheckBox x:Name="CashCheck" Content="پرداخت نقدی فعال باشد" Margin="0,4"/>
         <CheckBox x:Name="CardCheck" Content="پرداخت کارتخوان / کارت فعال باشد" Margin="0,4"/>
-        <CheckBox x:Name="DebtCheck" Content="پرداخت نسیه فعال باشد" Margin="0,4"/>
+        <CheckBox x:Name="DebtCheck" Content="نسیه مستقیم مشتری فعال باشد" Margin="0,4"/>
+        <Separator Margin="0,12"/>
+        <TextBlock Text="روش‌های اعتباری قابل انتخاب در تسویه" FontWeight="SemiBold" Margin="0,0,0,6"/>
+        <DockPanel LastChildFill="True" Margin="0,0,0,8">
+          <Button DockPanel.Dock="Left" Content="افزودن" Click="AddCreditMethod_Click" Padding="14,6" Margin="8,0,0,0"/>
+          <TextBox x:Name="CreditMethodNameBox" Height="34" Padding="7" ToolTip="مثال: دیجی‌پی، اسنپ‌پی، تارا"/>
+        </DockPanel>
+        <ListBox x:Name="CreditMethodsList" Height="130" Margin="0,0,0,8"/>
+        <WrapPanel>
+          <Button Content="تغییر نام" Click="RenameCreditMethod_Click" Padding="10,5" Margin="0,0,6,0"/>
+          <Button Content="فعال / غیرفعال" Click="ToggleCreditMethod_Click" Padding="10,5" Margin="0,0,6,0"/>
+          <Button Content="بالا" Click="MoveCreditMethodUp_Click" Padding="10,5" Margin="0,0,6,0"/>
+          <Button Content="پایین" Click="MoveCreditMethodDown_Click" Padding="10,5" Margin="0,0,6,0"/>
+          <Button Content="حذف" Click="RemoveCreditMethod_Click" Padding="10,5"/>
+        </WrapPanel>
+        <TextBlock Text="هر روش اعتباری به‌صورت گزینه مستقل نمایش داده می‌شود. در این نسخه ثبت آن دستی است و اتصال خودکار درگاه‌ها فعال نیست." TextWrapping="Wrap" Foreground="#827A75" FontSize="11" Margin="0,8,0,0"/>
       </StackPanel></Border>
       <TextBlock x:Name="RevisionText" Foreground="#827A75" FontSize="11" Margin="4,0,0,8"/>
-      <TextBlock Text="اطلاعات محرمانه پیام‌رسان یا رمزها در این صفحه ذخیره نمی‌شوند. اتصال واقعی پیام‌رسان پس از پیاده‌سازی امن ارائه‌دهنده فعال خواهد شد." TextWrapping="Wrap" Foreground="#827A75" FontSize="11" Margin="4,0,0,8"/>
+      <TextBlock Text="اطلاعات محرمانه پیام‌رسان یا رمزها در این صفحه ذخیره نمی‌شوند." TextWrapping="Wrap" Foreground="#827A75" FontSize="11" Margin="4,0,0,8"/>
     </StackPanel></ScrollViewer>
     <DockPanel Grid.Row="2" Margin="0,14,0,0"><TextBlock x:Name="StatusText" VerticalAlignment="Center" Foreground="#827A75" TextWrapping="Wrap"/><StackPanel DockPanel.Dock="Left" Orientation="Horizontal"><Button Content="بارگذاری مجدد" Click="Reload_Click" Padding="14,9" Margin="8,0,0,0"/><Button Content="ذخیره تنظیمات" Click="Save_Click" Padding="18,9" Background="#B07C7C" Foreground="White" Margin="8,0,0,0"/><Button Content="بستن" Click="Close_Click" Padding="18,9"/></StackPanel></DockPanel>
   </Grid>

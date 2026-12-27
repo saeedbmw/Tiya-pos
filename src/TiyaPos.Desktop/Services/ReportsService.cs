@@ -4,7 +4,7 @@ namespace TiyaPos.Services;
 
 public sealed record ReportSummary(long SalesCount, long GrossSales, long Discounts,
     long NetSales, long Cash, long Card, long Credit, long EstimatedCost, long EstimatedGrossProfit,
-    long Expenses, long EstimatedNetProfit, long InventoryValue, long CustomerDebt, long SupplierDebt);
+    long Expenses, long EstimatedNetProfit, long InventoryValue, long CustomerDebt, long SupplierDebt, long ProviderCredit);
 public sealed record RankedProduct(string Name, string Variant, long Quantity, long NetRevenue);
 public sealed record LowStockItem(string Name, string Size, string Color, int Stock, int Minimum);
 public sealed record ExpenseRow(long Id, string Category, long Amount, string PaymentMethod, string Description, DateTime CreatedAt);
@@ -34,14 +34,15 @@ public sealed class ReportsService(PosDatabase database)
           COALESCE((SELECT SUM(total_toman) FROM period_sales),0),
           COALESCE((SELECT SUM(p.amount_toman) FROM sale_payments p JOIN period_sales s ON s.id=p.sale_id WHERE p.method='نقدی'),0),
           COALESCE((SELECT SUM(p.amount_toman) FROM sale_payments p JOIN period_sales s ON s.id=p.sale_id WHERE p.method='کارتخوان'),0),
-          COALESCE((SELECT SUM(p.amount_toman) FROM sale_payments p JOIN period_sales s ON s.id=p.sale_id WHERE p.method='نسیه'),0),
+          COALESCE((SELECT SUM(p.amount_toman) FROM sale_payments p JOIN period_sales s ON s.id=p.sale_id WHERE p.method='نسیه' AND p.provider_key IS NULL),0),
           COALESCE((SELECT SUM(net_qty*unit_cost) FROM cost_rows),0),
           COALESCE((SELECT SUM(net_qty*(unit_cost*-1)) FROM cost_rows),0),
           COALESCE((SELECT SUM(amount_toman) FROM expenses WHERE date(created_at)>=date($from) AND date(created_at)<date($to,'+1 day')),0),
           0,
           COALESCE((SELECT SUM(stock_quantity*COALESCE(purchase_price_toman,0)) FROM variants WHERE is_active=1),0),
           COALESCE((SELECT SUM(CASE WHEN entry_type='debt' THEN amount_toman WHEN entry_type='payment' THEN -amount_toman ELSE 0 END) FROM customer_ledger),0),
-          COALESCE((SELECT SUM(CASE WHEN entry_type='purchase' THEN amount_toman WHEN entry_type='payment' THEN -amount_toman ELSE 0 END) FROM supplier_ledger),0)
+          COALESCE((SELECT SUM(CASE WHEN entry_type='purchase' THEN amount_toman WHEN entry_type='payment' THEN -amount_toman ELSE 0 END) FROM supplier_ledger),0),
+          COALESCE((SELECT SUM(p.amount_toman) FROM sale_payments p JOIN period_sales s ON s.id=p.sale_id WHERE p.provider_key IS NOT NULL),0)
         """;
         cmd.Parameters.AddWithValue("$from", from.ToString("yyyy-MM-dd"));
         cmd.Parameters.AddWithValue("$to", to.ToString("yyyy-MM-dd"));
@@ -51,7 +52,7 @@ public sealed class ReportsService(PosDatabase database)
         var cost=r.GetInt64(7); var expenses=r.GetInt64(9);
         var estimatedGross=net-cost; var estimatedNet=estimatedGross-expenses;
         return new ReportSummary(salesCount,gross,discounts,net,cash,card,credit,cost,estimatedGross,expenses,estimatedNet,
-            r.GetInt64(11),r.GetInt64(12),r.GetInt64(13));
+            r.GetInt64(11),r.GetInt64(12),r.GetInt64(13),r.GetInt64(14));
     }
 
     public IReadOnlyList<RankedProduct> GetTopProducts(DateOnly from, DateOnly to, UserSession actor, int limit=10)

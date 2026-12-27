@@ -25,7 +25,7 @@ public partial class ReportsWindow : Window
             var s=_reports.GetSummary(from,to,_actor);
             SalesCountText.Text=s.SalesCount.ToString("N0",CultureInfo.GetCultureInfo("fa-IR"));
             GrossSalesText.Text=Money(s.GrossSales);NetSalesText.Text=Money(s.NetSales);DiscountText.Text=Money(s.Discounts);
-            CashText.Text=Money(s.Cash);CardText.Text=Money(s.Card);CreditText.Text=Money(s.Credit);ExpensesText.Text=Money(s.Expenses);NetProfitText.Text=Money(s.EstimatedNetProfit);CostText.Text=Money(s.EstimatedCost);GrossProfitText.Text=Money(s.EstimatedGrossProfit);InventoryValueText.Text=Money(s.InventoryValue);CustomerDebtText.Text=Money(s.CustomerDebt);SupplierDebtText.Text=Money(s.SupplierDebt);
+            CashText.Text=Money(s.Cash);CardText.Text=Money(s.Card);CreditText.Text=Money(s.Credit);ProviderCreditText.Text=Money(s.ProviderCredit);ExpensesText.Text=Money(s.Expenses);NetProfitText.Text=Money(s.EstimatedNetProfit);CostText.Text=Money(s.EstimatedCost);GrossProfitText.Text=Money(s.EstimatedGrossProfit);InventoryValueText.Text=Money(s.InventoryValue);CustomerDebtText.Text=Money(s.CustomerDebt);SupplierDebtText.Text=Money(s.SupplierDebt);
             TopProductsGrid.ItemsSource=_reports.GetTopProducts(from,to,_actor);LowStockGrid.ItemsSource=_reports.GetLowStock(_actor);ExpensesGrid.ItemsSource=_reports.GetExpenses(from,to,_actor);
         }
         catch(Exception ex){MessageBox.Show(ex.Message,"گزارش‌ها",MessageBoxButton.OK,MessageBoxImage.Warning);}

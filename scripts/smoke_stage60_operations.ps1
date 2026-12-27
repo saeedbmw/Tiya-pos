@@ -49,6 +49,18 @@ auth.CreateInitialManager("admin", "مدیر", "test-password-123");
 var manager = auth.Authenticate("admin", "test-password-123").Session!;
 Require(manager.IsManager, "Manager session not created.");
 
+var settingsService = new StoreSettingsService(db);
+var initialSettings = settingsService.Load();
+settingsService.Save(initialSettings with
+{
+    CreditPaymentMethods = new[]
+    {
+        new CreditPaymentMethod("digipay", "دیجی‌پی", true, 0),
+        new CreditPaymentMethod("snappay", "اسنپ‌پی", true, 1)
+    }
+}, manager.Username, initialSettings.Revision);
+Require(settingsService.Load().CreditPaymentMethods.Count == 2, "Dynamic credit methods were not saved.");
+
 var inventory = new InventoryService(db);
 var supplierId = inventory.AddSupplier("تأمین‌کننده تست", "09120000001", "smoke");
 var variantId = inventory.AddProduct("کالای آزمون عملیات", "تست", "TIYA-OPS-001", "۶ سال", "آبی", 1000, 400, 10, 3);
@@ -107,7 +119,33 @@ Require(customerService.GetStatement(customerId).Count >= 4, "Customer statement
 
 var cashLine = new CartLine { Variant = variant, Quantity = 1 };
 sales.CommitSale(new[] { cashLine }, 0, new[] { new PaymentAllocation("نقدی", 1000) }, "sale-op-cash-001", customerId, shiftId, manager.Username);
-Require(inventory.Search("TIYA-OPS-001").Single().Stock == 11, "Sales stock total is incorrect.");
+var providerLine = new CartLine { Variant = variant, Quantity = 1 };
+var providerPayments = new[] { new PaymentAllocation("دیجی‌پی", 600, "digipay"), new PaymentAllocation("اسنپ‌پی", 400, "snappay") };
+var providerInvoice = sales.CommitSale(new[] { providerLine }, 0, providerPayments, "sale-op-provider-001", null, shiftId, manager.Username);
+Require(!string.IsNullOrWhiteSpace(providerInvoice), "Credit-provider sale was not recorded.");
+Require(Scalar(db, "SELECT COUNT(*) FROM sale_payments WHERE provider_key IN ('digipay','snappay')") == 2, "Provider payment rows were not stored separately.");
+Require(Scalar(db, "SELECT COUNT(*) FROM customer_ledger WHERE entry_type='debt'") == 1, "Credit-provider sale was incorrectly added to customer debt.");
+Require(ScalarText(db, "SELECT status FROM sale_payments WHERE provider_key='digipay' ORDER BY id DESC LIMIT 1") == "ثبت_دستی_بدون_تأیید_سرویس", "Provider payment status is misleading.");
+Require(sales.CommitSale(new[] { providerLine }, 0, providerPayments, "sale-op-provider-001", null, shiftId, manager.Username) == providerInvoice, "Provider payment retry did not return the original invoice.");
+Require(inventory.Search("TIYA-OPS-001").Single().Stock == 10, "Provider payment retry changed stock.");
+Expect<InvalidOperationException>(
+    () => sales.CommitSale(new[] { providerLine }, 0, new[] { new PaymentAllocation("دیجی‌پی", 500, "digipay"), new PaymentAllocation("اسنپ‌پی", 500, "snappay") }, "sale-op-provider-001", null, shiftId, manager.Username),
+    "Provider sale operation key accepted different allocations.");
+
+var beforeDisable = settingsService.Load();
+settingsService.Save(beforeDisable with
+{
+    CreditPaymentMethods = beforeDisable.CreditPaymentMethods.Select(x => x.Key == "snappay" ? x with { Enabled = false } : x).ToArray()
+}, manager.Username, beforeDisable.Revision);
+Expect<InvalidOperationException>(
+    () => sales.CommitSale(new[] { providerLine }, 0, new[] { new PaymentAllocation("اسنپ‌پی", 1000, "snappay") }, "sale-op-disabled-provider", null, shiftId, manager.Username),
+    "Disabled credit provider was accepted.");
+var afterDisable = settingsService.Load();
+settingsService.Save(afterDisable with
+{
+    CreditPaymentMethods = afterDisable.CreditPaymentMethods.Select(x => x with { Enabled = true }).ToArray()
+}, manager.Username, afterDisable.Revision);
+Require(inventory.Search("TIYA-OPS-001").Single().Stock == 10, "Rejected provider payment changed stock.");
 
 Expect<InvalidOperationException>(
     () => sales.CommitSale(new[] { new CartLine { Variant = variant, Quantity = 1 } }, 0, new[] { new PaymentAllocation("نقدی", 999) }, "sale-op-invalid-payment", customerId, shiftId, manager.Username),
@@ -128,19 +166,19 @@ Expect<InvalidOperationException>(
     "Sale without an open shift was accepted.");
 
 inventory.AdjustStock(variantId, -1, "اصلاح شمارش", manager.Username);
-Require(inventory.Search("TIYA-OPS-001").Single().Stock == 10, "Manual stock adjustment failed.");
+Require(inventory.Search("TIYA-OPS-001").Single().Stock == 9, "Manual stock adjustment failed.");
 Expect<InvalidOperationException>(() => inventory.AdjustStock(variantId, -100, "کاهش نامعتبر", manager.Username), "Negative stock adjustment was accepted.");
-Require(inventory.Search("TIYA-OPS-001").Single().Stock == 10, "Rejected stock adjustment changed stock.");
+Require(inventory.Search("TIYA-OPS-001").Single().Stock == 9, "Rejected stock adjustment changed stock.");
 
-var stocktakeId = inventory.RecordStocktake(variantId, 9, "انبارگردانی آزمون", "stocktake-op-001", manager.Username);
-Require(stocktakeId > 0 && inventory.Search("TIYA-OPS-001").Single().Stock == 9, "Stocktake did not set counted stock.");
-Require(inventory.RecordStocktake(variantId, 9, "انبارگردانی آزمون", "stocktake-op-001", manager.Username) == stocktakeId, "Identical stocktake retry was not idempotent.");
+var stocktakeId = inventory.RecordStocktake(variantId, 8, "انبارگردانی آزمون", "stocktake-op-001", manager.Username);
+Require(stocktakeId > 0 && inventory.Search("TIYA-OPS-001").Single().Stock == 8, "Stocktake did not set counted stock.");
+Require(inventory.RecordStocktake(variantId, 8, "انبارگردانی آزمون", "stocktake-op-001", manager.Username) == stocktakeId, "Identical stocktake retry was not idempotent.");
 inventory.MoveToDefective(variantId, 1, "پارگی لباس", manager.Username);
 var afterDefective = inventory.Search("TIYA-OPS-001").Single();
-Require(afterDefective.Stock == 8 && afterDefective.DefectiveStock == 1, "Defective transfer totals are incorrect.");
+Require(afterDefective.Stock == 7 && afterDefective.DefectiveStock == 1, "Defective transfer totals are incorrect.");
 inventory.DisposeDefective(variantId, 1, "غیرقابل فروش", manager.Username);
 var afterDispose = inventory.Search("TIYA-OPS-001").Single();
-Require(afterDispose.Stock == 8 && afterDispose.DefectiveStock == 0, "Defective disposal totals are incorrect.");
+Require(afterDispose.Stock == 7 && afterDispose.DefectiveStock == 0, "Defective disposal totals are incorrect.");
 
 inventory.AddProduct("کالای کم‌موجودی", "تست", "TIYA-OPS-003", "۵ سال", "سبز", 500, null, 2, 3);
 var lowStock = new ReportsService(db).GetLowStock(manager);
@@ -150,19 +188,19 @@ var reports = new ReportsService(db);
 reports.AddExpense(manager, "بسته‌بندی", 100, "نقدی", "هزینه آزمون");
 shiftService.AddCashMovement(manager, shiftId, "cash_out", 200, "برداشت آزمون");
 var snapshot = shiftService.GetSnapshot(shiftId)!;
-Require(snapshot.CashSales == 1900 && snapshot.CardSales == 1000 && snapshot.CreditSales == 1000, "Shift payment breakdown is incorrect.");
+Require(snapshot.CashSales == 1900 && snapshot.CardSales == 1000 && snapshot.CreditSales == 1000 && snapshot.ProviderCreditSales == 1000, "Shift payment breakdown is incorrect.");
 Require(snapshot.ExpectedCash == 11700, "Expected shift cash calculation is incorrect.");
 var close = shiftService.CloseShift(manager, shiftId, 11700, "بستن شیفت آزمون");
 Require(close.ExpectedCash == 11700 && close.Difference == 0, "Shift close reconciliation is incorrect.");
 
 var today = DateOnly.FromDateTime(DateTime.UtcNow);
 var summary = reports.GetSummary(today, today, manager);
-Require(summary.SalesCount == 3 && summary.GrossSales == 4000 && summary.Discounts == 100 && summary.NetSales == 3900, "Sales report totals are incorrect.");
-Require(summary.Cash == 1900 && summary.Card == 1000 && summary.Credit == 1000, "Sales report payment totals are incorrect.");
-Require(summary.EstimatedCost == 2000 && summary.EstimatedGrossProfit == 1900 && summary.Expenses == 100 && summary.EstimatedNetProfit == 1800, "Profit/loss report calculations are incorrect.");
+Require(summary.SalesCount == 4 && summary.GrossSales == 5000 && summary.Discounts == 100 && summary.NetSales == 4900, "Sales report totals are incorrect.");
+Require(summary.Cash == 1900 && summary.Card == 1000 && summary.Credit == 1000 && summary.ProviderCredit == 1000, "Sales report payment totals are incorrect.");
+Require(summary.EstimatedCost == 2500 && summary.EstimatedGrossProfit == 2400 && summary.Expenses == 100 && summary.EstimatedNetProfit == 2300, "Profit/loss report calculations are incorrect.");
 Require(summary.CustomerDebt == 500 && summary.SupplierDebt == 1500, "Customer/supplier balances in report are incorrect.");
 var top = reports.GetTopProducts(today, today, manager, 5);
-Require(top.Any(x => x.Name == "کالای آزمون عملیات" && x.Quantity == 4), "Top-products report missed sold quantities.");
+Require(top.Any(x => x.Name == "کالای آزمون عملیات" && x.Quantity == 5), "Top-products report missed sold quantities.");
 
 var sellerAuth = auth;
 sellerAuth.CreateSeller(manager, "seller", "فروشنده", "seller-password-123");
