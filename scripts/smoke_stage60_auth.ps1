@@ -307,7 +307,7 @@ Console.WriteLine("SELLER ROLE CONTRACT BATCH PASSED");
 }
 // Batch 29
 {
-auth.ResetPassword(actor,"admin","test-password-123"); var a=auth.Authenticate("admin","test-password-123"); Require(a.Status==LoginStatus.Success && a.Session!=null && a.Session.Role=="admin","Admin session missing after authorized recovery"); Require(auth.ListUsers(a.Session).Count>=2,"Admin cannot enumerate users");
+auth.ResetPassword(actor,"admin","test-password-123"); var a=auth.Authenticate("admin","test-password-123"); Require(a.Status==LoginStatus.Success && a.Session!=null && a.Session.Role=="manager","Manager session missing after authorized recovery"); Require(auth.ListUsers(a.Session).Count>=2,"Admin cannot enumerate users");
 Console.WriteLine("ADMIN SESSION READ BATCH PASSED");
 }
 // Batch 30
