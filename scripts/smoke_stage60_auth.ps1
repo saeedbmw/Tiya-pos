@@ -571,12 +571,12 @@ Console.WriteLine("BACKUP LIST TEMP FILTER BATCH PASSED");
 }
 // Batch 81
 {
-var empty=Path.Combine(Path.GetDirectoryName(backup)!,"empty-sqlite.db"); try { using(var c=new SqliteConnection(new SqliteConnectionStringBuilder { DataSource=empty, Pooling=false }.ToString())){c.Open();} Expect<InvalidDataException>(()=>svc.Restore(empty,actor),"Empty SQLite file accepted as TIYA backup"); } finally { if(File.Exists(empty)) File.Delete(empty); }
+var empty=Path.Combine(Path.GetDirectoryName(backup)!,"empty-sqlite.db"); try { using(var c=new SqliteConnection(new SqliteConnectionStringBuilder { DataSource=empty, Pooling=false }.ToString())){c.Open();} Expect<InvalidDataException>(()=>svc.Restore(empty,actor),"Empty SQLite file accepted as TIYA backup"); } finally { SqliteConnection.ClearAllPools(); if(File.Exists(empty)) File.Delete(empty); }
 Console.WriteLine("EMPTY SQLITE RESTORE REJECTION BATCH PASSED");
 }
 // Batch 82
 {
-var bad=Path.Combine(Path.GetDirectoryName(backup)!,"malformed-sqlite.db"); try { File.WriteAllText(bad,"not a sqlite database"); Expect<SqliteException>(()=>svc.Restore(bad,actor),"Malformed SQLite file accepted"); } finally { if(File.Exists(bad)) File.Delete(bad); }
+var bad=Path.Combine(Path.GetDirectoryName(backup)!,"malformed-sqlite.db"); try { File.WriteAllText(bad,"not a sqlite database"); Expect<SqliteException>(()=>svc.Restore(bad,actor),"Malformed SQLite file accepted"); } finally { SqliteConnection.ClearAllPools(); if(File.Exists(bad)) File.Delete(bad); }
 Console.WriteLine("MALFORMED SQLITE RESTORE REJECTION BATCH PASSED");
 }
 // Batch 83
