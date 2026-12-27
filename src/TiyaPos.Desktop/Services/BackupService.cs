@@ -26,13 +26,20 @@ public sealed class BackupService(PosDatabase database)
             using (var source = database.OpenConnection())
             {
                 using (var checkpoint = source.CreateCommand()) { checkpoint.CommandText = "PRAGMA wal_checkpoint(FULL);"; checkpoint.ExecuteNonQuery(); }
-                using var destination = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = temp, Mode = SqliteOpenMode.ReadWriteCreate, ForeignKeys = true }.ToString());
-                destination.Open();
-                source.BackupDatabase(destination);
-                using var integrity = destination.CreateCommand(); integrity.CommandText = "PRAGMA integrity_check;";
-                var result = Convert.ToString(integrity.ExecuteScalar());
-                if (!string.Equals(result, "ok", StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidDataException("بررسی سلامت نسخه پشتیبان موفق نبود: " + result);
+                var destinationString = new SqliteConnectionStringBuilder { DataSource = temp, Mode = SqliteOpenMode.ReadWriteCreate, ForeignKeys = true, Pooling = false }.ToString();
+                using (var destination = new SqliteConnection(destinationString))
+                {
+                    destination.Open();
+                    source.BackupDatabase(destination);
+                    using (var integrity = destination.CreateCommand())
+                    {
+                        integrity.CommandText = "PRAGMA integrity_check;";
+                        var result = Convert.ToString(integrity.ExecuteScalar());
+                        if (!string.Equals(result, "ok", StringComparison.OrdinalIgnoreCase))
+                            throw new InvalidDataException("بررسی سلامت نسخه پشتیبان موفق نبود: " + result);
+                    }
+                    destination.Close();
+                }
             }
             if (File.Exists(fullPath)) throw new IOException("Backup destination already exists.");
             File.Move(temp, fullPath);
