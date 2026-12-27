@@ -1,4 +1,4 @@
-name: Stage60 QA build
+name: TIYA POS QA verification
 on:
   push:
     branches: [qa/stage60-build-fix, feature/stage61-credit-return-ledger]
@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: stage61-credit-return-${{ github.ref }}
+  group: tiya-pos-qa-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   verify:
@@ -17,32 +17,43 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
-      - name: Verify corrected source
+      - name: Verify Stage60 corrected source
         if: github.ref == 'refs/heads/qa/stage60-build-fix'
         timeout-minutes: 20
         shell: pwsh
         run: |
           & ./scripts/verify_stage60_release.ps1
-          if ($LASTEXITCODE -ne 0) { throw "QA build failed" }
-      - name: Build Stage61 desktop source
+          if ($LASTEXITCODE -ne 0) { throw "Stage60 QA build failed" }
+      - name: Run Stage60 database and sales integration tests
+        if: github.ref == 'refs/heads/qa/stage60-build-fix'
+        timeout-minutes: 20
+        shell: pwsh
+        run: |
+          dotnet run --project tests/Stage60.DatabaseSmoke/Stage60.DatabaseSmoke.csproj --configuration Release
+          if ($LASTEXITCODE -ne 0) { throw "Stage60 database/sales integration tests failed" }
+      - name: Verify Stage61 Release build
         if: github.ref == 'refs/heads/feature/stage61-credit-return-ledger'
         timeout-minutes: 20
         shell: pwsh
         run: |
-          dotnet restore ./src/TiyaPos.Desktop/TiyaPos.Desktop.csproj
-          if ($LASTEXITCODE -ne 0) { throw "Stage61 restore failed" }
-          dotnet build ./src/TiyaPos.Desktop/TiyaPos.Desktop.csproj --configuration Release --no-restore
-          if ($LASTEXITCODE -ne 0) { throw "Stage61 build failed" }
-      - name: Run Stage61 debt allocation tests
+          & ./scripts/verify_stage61_release.ps1
+          if ($LASTEXITCODE -ne 0) { throw "Stage61 Release verification failed" }
+      - name: Run Stage61 database and payment integration tests
         if: github.ref == 'refs/heads/feature/stage61-credit-return-ledger'
         timeout-minutes: 20
         shell: pwsh
         run: |
           dotnet test ./tests/TiyaPos.Stage61.Tests/TiyaPos.Stage61.Tests.csproj --configuration Release
-          if ($LASTEXITCODE -ne 0) { throw "Stage61 tests failed" }
+          if ($LASTEXITCODE -ne 0) { throw "Stage61 database/payment integration tests failed" }
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && github.ref == 'refs/heads/qa/stage60-build-fix'
         with:
           name: stage60-qa-build-logs
           path: artifacts/stage60-wip4/
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        if: always() && github.ref == 'refs/heads/feature/stage61-credit-return-ledger'
+        with:
+          name: stage61-qa-build-logs
+          path: artifacts/stage61-qa/
           if-no-files-found: warn
