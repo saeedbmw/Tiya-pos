@@ -152,7 +152,8 @@ using(var manifest=System.Text.Json.JsonDocument.Parse(File.ReadAllText(backup+"
  Require(created.Kind==DateTimeKind.Utc && created<=DateTime.UtcNow && created>=DateTime.UtcNow.AddMinutes(-10),"Manifest UTC timestamp invalid");
 }
 Require(auth.Authenticate("admin","test-password-123").Status==LoginStatus.Success,"Manager cannot login after restore");
-Require(auth.Authenticate("seller","test-password-123").Status==LoginStatus.Success,"Seller cannot login after restore");
+Require(auth.Authenticate("seller","replacement-password").Status==LoginStatus.Success,"Seller cannot login after restore");
+Require(auth.Authenticate("seller","test-password-123").Status==LoginStatus.InvalidCredentials,"Restore unexpectedly reverted seller password");
 Require(Count()==stableCount && Audit("backup.restore")==restoreAuditBefore,"Additional checks altered live database");
 Console.WriteLine("BACKUP REGRESSION BATCH PASSED");
 
