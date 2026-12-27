@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Data.Sqlite;
 using System.Security.Claims;
 using TiyaPos.ManagerApi;
@@ -25,7 +26,7 @@ var webAuthnOrigins = (Environment.GetEnvironmentVariable("TIYA_WEBAUTHN_ORIGINS
 if (webAuthnEnabled)
 {
     if (string.IsNullOrWhiteSpace(webAuthnRpId) || webAuthnRpId.Length > 253 ||
-        Uri.CheckHostName(webAuthnRpId) != UriHostNameType.Dns || webAuthnRpId.EndsWith('.', StringComparison.Ordinal))
+        Uri.CheckHostName(webAuthnRpId) != UriHostNameType.Dns || webAuthnRpId.EndsWith(".", StringComparison.Ordinal))
         throw new InvalidOperationException("TIYA_WEBAUTHN_RP_ID must be a valid DNS RP ID, not a URL, IP address, or trailing-dot hostname.");
     if (webAuthnOrigins.Length == 0)
         throw new InvalidOperationException("TIYA_WEBAUTHN_ORIGINS must contain at least one exact HTTPS origin separated by semicolons.");
@@ -365,7 +366,7 @@ app.MapGet("/api/manager/store-settings", async Task<IResult> (ClaimsPrincipal u
     await using var cmd = db.CreateCommand();
     cmd.CommandText = "SELECT settings_json,revision,updated_at FROM store_settings WHERE settings_key='store'";
     await using var reader = await cmd.ExecuteReaderAsync();
-    if (!await reader.Read()) return Results.Ok(new { exists = false, revision = 0L, settings = (object?)null, updatedAt = (string?)null });
+    if (!reader.Read()) return Results.Ok(new { exists = false, revision = 0L, settings = (object?)null, updatedAt = (string?)null });
     JsonDocument? parsed = null;
     try { parsed = JsonDocument.Parse(reader.GetString(0)); return Results.Ok(new { exists = true, revision = reader.GetInt64(1), settings = parsed.RootElement.Clone(), updatedAt = reader.GetString(2) }); }
     finally { parsed?.Dispose(); }
@@ -448,13 +449,13 @@ app.MapPost("/api/security/passkeys/{id:long}/revoke", async (long id, ClaimsPri
     if (!webAuthnEnabled) return Results.Problem("مدیریت Passkey در پروفایل نسخه اول فعال نیست.", statusCode: 503);
     var managerId=ManagerKey(user); var actor=user.Identity?.Name??"manager";
     await using var db=new SqliteConnection(connectionString); await db.OpenAsync();
-    string friendlyName;
+    string friendlyName; byte[] credentialId;
     await using(var q=db.CreateCommand())
     {
-        q.CommandText="SELECT c.friendly_name FROM manager_passkey_credentials c JOIN app_users u ON u.id=c.manager_user_id WHERE c.id=$id AND c.manager_user_id=$manager AND u.role='manager'";
+        q.CommandText="SELECT c.friendly_name,c.credential_id FROM manager_passkey_credentials c JOIN app_users u ON u.id=c.manager_user_id WHERE c.id=$id AND c.manager_user_id=$manager AND u.role='manager'";
         q.Parameters.AddWithValue("$id",id); q.Parameters.AddWithValue("$manager",managerId);
         await using var r=await q.ExecuteReaderAsync(); if(!await r.ReadAsync()) return Results.NotFound();
-        friendlyName=r.GetString(0);
+        friendlyName=r.GetString(0); credentialId=(byte[])r[1];
     }
     var now=DateTimeOffset.UtcNow.ToString("O");
     await using(var tx=await db.BeginTransactionAsync())
@@ -503,7 +504,7 @@ app.MapPost("/api/security/passkeys/register/complete", async (PasskeyRegistrati
 {
     if (!webAuthnEnabled || fido2 is null) return Results.Problem("Passkey روی سرور فعال نشده است.", statusCode:503);
     if (string.IsNullOrWhiteSpace(request.ChallengeId) || request.FriendlyName?.Length > 80) return Results.BadRequest(new { message="درخواست ثبت Passkey معتبر نیست." });
-    var managerId = ManagerKey(user);
+    var managerId = ManagerKey(user); var username = user.Identity?.Name ?? "manager";
     await using var db = new SqliteConnection(connectionString); await db.OpenAsync();
     var stored = await ConsumeWebAuthnChallengeAsync(db, request.ChallengeId, managerId, "registration");
     if (stored is null) return Results.BadRequest(new { message="درخواست ثبت منقضی شده یا قبلاً مصرف شده است." });
@@ -566,7 +567,7 @@ app.MapPost("/api/security/passkeys/auth/complete", async (PasskeyAuthentication
         IsUserHandleOwnerOfCredentialIdAsync owner= (args,ct) => Task.FromResult((args.UserHandle is null || args.UserHandle.Length==0 || CryptographicOperations.FixedTimeEquals(args.UserHandle,userHandle)) && CryptographicOperations.FixedTimeEquals(args.CredentialId,credentialId));
         var verified=await fido2.MakeAssertionAsync(new MakeAssertionParams { AssertionResponse=request.Response, OriginalOptions=options, StoredPublicKey=publicKey, StoredSignatureCounter=counter, IsUserHandleOwnerOfCredentialIdCallback=owner });
         await using(var update=db.CreateCommand())
-        { update.CommandText="UPDATE manager_passkey_credentials SET sign_count=$c,last_used_at=$n WHERE id=$id AND revoked_at IS NULL"; update.Parameters.AddWithValue("$c",(long)verified.Counter); update.Parameters.AddWithValue("$n",DateTimeOffset.UtcNow.ToString("O")); update.Parameters.AddWithValue("$id",rowId); if(await update.ExecuteNonQueryAsync()!=1) return Results.Unauthorized(); }
+        { update.CommandText="UPDATE manager_passkey_credentials SET sign_count=$c,last_used_at=$n WHERE id=$id AND revoked_at IS NULL"; update.Parameters.AddWithValue("$c",(long)verified.SignCount); update.Parameters.AddWithValue("$n",DateTimeOffset.UtcNow.ToString("O")); update.Parameters.AddWithValue("$id",rowId); if(await update.ExecuteNonQueryAsync()!=1) return Results.Unauthorized(); }
         await using var userQuery=db.CreateCommand(); userQuery.CommandText="SELECT id,username,display_name FROM app_users WHERE id=$id AND role='manager' AND is_active=1"; userQuery.Parameters.AddWithValue("$id",request.ManagerId);
         long userId; string username,displayName;
         await using(var ur=await userQuery.ExecuteReaderAsync()) { if(!await ur.ReadAsync()) return Results.Unauthorized(); userId=ur.GetInt64(0); username=ur.GetString(1); displayName=ur.GetString(2); }
