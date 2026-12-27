@@ -225,6 +225,16 @@ Require(auth.Authenticate("seller","replacement-password").Status==LoginStatus.S
 Require(Count()==sellerIsolationCount && Audit("backup.restore")==sellerIsolationAudit,"Rejected seller operations altered protected state");
 Console.WriteLine("SELLER SELF ADMIN ISOLATION BATCH PASSED");
 
+var sellerProtectedCount=Count(); var sellerProtectedAudit=Audit("backup.restore");
+var sellerProtectedSession=auth.Authenticate("seller","replacement-password").Session!;
+Expect<UnauthorizedAccessException>(()=>service.CreateBackup(sellerProtectedSession,"seller-protected.db"),"Seller created protected backup");
+Expect<UnauthorizedAccessException>(()=>service.RestoreBackup(sellerProtectedSession,"seller-protected.db"),"Seller restored protected backup");
+Require(auth.Authenticate("seller","replacement-password").Status==LoginStatus.Success,"Rejected backup operations changed seller login");
+Require(Count()==sellerProtectedCount && Audit("backup.restore")==sellerProtectedAudit,"Rejected backup operations changed protected state");
+Require(!File.Exists(Path.Combine(backupDir,"seller-protected.db")),"Rejected backup operation created file");
+Console.WriteLine("SELLER BACKUP AUTHORIZATION BATCH PASSED");
+
+
 
 
 
