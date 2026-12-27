@@ -39,7 +39,7 @@ try {
     $runtimeFiles = @(Get-ChildItem -LiteralPath (Join-Path $Root 'src\TiyaPos.Desktop\bin\Release') -Filter 'TiyaPos.Desktop.runtimeconfig.json' -File -Recurse)
     if ($runtimeFiles.Count -ne 1) { throw 'Expected exactly one desktop runtimeconfig' }
     $out = $runtimeFiles[0].DirectoryName
-    foreach ($file in @('TiyaPos.Desktop.dll','TiyaPos.Desktop.deps.json')) {
+    foreach ($file in @('TiyaPos.Desktop.dll','TiyaPos.Desktop.deps.json','TiyaPos.Desktop.exe')) {
         $path = Join-Path $out $file
         if (-not (Test-Path -LiteralPath $path -PathType Leaf) -or (Get-Item -LiteralPath $path).Length -eq 0) { throw "Missing or empty output: $file" }
     }
@@ -49,14 +49,16 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Authentication smoke failed' }
     Measure-Stage 'operations-smoke' { & (Join-Path $PSScriptRoot 'smoke_stage60_operations.ps1') -Root $Root }
     if ($LASTEXITCODE -ne 0) { throw 'Operations smoke failed' }
-    $status = 'BUILD, AUTH AND OPERATIONS SMOKE PASSED; WPF AND HARDWARE NOT TESTED'
+    Measure-Stage 'wpf-startup-smoke' { & (Join-Path $PSScriptRoot 'smoke_stage60_wpf_startup.ps1') -Root $Root }
+    if ($LASTEXITCODE -ne 0) { throw 'WPF startup smoke failed' }
+    $status = 'BUILD, AUTH, OPERATIONS AND WPF STARTUP SMOKE PASSED; HARDWARE NOT TESTED'
     $exitCode = 0
 } catch {
     $status = "NOT VERIFIED: $($_.Exception.Message)"
 } finally {
     if (Test-Path -LiteralPath $reportDir) {
         @('stage,elapsed_ms') + $timings.ToArray() | Set-Content -LiteralPath $timingPath -Encoding utf8
-        @('Stage60 WIP4', $status, 'Scope: desktop Release build, authentication, sales/inventory operations and legacy SQLite migration smoke', 'WPF launch and hardware not executed') | Set-Content -LiteralPath $report -Encoding utf8
+        @('Stage60 WIP4', $status, 'Scope: desktop Release build, authentication, sales/inventory operations, legacy SQLite migration and WPF login-window startup', 'Physical hardware and interactive sales workflow not tested') | Set-Content -LiteralPath $report -Encoding utf8
     }
 }
 exit $exitCode
