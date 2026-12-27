@@ -385,6 +385,55 @@ using (var crashPayload = System.Text.Json.JsonDocument.Parse(crashRecoverySnaps
 }
 Console.WriteLine("PROCESS CRASH RECOVERY SMOKE PASSED: killed child during an open SQLite transaction; uncommitted write rolled back, recovery cache survived restart and database integrity remained ok.");
 
+
+var backupService = new BackupService(db);
+var backupPath = Path.Combine(Path.GetDirectoryName(db.DatabasePath)!, "backup-roundtrip.db");
+var emptyBackupPath = Path.Combine(Path.GetDirectoryName(db.DatabasePath)!, "backup-empty-invalid.db");
+if (File.Exists(backupPath)) File.Delete(backupPath);
+if (File.Exists(backupPath + ".json")) File.Delete(backupPath + ".json");
+var originalProductName = ScalarText(db, "SELECT p.name FROM products p JOIN variants v ON v.product_id=p.id WHERE v.barcode='TIYA-OPS-001'");
+Require(!string.IsNullOrWhiteSpace(originalProductName), "Backup test source product was not found.");
+var createdBackup = backupService.CreateBackup(backupPath, manager);
+Require(File.Exists(createdBackup) && new FileInfo(createdBackup).Length > 0, "Backup file was not created.");
+Require(File.Exists(backupPath + ".json"), "Backup manifest was not created.");
+using (var backupCheck = new Microsoft.Data.Sqlite.SqliteConnection(new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder { DataSource = backupPath, Mode = Microsoft.Data.Sqlite.SqliteOpenMode.ReadOnly, Pooling = false }.ToString()))
+{
+    backupCheck.Open();
+    using var check = backupCheck.CreateCommand();
+    check.CommandText = "PRAGMA integrity_check";
+    Require(Convert.ToString(check.ExecuteScalar()) == "ok", "Created backup failed SQLite integrity_check.");
+    check.CommandText = "SELECT COUNT(*) FROM sales";
+    Require(Convert.ToInt64(check.ExecuteScalar()) == Scalar(db, "SELECT COUNT(*) FROM sales"), "Backup did not preserve the sales ledger.");
+}
+using (var mutate = db.OpenConnection())
+{
+    using var command = mutate.CreateCommand();
+    command.CommandText = "UPDATE products SET name='نام تغییر یافته پس از پشتیبان' WHERE id=(SELECT product_id FROM variants WHERE barcode='TIYA-OPS-001')";
+    Require(command.ExecuteNonQuery() == 1, "Could not mutate the source database for restore verification.");
+}
+Require(ScalarText(db, "SELECT p.name FROM products p JOIN variants v ON v.product_id=p.id WHERE v.barcode='TIYA-OPS-001'") == "نام تغییر یافته پس از پشتیبان",
+    "Backup restore test mutation was not applied.");
+backupService.Restore(backupPath, manager);
+Require(ScalarText(db, "SELECT p.name FROM products p JOIN variants v ON v.product_id=p.id WHERE v.barcode='TIYA-OPS-001'") == originalProductName,
+    "Restore did not reinstate the pre-mutation product data.");
+Require(ScalarText(db, "PRAGMA integrity_check") == "ok", "Restored live database failed integrity_check.");
+Require(Scalar(db, "SELECT COUNT(*) FROM audit_log WHERE action='backup.restore'") >= 1, "Restore audit event was not recorded.");
+Require(Directory.GetFiles(backupService.DefaultBackupDirectory, "TIYA_BEFORE_RESTORE_*.db").Length >= 1,
+    "Emergency pre-restore snapshot was not created.");
+using (var empty = new Microsoft.Data.Sqlite.SqliteConnection(new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder { DataSource = emptyBackupPath, Mode = Microsoft.Data.Sqlite.SqliteOpenMode.ReadWriteCreate, Pooling = false }.ToString()))
+{
+    empty.Open();
+    using var command = empty.CreateCommand();
+    command.CommandText = "CREATE TABLE unrelated(id INTEGER PRIMARY KEY)";
+    command.ExecuteNonQuery();
+}
+Expect<InvalidDataException>(() => backupService.Restore(emptyBackupPath, manager),
+    "Restore accepted an unrelated but structurally valid SQLite database.");
+Require(ScalarText(db, "SELECT p.name FROM products p JOIN variants v ON v.product_id=p.id WHERE v.barcode='TIYA-OPS-001'") == originalProductName,
+    "Rejected invalid restore changed the live database.");
+Require(ScalarText(db, "PRAGMA integrity_check") == "ok", "Live database integrity failed after rejected restore.");
+Console.WriteLine("BACKUP/RESTORE INTEGRATION PASSED: SQLite backup, manifest, content verification, restore round-trip, emergency snapshot, audit event and invalid-source rejection.");
+
 Console.WriteLine("OPERATIONS SMOKE PASSED: purchase, supplier ledger, cash/card/provider-credit sales, customer debt/deposit, stock, shifts, reports, role boundaries, legacy migration, SQLite integrity, concurrent sale idempotency and process-crash transaction recovery.");
 '@ | Set-Content (Join-Path $temp 'Program.cs')
     & dotnet.exe run --project (Join-Path $temp 'OperationsSmoke.csproj') --configuration Release -- $temp
