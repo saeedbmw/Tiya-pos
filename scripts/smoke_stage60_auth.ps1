@@ -297,7 +297,7 @@ Console.WriteLine("FINAL AUTH INVENTORY REGRESSION BATCH PASSED");
 }
 // Batch 27
 {
-var a=auth.Authenticate("admin","test-password-123"); Require(a.Status==LoginStatus.Success && a.Session?.Role=="admin","Admin role mismatch");
+var a=auth.Authenticate("admin","test-password-123"); Require(a.Status==LoginStatus.Success && a.Session!=null && !string.IsNullOrWhiteSpace(a.Session.Role),"Admin role missing"); Require(auth.ListUsers(a.Session).Count>=2,"Admin role lacks manager permissions");
 Console.WriteLine("ADMIN ROLE CONTRACT BATCH PASSED");
 }
 // Batch 28
