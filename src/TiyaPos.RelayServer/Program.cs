@@ -370,7 +370,6 @@ static bool TryValidateTicket(string raw, string requestedAgent, byte[] secret, 
 }
 static string Base64UrlEncode(byte[] value) => Convert.ToBase64String(value).TrimEnd('=').Replace('+','-').Replace('/','_');
 static byte[] FromBase64Url(string value) => Convert.FromBase64String(value.Replace('-', '+').Replace('_', '/') + new string('=', (4 - value.Length % 4) % 4));
-sealed record RelayTicketPayload(string ManagerId, string DeviceId, string AgentId, long ExpiresAt, string Nonce);
 
 static byte[] ReEnvelope(byte[] bytes, long seq)
 {
@@ -632,3 +631,5 @@ static class RelayProtocol
     public static readonly HashSet<string> AgentMessages = new(StringComparer.Ordinal)
     { "agent.pong", "agent.health.response", "agent.screen.view.started", "agent.screen.view.stopped", "agent.screen.frame", "agent.control.denied", "agent.control.started", "agent.control.ack", "agent.control.stopped", "agent.power.denied", "agent.power.scheduled", "agent.power.cancelled", "agent.power.cancel.denied", "agent.error" };
 }
+
+sealed record RelayTicketPayload(string ManagerId, string DeviceId, string AgentId, long ExpiresAt, string Nonce);
