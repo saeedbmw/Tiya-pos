@@ -199,47 +199,6 @@ public sealed class PosDatabase
           note TEXT NOT NULL, actor TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
         );
         CREATE INDEX IF NOT EXISTS ix_customer_ledger_customer ON customer_ledger(customer_id, created_at DESC);
-        CREATE TABLE IF NOT EXISTS sales_returns (
-          id INTEGER PRIMARY KEY, operation_key TEXT NOT NULL UNIQUE,
-          original_sale_id INTEGER NOT NULL REFERENCES sales(id),
-          returned_value_toman INTEGER NOT NULL CHECK(returned_value_toman >= 0),
-          exchange_value_toman INTEGER NOT NULL CHECK(exchange_value_toman >= 0),
-          difference_toman INTEGER NOT NULL, settlement_method TEXT NOT NULL,
-          note TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-          created_by TEXT NOT NULL DEFAULT 'local-operator'
-        );
-        CREATE INDEX IF NOT EXISTS ix_sales_returns_original ON sales_returns(original_sale_id);
-        CREATE TABLE IF NOT EXISTS sales_return_lines (
-          id INTEGER PRIMARY KEY, return_id INTEGER NOT NULL REFERENCES sales_returns(id),
-          original_sale_line_id INTEGER NOT NULL REFERENCES sale_lines(id),
-          variant_id INTEGER NOT NULL REFERENCES variants(id), quantity INTEGER NOT NULL CHECK(quantity > 0),
-          unit_value_toman INTEGER NOT NULL CHECK(unit_value_toman >= 0),
-          restocked INTEGER NOT NULL DEFAULT 1 CHECK(restocked IN (0,1))
-        );
-        CREATE TABLE IF NOT EXISTS sales_exchange_lines (
-          id INTEGER PRIMARY KEY, return_id INTEGER NOT NULL REFERENCES sales_returns(id),
-          variant_id INTEGER NOT NULL REFERENCES variants(id), quantity INTEGER NOT NULL CHECK(quantity > 0),
-          unit_price_toman INTEGER NOT NULL CHECK(unit_price_toman >= 0)
-        );
-        CREATE TABLE IF NOT EXISTS return_settlements (
-          id INTEGER PRIMARY KEY, return_id INTEGER NOT NULL REFERENCES sales_returns(id),
-          direction TEXT NOT NULL CHECK(direction IN ('refund','collect','balanced')),
-          method_id TEXT, method TEXT NOT NULL,
-          amount_toman INTEGER NOT NULL CHECK(amount_toman >= 0),
-          status TEXT NOT NULL DEFAULT 'ثبت_شده', reference TEXT,
-          created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-        );
-        CREATE TABLE IF NOT EXISTS return_customer_allocations (
-          return_id INTEGER PRIMARY KEY REFERENCES sales_returns(id),
-          customer_id INTEGER NOT NULL REFERENCES customers(id),
-          debt_before_toman INTEGER NOT NULL CHECK(debt_before_toman >= 0),
-          debt_applied_toman INTEGER NOT NULL CHECK(debt_applied_toman >= 0 AND debt_applied_toman <= debt_before_toman),
-          excess_method TEXT CHECK(excess_method IS NULL OR excess_method IN ('اعتبار مشتری','بازپرداخت نقدی')),
-          excess_amount_toman INTEGER NOT NULL CHECK(excess_amount_toman >= 0),
-          actor_user_id INTEGER NOT NULL REFERENCES app_users(id),
-          actor_username TEXT NOT NULL,
-          created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-        );
         """;
         cmd.ExecuteNonQuery();
         using (var salesColumns = db.CreateCommand())
@@ -301,7 +260,6 @@ public sealed class PosDatabase
             }
         }
         MigratePaymentSchemas(db);
-        MigrateReturnCustomerAllocationSchema(db);
         SeedPaymentMethods(db);
         SeedDemoData(db);
     }
@@ -340,68 +298,10 @@ public sealed class PosDatabase
                 """;
             migrate.ExecuteNonQuery();
         }
-        if (!HasColumn(db, tx, "return_settlements", "method_id"))
-        {
-            using var migrate = db.CreateCommand(); migrate.Transaction = tx;
-            migrate.CommandText = """
-                CREATE TABLE return_settlements_v2 (
-                  id INTEGER PRIMARY KEY, return_id INTEGER NOT NULL REFERENCES sales_returns(id),
-                  direction TEXT NOT NULL CHECK(direction IN ('refund','collect','balanced')),
-                  method_id TEXT, method TEXT NOT NULL,
-                  amount_toman INTEGER NOT NULL CHECK(amount_toman >= 0),
-                  status TEXT NOT NULL DEFAULT 'ثبت_شده', reference TEXT,
-                  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-                );
-                INSERT INTO return_settlements_v2(id,return_id,direction,method_id,method,amount_toman,status,created_at)
-                SELECT id,return_id,direction,
-                  CASE method WHEN 'نقدی' THEN 'cash' WHEN 'کارت‌به‌کارت' THEN 'card' ELSE NULL END,
-                  method,amount_toman,'ثبت_شده',created_at FROM return_settlements;
-                DROP TABLE return_settlements;
-                ALTER TABLE return_settlements_v2 RENAME TO return_settlements;
-                """;
-            migrate.ExecuteNonQuery();
-        }
         tx.Commit();
     }
 
     
-    private static void MigrateReturnCustomerAllocationSchema(SqliteConnection db)
-    {
-        using var tx = db.BeginTransaction();
-        if (!HasColumn(db, tx, "return_customer_allocations", "excess_method_id"))
-        {
-            using var migrate = db.CreateCommand();
-            migrate.Transaction = tx;
-            migrate.CommandText = """
-                CREATE TABLE return_customer_allocations_v2 (
-                  return_id INTEGER PRIMARY KEY REFERENCES sales_returns(id),
-                  customer_id INTEGER NOT NULL REFERENCES customers(id),
-                  debt_before_toman INTEGER NOT NULL CHECK(debt_before_toman >= 0),
-                  debt_applied_toman INTEGER NOT NULL CHECK(debt_applied_toman >= 0 AND debt_applied_toman <= debt_before_toman),
-                  excess_method TEXT,
-                  excess_method_id TEXT,
-                  excess_method_title TEXT,
-                  excess_amount_toman INTEGER NOT NULL CHECK(excess_amount_toman >= 0),
-                  settlement_status TEXT NOT NULL DEFAULT 'ثبت_شده',
-                  reference TEXT,
-                  actor_user_id INTEGER NOT NULL REFERENCES app_users(id),
-                  actor_username TEXT NOT NULL,
-                  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-                );
-                INSERT INTO return_customer_allocations_v2
-                  (return_id,customer_id,debt_before_toman,debt_applied_toman,excess_method,
-                   excess_method_title,excess_amount_toman,actor_user_id,actor_username,created_at)
-                SELECT return_id,customer_id,debt_before_toman,debt_applied_toman,excess_method,
-                       excess_method,excess_amount_toman,actor_user_id,actor_username,created_at
-                FROM return_customer_allocations;
-                DROP TABLE return_customer_allocations;
-                ALTER TABLE return_customer_allocations_v2 RENAME TO return_customer_allocations;
-                """;
-            migrate.ExecuteNonQuery();
-        }
-        tx.Commit();
-    }
-
     private static void SeedPaymentMethods(SqliteConnection db)
     {
         using var tx = db.BeginTransaction();
