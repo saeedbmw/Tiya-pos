@@ -245,6 +245,56 @@ Require(auth.ListUsers(actor).Count==listBoundaryBefore,"Denied enumeration alte
 Require(Count()==listBoundaryProducts && Audit("backup.restore")==listBoundaryAudit,"Denied enumeration altered protected state");
 Require(auth.Authenticate("seller","replacement-password").Status==LoginStatus.Success,"Denied enumeration damaged seller login");
 Console.WriteLine("SELLER USER LIST ISOLATION BATCH PASSED");
+// Batch 17
+{
+foreach(var u in new[]{"admin","ADMIN"}) { var a=auth.Authenticate(u,"test-password-123"); Require(a.Status==LoginStatus.Success && a.Session!=null,"Admin case variant failed"); }
+Console.WriteLine("ADMIN LOGIN VARIANTS BATCH PASSED");
+}
+// Batch 18
+{
+foreach(var u in new[]{"seller","SELLER"}) { var a=auth.Authenticate(u,"replacement-password"); Require(a.Status==LoginStatus.Success && a.Session!=null,"Seller case variant failed"); }
+Console.WriteLine("SELLER LOGIN VARIANTS BATCH PASSED");
+}
+// Batch 19
+{
+foreach(var u in new[]{"batch-unknown-a","batch-unknown-b","batch-unknown-c"}) { var a=auth.Authenticate(u,"replacement-password"); Require(a.Status==LoginStatus.InvalidCredentials && a.Session==null,"Unknown account authenticated"); }
+Console.WriteLine("UNKNOWN SESSION ISOLATION BATCH PASSED");
+}
+// Batch 20
+{
+foreach(var p in new[]{""," "}) { var a=auth.Authenticate("admin",p); Require(a.Status!=LoginStatus.Success && a.Session==null,"Blank admin password accepted"); } Require(auth.Authenticate("admin","test-password-123").Status==LoginStatus.Success,"Admin recovery failed");
+Console.WriteLine("ADMIN EMPTY PASSWORD ISOLATION BATCH PASSED");
+}
+// Batch 21
+{
+foreach(var p in new[]{""," "}) { var a=auth.Authenticate("seller",p); Require(a.Status!=LoginStatus.Success && a.Session==null,"Blank seller password accepted"); } Require(auth.Authenticate("seller","replacement-password").Status==LoginStatus.Success,"Seller recovery failed");
+Console.WriteLine("SELLER EMPTY PASSWORD ISOLATION BATCH PASSED");
+}
+// Batch 22
+{
+var ss=auth.Authenticate("seller","replacement-password").Session!; Expect<UnauthorizedAccessException>(()=>auth.SetUserActive(ss,"admin",false),"Seller disabled admin"); Expect<UnauthorizedAccessException>(()=>auth.ResetPassword(ss,"admin","replacement-password"),"Seller reset admin"); Require(auth.Authenticate("admin","test-password-123").Status==LoginStatus.Success,"Admin changed by seller");
+Console.WriteLine("SELLER ADMIN TARGET ISOLATION BATCH PASSED");
+}
+// Batch 23
+{
+var before=Count(); var audit=Audit("backup.restore"); foreach(var n in new[]{"absent17.db","absent18.db"}) { Expect<FileNotFoundException>(()=>svc.Restore(Path.Combine(Path.GetDirectoryName(backup)!,n),actor),"Missing source accepted"); } Require(Count()==before && Audit("backup.restore")==audit,"Missing source changed data");
+Console.WriteLine("BACKUP MISSING SOURCE REGRESSION BATCH PASSED");
+}
+// Batch 24
+{
+var before=Count(); var audit=Audit("backup.restore"); Expect<InvalidOperationException>(()=>svc.Restore(db.DatabasePath,actor),"Live restore accepted"); Expect<InvalidOperationException>(()=>svc.CreateBackup(db.DatabasePath,actor),"Live backup accepted"); Require(Count()==before && Audit("backup.restore")==audit,"Live path rejection changed data");
+Console.WriteLine("LIVE DATABASE REJECTION REGRESSION BATCH PASSED");
+}
+// Batch 25
+{
+var before=Count(); var audit=Audit("backup.manual"); var hash=System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(backup)); Expect<IOException>(()=>svc.CreateBackup(backup,actor),"Collision accepted"); Require(hash.SequenceEqual(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(backup))) && Count()==before && Audit("backup.manual")==audit,"Collision changed state");
+Console.WriteLine("BACKUP COLLISION STABILITY REGRESSION BATCH PASSED");
+}
+// Batch 26
+{
+var users=auth.ListUsers(actor).Count; var before=Count(); var audit=Audit("backup.restore"); for(int i=0;i<3;i++){ Require(auth.Authenticate("admin","test-password-123").Status==LoginStatus.Success,"Admin unavailable"); Require(auth.Authenticate("seller","replacement-password").Status==LoginStatus.Success,"Seller unavailable"); } Require(auth.ListUsers(actor).Count==users && Count()==before && Audit("backup.restore")==audit,"Final inventory changed");
+Console.WriteLine("FINAL AUTH INVENTORY REGRESSION BATCH PASSED");
+}
 
 
 
