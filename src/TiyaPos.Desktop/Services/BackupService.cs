@@ -98,6 +98,7 @@ public sealed class BackupService(PosDatabase database)
         using var backup = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = fullPath, Mode = SqliteOpenMode.ReadOnly }.ToString());
         using var live = database.OpenConnection();
         using (var checkpoint = live.CreateCommand()) { checkpoint.CommandText = "PRAGMA wal_checkpoint(TRUNCATE);"; checkpoint.ExecuteNonQuery(); }
+        backup.Open();
         backup.BackupDatabase(live);
         using (var verify = live.CreateCommand())
         {
