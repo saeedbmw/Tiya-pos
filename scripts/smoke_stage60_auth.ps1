@@ -156,6 +156,12 @@ Require(auth.Authenticate("seller","replacement-password").Status==LoginStatus.S
 Require(auth.Authenticate("seller","test-password-123").Status==LoginStatus.InvalidCredentials,"Restore unexpectedly reverted seller password");
 Require(Count()==stableCount && Audit("backup.restore")==restoreAuditBefore,"Additional checks altered live database");
 Console.WriteLine("BACKUP REGRESSION BATCH PASSED");
+var edgeHash=Hash(backup); var edgeManifestHash=Hash(manifest); var edgeCount=Count(); var edgeAudit=Audit("backup.manual");
+Expect<IOException>(()=>svc.CreateBackup(backup,actor),"Edge collision accepted");
+Require(Hash(backup)==edgeHash && Hash(manifest)==edgeManifestHash,"Collision altered backup pair");
+Require(Count()==edgeCount && Audit("backup.manual")==edgeAudit,"Collision altered database or success audit");
+Require(!Directory.GetFiles(dir,"*.tmp",SearchOption.AllDirectories).Any(),"Temporary files remain");
+Console.WriteLine("BACKUP EDGE BATCH PASSED");
 
 
 
