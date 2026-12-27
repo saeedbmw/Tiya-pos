@@ -217,6 +217,15 @@ Require(sellerRecovered.Status==LoginStatus.Success && sellerRecovered.Session!=
 Require(Count()==sellerStateCount && Audit("backup.restore")==sellerRestoreAudit,"Seller recovery altered product count or restore audit");
 Console.WriteLine("SELLER PASSWORD RECOVERY BATCH PASSED");
 
+var sellerIsolationCount=Count(); var sellerIsolationAudit=Audit("backup.restore");
+var sellerActiveSession=auth.Authenticate("seller","replacement-password").Session!;
+Expect<UnauthorizedAccessException>(()=>auth.SetUserActive(sellerActiveSession,"seller",false),"Seller disabled own account");
+Expect<UnauthorizedAccessException>(()=>auth.ResetPassword(sellerActiveSession,"seller","unauthorized-new-password"),"Seller reset own password through admin operation");
+Require(auth.Authenticate("seller","replacement-password").Status==LoginStatus.Success,"Rejected seller operations changed account");
+Require(Count()==sellerIsolationCount && Audit("backup.restore")==sellerIsolationAudit,"Rejected seller operations altered protected state");
+Console.WriteLine("SELLER SELF ADMIN ISOLATION BATCH PASSED");
+
+
 
 
 
