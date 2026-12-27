@@ -50,6 +50,17 @@ def main():
             data = patched(path, raw)
             if target.exists() and target.read_bytes() not in (raw, data):
                 existing = target.read_bytes()
+                if info.filename == "src/TiyaPos.Desktop/Services/BackupService.cs":
+                    reverse = [["    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, object> RestoreLocks = new(StringComparer.OrdinalIgnoreCase);\n",""],["    public void Restore(string backupPath, UserSession actor)\n    {\n        var gate = RestoreLocks.GetOrAdd(database.DatabasePath, _ => new object());\n        lock (gate) RestoreCore(backupPath, actor);\n    }\n\n    private void RestoreCore(string backupPath, UserSession actor)\n    {","    public void Restore(string backupPath, UserSession actor)\n    {"],["if (File.Exists(fullPath)) throw new IOException(\"Backup destination already exists.\");\n            File.Move(temp, fullPath);","if (File.Exists(fullPath)) File.Delete(fullPath);\n            File.Move(temp, fullPath);"],["var temp = fullPath + \".\" + Guid.NewGuid().ToString(\"N\") + \".tmp\";","var temp = fullPath + \".tmp\";"],["TIYA_BEFORE_RESTORE_{DateTime.Now:yyyyMMdd_HHmmss_fffffff}_{Guid.NewGuid():N}.db","TIYA_BEFORE_RESTORE_{DateTime.Now:yyyyMMdd_HHmmss}.db"]]
+                    normalized = existing.replace(b"\r\n", b"\n")
+                    for new, old in reverse:
+                        new, old = new.encode("utf-8"), old.encode("utf-8")
+                        if normalized.count(new) != 1:
+                            break
+                        normalized = normalized.replace(new, old, 1)
+                    else:
+                        if normalized == data.replace(b"\r\n", b"\n"):
+                            continue
                 if info.filename == "src/TiyaPos.Desktop/Services/AuthService.cs":
                     guard = "        using var existing = db.CreateCommand(); existing.Transaction = tx;\n        existing.CommandText = \"SELECT EXISTS(SELECT 1 FROM app_users WHERE username=$u COLLATE NOCASE)\";\n        existing.Parameters.AddWithValue(\"$u\", username.Trim());\n        if (Convert.ToInt64(existing.ExecuteScalar()) != 0) throw new InvalidOperationException(\"نام کاربری قبلاً ثبت شده است.\");".encode("utf-8")
                     matches = [guard + eol for eol in (b"\n", b"\r\n") if existing.count(guard + eol) == 1 and existing.replace(guard + eol, b"", 1) == raw]
