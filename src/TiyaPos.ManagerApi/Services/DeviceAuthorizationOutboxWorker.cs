@@ -34,7 +34,7 @@ internal sealed class DeviceAuthorizationOutboxWorker(ILogger<DeviceAuthorizatio
             {
                 var item = await ClaimNextAsync(stoppingToken);
                 if (item is null) { await Task.Delay(TimeSpan.FromSeconds(2), stoppingToken); continue; }
-                var delivered = await SendAsync(item, stoppingToken);
+                var delivered = await SendAsync(item.Value, stoppingToken);
                 await CompleteAsync(item.Value.Id, item.Value.Attempts, delivered, delivered ? null : "Relay unavailable or rejected the sync request.", stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
