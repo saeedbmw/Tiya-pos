@@ -126,7 +126,7 @@ public sealed class SalesService(PosDatabase database)
     }
 
     private static bool IsCustomerDebt(TiyaPos.PaymentAllocation payment) => payment.ProviderKey is null && payment.Method == "نسیه";
-    private static string HeaderMethod(TiyaPos.PaymentAllocation payment) => payment.ProviderKey is null ? payment.Method : "اعتباری:" + payment.ProviderKey;
+    private static string HeaderMethod(TiyaPos.PaymentAllocation payment) => payment.ProviderKey is null ? payment.Method : "اعتباری:" + payment.Method;
     private static string StoredMethod(TiyaPos.PaymentAllocation payment) => payment.ProviderKey is null ? payment.Method : "نسیه";
 
     private static bool ExistingLinesMatch(SqliteConnection db, SqliteTransaction tx, long saleId, IReadOnlyCollection<CartLine> lines)
