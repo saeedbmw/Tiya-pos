@@ -71,6 +71,27 @@ long Audit(string action) { using var c=db.OpenConnection(); using var cmd=c.Cre
 Require(Audit("backup.manual")>=1 && Audit("backup.restore")>=1 && Audit("backup.automatic")>=1,"Backup audit records missing");
 Console.WriteLine("BACKUP BATCH SMOKE PASSED");
 
+Require(auth.HasAnyUser(),"User inventory missing");
+Expect<InvalidOperationException>(()=>auth.CreateInitialManager("otheradmin","Other","test-password-123"),"Second initial manager accepted");
+Expect<UnauthorizedAccessException>(()=>auth.CreateSeller(sellerSession,"forbidden","Forbidden","test-password-123"),"Seller created user");
+Expect<UnauthorizedAccessException>(()=>auth.ListUsers(sellerSession),"Seller listed users");
+Expect<UnauthorizedAccessException>(()=>auth.ResetPassword(sellerSession,"admin","replacement-password"),"Seller reset manager password");
+Expect<UnauthorizedAccessException>(()=>auth.SetUserActive(sellerSession,"admin",false),"Seller disabled manager");
+Expect<InvalidOperationException>(()=>auth.SetUserActive(actor,"ADMIN",false),"Manager disabled own account");
+Expect<InvalidOperationException>(()=>auth.ChangeOwnPassword(actor,"incorrect-password","replacement-password"),"Wrong current password accepted");
+Require(auth.Authenticate("admin","test-password-123").Status==LoginStatus.Success,"Failed password change altered account");
+auth.ResetPassword(actor,"seller","replacement-password");
+Require(auth.Authenticate("seller","test-password-123").Status==LoginStatus.InvalidCredentials,"Old seller password accepted");
+var unlocked=auth.Authenticate("seller","replacement-password");
+Require(unlocked.Status==LoginStatus.Success && unlocked.Session?.Role=="seller","Reset did not unlock seller");
+auth.SetUserActive(actor,"seller",false);
+Require(auth.Authenticate("seller","replacement-password").Status==LoginStatus.Disabled,"Disabled seller logged in");
+auth.SetUserActive(actor,"seller",true);
+Require(auth.Authenticate("seller","replacement-password").Status==LoginStatus.Success,"Reactivated seller could not log in");
+Require(auth.Authenticate("unknown","replacement-password").Status==LoginStatus.InvalidCredentials,"Unknown account accepted");
+Require(auth.ListUsers(actor).Count==2,"Rejected operations changed user inventory");
+Console.WriteLine("AUTH BATCH SMOKE PASSED");
+
 '@ | Set-Content (Join-Path $temp 'Program.cs')
     & dotnet run --project (Join-Path $temp 'Smoke.csproj') --configuration Release
     if ($LASTEXITCODE -ne 0) { throw 'Authentication smoke test failed' }
