@@ -35,3 +35,5 @@ Console.WriteLine("AUTH SMOKE PASSED");
     $env:TIYA_DB_PATH = $old
     if(Test-Path $temp) { Remove-Item $temp -Recurse -Force -ErrorAction SilentlyContinue }
 }
+
+# Backup smoke coverage preparation
