@@ -58,6 +58,11 @@ jobs:
         run: |
           & ./scripts/verify_stage60_release.ps1
           if ($LASTEXITCODE -ne 0) { throw "Build verification failed" }
+      - name: Verify all additional Stage60 projects
+        shell: pwsh
+        run: |
+          & ./scripts/verify_stage60_all_projects.ps1
+          if ($LASTEXITCODE -ne 0) { throw "Additional project verification failed" }
       - name: Commit extracted files
         shell: pwsh
         run: |
