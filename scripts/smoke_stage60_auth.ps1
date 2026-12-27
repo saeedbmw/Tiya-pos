@@ -204,6 +204,17 @@ Require(recoveredLogin.Status==LoginStatus.Success && recoveredLogin.Session!=nu
 Require(Count()==authStateCount,"Invalid password attempts altered product count");
 Console.WriteLine("AUTH PASSWORD RECOVERY BATCH PASSED");
 
+var sellerStateCount=Count(); var sellerRestoreAudit=Audit("backup.restore");
+foreach(var badSellerPassword in new[]{""," ","incorrect-seller-password",new string('q',512)}) {
+ var sellerFailure=auth.Authenticate("seller",badSellerPassword);
+ Require(sellerFailure.Status!=LoginStatus.Success && sellerFailure.Session==null,"Invalid seller password created session");
+}
+var sellerRecovered=auth.Authenticate("seller","replacement-password");
+Require(sellerRecovered.Status==LoginStatus.Success && sellerRecovered.Session!=null,"Seller cannot login after invalid passwords");
+Require(Count()==sellerStateCount && Audit("backup.restore")==sellerRestoreAudit,"Seller recovery altered product count or restore audit");
+Console.WriteLine("SELLER PASSWORD RECOVERY BATCH PASSED");
+
+
 
 
 '@ | Set-Content (Join-Path $temp 'Program.cs')
