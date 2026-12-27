@@ -33,13 +33,14 @@ try {
     }
     $runtime = Get-Content -LiteralPath $runtimeFiles[0].FullName -Raw | ConvertFrom-Json
     if ($runtime.runtimeOptions.tfm -ne 'net10.0') { throw 'Unexpected target framework' }
-    $status = 'BUILD PASSED; RUNTIME NOT TESTED'
+    & (Join-Path $PSScriptRoot 'smoke_stage60_auth.ps1') -Root $Root
+    $status = 'BUILD AND AUTH SMOKE PASSED; WPF AND HARDWARE NOT TESTED'
     $exitCode = 0
 } catch {
     $status = "NOT VERIFIED: $($_.Exception.Message)"
 } finally {
     if (Test-Path -LiteralPath $reportDir) {
-        @('Stage60 WIP4', $status, 'Scope: desktop Release build only', 'WPF launch and SQLite integration not executed') | Set-Content -LiteralPath $report -Encoding utf8
+        @('Stage60 WIP4', $status, 'Scope: desktop Release build and isolated authentication smoke', 'WPF launch and hardware not executed') | Set-Content -LiteralPath $report -Encoding utf8
     }
 }
 exit $exitCode
