@@ -85,7 +85,7 @@ def main():
                 throw new InvalidDataException("روابط داده نسخه پشتیبان ناسالم است؛ بازیابی متوقف شد.");
 '''
                     reverse.append([schema_guard, ""])
-                    normalized = existing.replace(b"\r\n", b"\n")
+                    reverse.append(["new SqliteConnectionStringBuilder { DataSource = fullPath, Mode = SqliteOpenMode.ReadOnly, Pooling = false }.ToString()", "new SqliteConnectionStringBuilder { DataSource = fullPath, Mode = SqliteOpenMode.ReadOnly }.ToString()"])\n                    normalized = existing.replace(b"\r\n", b"\n")
                     for new, old in reverse:
                         new, old = new.encode("utf-8"), old.encode("utf-8")
                         if normalized.count(new) != 1:
