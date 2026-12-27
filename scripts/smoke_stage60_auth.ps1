@@ -105,8 +105,8 @@ using(var manifest=System.Text.Json.JsonDocument.Parse(File.ReadAllText(auto1+".
  Require(manifest.RootElement.GetProperty("automatic").GetBoolean(),"Automatic manifest flag mismatch");
 }
 using(var snap=new Microsoft.Data.Sqlite.SqliteConnection(new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder {DataSource=backup,Mode=Microsoft.Data.Sqlite.SqliteOpenMode.ReadOnly}.ToString())) {
- snap.Open(); using var cmd=snap.CreateCommand(); cmd.CommandText="PRAGMA integrity_check"; Require((string)cmd.ExecuteScalar()!=="ok","Snapshot integrity failed");
- cmd.CommandText="SELECT COUNT(*) FROM products"; Require((long)cmd.ExecuteScalar()!==baseline+1,"Snapshot product count mismatch");
+ snap.Open(); using var cmd=snap.CreateCommand(); cmd.CommandText="PRAGMA integrity_check"; Require((string)cmd.ExecuteScalar()! == "ok","Snapshot integrity failed");
+ cmd.CommandText="SELECT COUNT(*) FROM products"; Require((long)cmd.ExecuteScalar()! == baseline+1,"Snapshot product count mismatch");
 }
 var inventory=svc.ListBackups(Path.GetDirectoryName(backup)!);
 Require(inventory.Any(x=>x.Path==backup && x.SizeBytes>0 && !x.IsAutomatic),"Manual inventory metadata missing");
