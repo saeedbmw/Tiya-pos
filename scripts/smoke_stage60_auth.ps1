@@ -234,6 +234,19 @@ Require(Count()==sellerProtectedCount && Audit("backup.restore")==sellerProtecte
 Require(!File.Exists(Path.Combine(Path.GetDirectoryName(backup)!,"seller-protected.db")),"Rejected backup operation created file");
 Console.WriteLine("SELLER BACKUP AUTHORIZATION BATCH PASSED");
 
+var listBoundaryBefore=auth.ListUsers(actor).Count;
+var listBoundaryProducts=Count();
+var listBoundaryAudit=Audit("backup.restore");
+var listBoundarySeller=auth.Authenticate("seller","replacement-password").Session!;
+for(int attempt=0;attempt<3;attempt++) {
+ Expect<UnauthorizedAccessException>(()=>auth.ListUsers(listBoundarySeller),"Seller enumerated protected users");
+}
+Require(auth.ListUsers(actor).Count==listBoundaryBefore,"Denied enumeration altered user inventory");
+Require(Count()==listBoundaryProducts && Audit("backup.restore")==listBoundaryAudit,"Denied enumeration altered protected state");
+Require(auth.Authenticate("seller","replacement-password").Status==LoginStatus.Success,"Denied enumeration damaged seller login");
+Console.WriteLine("SELLER USER LIST ISOLATION BATCH PASSED");
+
+
 
 
 
