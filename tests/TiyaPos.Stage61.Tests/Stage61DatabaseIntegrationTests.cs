@@ -22,7 +22,7 @@ public sealed class Stage61DatabaseIntegrationTests
             cmd.CommandText = "PRAGMA foreign_keys;";
             Assert.Equal(1L, Convert.ToInt64(cmd.ExecuteScalar()));
             cmd.CommandText = "PRAGMA journal_mode;";
-            Assert.True(string.Equals(Convert.ToString(cmd.ExecuteScalar()), "wal", StringComparison.OrdinalIgnoreCase));
+            Assert.Equal("wal", Convert.ToString(cmd.ExecuteScalar()), ignoreCase: true);
 
             var required = new[]
             {
@@ -73,8 +73,10 @@ public sealed class Stage61DatabaseIntegrationTests
             var variant = LoadVariant(database, 1);
             Assert.True(variant.SalePriceToman >= 3);
 
-            var providerAmount = variant.SalePriceToman / 3;
-            var storeCreditAmount = variant.SalePriceToman / 3;
+            // Keep the two credit allocations deliberately different: the ledger stores only the
+            // store-credit debt, so equal amounts would make the provider-credit assertion ambiguous.
+            var providerAmount = 1L;
+            var storeCreditAmount = 2L;
             var cashAmount = variant.SalePriceToman - providerAmount - storeCreditAmount;
             var sales = new SalesService(database);
             var payments = new[]
