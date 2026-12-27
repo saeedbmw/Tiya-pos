@@ -171,6 +171,20 @@ Require(emptyPassword.Status!=LoginStatus.Success && emptyPassword.Session==null
 Require(auth.Authenticate("admin","test-password-123").Status==LoginStatus.Success,"Invalid inputs damaged admin login");
 Console.WriteLine("AUTH EDGE BATCH PASSED");
 
+var authInventoryBefore=auth.ListUsers(actor).Count;
+var authDataBefore=Count();
+foreach(var candidate in new[]{"unknown-edge-user","UNKNOWN-EDGE-USER"," unknown-edge-user","unknown-edge-user ","unknown-edge-user\\n","unknown-edge-user\\t"}) {
+ var outcome=auth.Authenticate(candidate,"test-password-123");
+ Require(outcome.Status!=LoginStatus.Success && outcome.Session==null,"Unknown username variant created session");
+}
+for(int attempt=0;attempt<5;attempt++) {
+ var outcome=auth.Authenticate("missing-batch-user","wrong-password");
+ Require(outcome.Status!=LoginStatus.Success && outcome.Session==null,"Repeated unknown login created session");
+}
+Require(auth.ListUsers(actor).Count==authInventoryBefore && Count()==authDataBefore,"Unknown logins altered inventory or product count");
+Require(auth.Authenticate("admin","test-password-123").Status==LoginStatus.Success,"Unknown logins affected admin access");
+Console.WriteLine("AUTH INPUT REGRESSION BATCH PASSED");
+
 
 
 '@ | Set-Content (Join-Path $temp 'Program.cs')
