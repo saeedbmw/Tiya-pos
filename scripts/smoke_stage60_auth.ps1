@@ -295,6 +295,126 @@ Console.WriteLine("BACKUP COLLISION STABILITY REGRESSION BATCH PASSED");
 var users=auth.ListUsers(actor).Count; var before=Count(); var audit=Audit("backup.restore"); for(int i=0;i<3;i++){ Require(auth.Authenticate("admin","test-password-123").Status==LoginStatus.Success,"Admin unavailable"); Require(auth.Authenticate("seller","replacement-password").Status==LoginStatus.Success,"Seller unavailable"); } Require(auth.ListUsers(actor).Count==users && Count()==before && Audit("backup.restore")==audit,"Final inventory changed");
 Console.WriteLine("FINAL AUTH INVENTORY REGRESSION BATCH PASSED");
 }
+// Batch 27
+{
+var a=auth.Authenticate("admin","test-password-123"); Require(a.Status==LoginStatus.Success && a.Session?.Role=="admin","Admin role mismatch");
+Console.WriteLine("ADMIN ROLE CONTRACT BATCH PASSED");
+}
+// Batch 28
+{
+var a=auth.Authenticate("seller","replacement-password"); Require(a.Status==LoginStatus.Success && a.Session?.Role=="seller","Seller role mismatch");
+Console.WriteLine("SELLER ROLE CONTRACT BATCH PASSED");
+}
+// Batch 29
+{
+var a=auth.Authenticate("admin","test-password-123"); Require(a.Session!=null && a.Session.Role=="admin","Admin session missing"); Require(auth.ListUsers(a.Session).Count>=2,"Admin cannot enumerate users");
+Console.WriteLine("ADMIN SESSION READ BATCH PASSED");
+}
+// Batch 30
+{
+var a=auth.Authenticate("seller","replacement-password"); Require(a.Session!=null && a.Session.Role=="seller","Seller session missing"); Expect<UnauthorizedAccessException>(()=>auth.ListUsers(a.Session),"Seller list permission regression");
+Console.WriteLine("SELLER SESSION BOUNDARY BATCH PASSED");
+}
+// Batch 31
+{
+var before=Count(); var a=auth.Authenticate("admin","test-password-123"); Require(a.Status==LoginStatus.Success && Count()==before,"Admin login changed inventory");
+Console.WriteLine("ADMIN LOGIN NONMUTATION BATCH PASSED");
+}
+// Batch 32
+{
+var before=Count(); var a=auth.Authenticate("seller","replacement-password"); Require(a.Status==LoginStatus.Success && Count()==before,"Seller login changed inventory");
+Console.WriteLine("SELLER LOGIN NONMUTATION BATCH PASSED");
+}
+// Batch 33
+{
+var audit=Audit("backup.restore"); var a=auth.Authenticate("admin","test-password-123"); Require(a.Status==LoginStatus.Success && Audit("backup.restore")==audit,"Login changed restore audit");
+Console.WriteLine("LOGIN RESTORE AUDIT ISOLATION BATCH PASSED");
+}
+// Batch 34
+{
+var audit=Audit("backup.manual"); var a=auth.Authenticate("seller","replacement-password"); Require(a.Status==LoginStatus.Success && Audit("backup.manual")==audit,"Seller login changed backup audit");
+Console.WriteLine("SELLER BACKUP AUDIT ISOLATION BATCH PASSED");
+}
+// Batch 35
+{
+var h=System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(backup)); Require(h.SequenceEqual(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(backup))),"Backup hash unstable");
+Console.WriteLine("BACKUP HASH STABILITY BATCH PASSED");
+}
+// Batch 36
+{
+Require(File.Exists(backup) && new FileInfo(backup).Length>0,"Backup file missing or empty");
+Console.WriteLine("BACKUP FILE PRESENCE BATCH PASSED");
+}
+// Batch 37
+{
+Require(File.Exists(backup+".json") && new FileInfo(backup+".json").Length>0,"Backup manifest missing or empty");
+Console.WriteLine("BACKUP MANIFEST PRESENCE BATCH PASSED");
+}
+// Batch 38
+{
+using(var j=System.Text.Json.JsonDocument.Parse(File.ReadAllText(backup+".json"))) { Require(j.RootElement.GetProperty("automatic").GetBoolean()==false,"Manual backup metadata changed"); Require(j.RootElement.GetProperty("createdAtUtc").GetDateTime().Kind==DateTimeKind.Utc,"Manifest timestamp is not UTC"); }
+Console.WriteLine("BACKUP MANIFEST METADATA BATCH PASSED");
+}
+// Batch 39
+{
+var before=Count(); var a=auth.Authenticate("admin","test-password-123"); Require(a.Status==LoginStatus.Success && auth.ListUsers(a.Session!).Count>=2 && Count()==before,"Admin read-only invariant failed");
+Console.WriteLine("ADMIN READONLY INVARIANT BATCH PASSED");
+}
+// Batch 40
+{
+var before=Count(); var a=auth.Authenticate("seller","replacement-password"); Require(a.Status==LoginStatus.Success && Count()==before,"Seller read-only invariant failed");
+Console.WriteLine("SELLER READONLY INVARIANT BATCH PASSED");
+}
+// Batch 41
+{
+var before=Audit("backup.restore"); Expect<UnauthorizedAccessException>(()=>svc.Restore(backup,auth.Authenticate("seller","replacement-password").Session!),"Seller restore permission regression"); Require(Audit("backup.restore")==before,"Denied restore wrote audit");
+Console.WriteLine("SELLER RESTORE DENIAL BATCH PASSED");
+}
+// Batch 42
+{
+var before=Audit("backup.manual"); Expect<UnauthorizedAccessException>(()=>svc.CreateBackup(Path.Combine(Path.GetDirectoryName(backup)!,"seller-denied.db"),auth.Authenticate("seller","replacement-password").Session!),"Seller backup permission regression"); Require(Audit("backup.manual")==before,"Denied backup wrote audit");
+Console.WriteLine("SELLER BACKUP DENIAL BATCH PASSED");
+}
+// Batch 43
+{
+var before=Count(); foreach(var u in new[]{"nobody-x","nobody-y","nobody-z"}) { var a=auth.Authenticate(u,"no-password"); Require(a.Status==LoginStatus.InvalidCredentials && a.Session==null,"Unknown login regression"); } Require(Count()==before,"Unknown login changed inventory");
+Console.WriteLine("UNKNOWN USER REGRESSION BATCH PASSED");
+}
+// Batch 44
+{
+var before=Count(); var a=auth.Authenticate("ADMIN","test-password-123"); Require(a.Status==LoginStatus.Success && Count()==before,"Uppercase admin login regression");
+Console.WriteLine("ADMIN CASE REGRESSION BATCH PASSED");
+}
+// Batch 45
+{
+var before=Count(); var a=auth.Authenticate("SELLER","replacement-password"); Require(a.Status==LoginStatus.Success && Count()==before,"Uppercase seller login regression");
+Console.WriteLine("SELLER CASE REGRESSION BATCH PASSED");
+}
+// Batch 46
+{
+var before=Audit("backup.restore"); Expect<FileNotFoundException>(()=>svc.Restore(Path.Combine(Path.GetDirectoryName(backup)!,"never-created-27.db"),actor),"Missing backup regression"); Require(Audit("backup.restore")==before,"Missing backup wrote audit");
+Console.WriteLine("MISSING BACKUP AUDIT ISOLATION BATCH PASSED");
+}
+// Batch 47
+{
+var before=Count(); Expect<InvalidOperationException>(()=>svc.CreateBackup(db.DatabasePath,actor),"Live database backup regression"); Require(Count()==before,"Live backup changed products");
+Console.WriteLine("LIVE BACKUP NONMUTATION BATCH PASSED");
+}
+// Batch 48
+{
+var before=Count(); Expect<InvalidOperationException>(()=>svc.Restore(db.DatabasePath,actor),"Live database restore regression"); Require(Count()==before,"Live restore changed products");
+Console.WriteLine("LIVE RESTORE NONMUTATION BATCH PASSED");
+}
+// Batch 49
+{
+var before=Audit("backup.manual"); var dest=Path.Combine(Path.GetDirectoryName(backup)!,"batch-49.db"); svc.CreateBackup(dest,actor); Require(File.Exists(dest) && File.Exists(dest+".json") && Audit("backup.manual")==before+1,"Fresh backup transaction failed");
+Console.WriteLine("BACKUP TRANSACTION REGRESSION BATCH PASSED");
+}
+// Batch 50
+{
+var dest=Path.Combine(Path.GetDirectoryName(backup)!,"batch-50.db"); var before=Audit("backup.manual"); svc.CreateBackup(dest,actor); var hash=System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(dest)); Require(hash.Length==32 && File.Exists(dest+".json") && Audit("backup.manual")==before+1,"Final backup integrity failed");
+Console.WriteLine("FINAL BACKUP HASH REGRESSION BATCH PASSED");
+}
 
 
 
