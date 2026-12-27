@@ -23,12 +23,21 @@ try {
         & dotnet.exe restore $project.FullName 1> $restoreOut 2> $restoreErr
         $code = $LASTEXITCODE
         if ($code -ne 0) { throw "Restore failed for $name (exit $code); see $restoreErr" }
+        $auditOut = Join-Path $reportDir "$safe.dependency-audit.stdout.txt"
+        $auditErr = Join-Path $reportDir "$safe.dependency-audit.stderr.txt"
+        & dotnet.exe list $project.FullName package --vulnerable --include-transitive 1> $auditOut 2> $auditErr
+        $code = $LASTEXITCODE
+        if ($code -ne 0) { throw "Dependency vulnerability audit failed for $name (exit $code); see $auditErr" }
+        $auditText = Get-Content -LiteralPath $auditOut -Raw
+        if ($auditText -match 'has the following vulnerable packages|Severity\s+Advisory URL') {
+            throw "Vulnerable direct or transitive packages found in $name; see $auditOut"
+        }
         $buildOut = Join-Path $reportDir "$safe.build.stdout.txt"
         $buildErr = Join-Path $reportDir "$safe.build.stderr.txt"
         & dotnet.exe build $project.FullName --configuration Release --no-restore 1> $buildOut 2> $buildErr
         $code = $LASTEXITCODE
         if ($code -ne 0) { throw "Release build failed for $name (exit $code); see $buildErr" }
-        $results.Add("${name}: RESTORE PASS; RELEASE BUILD PASS")
+        $results.Add("${name}: RESTORE PASS; VULNERABILITY AUDIT PASS; RELEASE BUILD PASS")
         Write-Host "STAGE60 PROJECT PASS: $name"
     }
     $status = "PASS: Desktop verified by verify_stage60_release.ps1; $($projects.Count) additional projects restored and built."
