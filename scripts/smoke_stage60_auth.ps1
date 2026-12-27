@@ -92,6 +92,35 @@ Require(auth.Authenticate("unknown","replacement-password").Status==LoginStatus.
 Require(auth.ListUsers(actor).Count==2,"Rejected operations changed user inventory");
 Console.WriteLine("AUTH BATCH SMOKE PASSED");
 
+
+// Backup manifest, read-only snapshot, inventory and cleanup regression batch.
+using(var manifest=System.Text.Json.JsonDocument.Parse(File.ReadAllText(backup+".json"))) {
+ var root=manifest.RootElement;
+ Require(root.GetProperty("product").GetString()=="TIYA POS","Manifest product mismatch");
+ Require(root.GetProperty("formatVersion").GetInt32()==1,"Manifest version mismatch");
+ Require(!root.GetProperty("automatic").GetBoolean(),"Manual manifest flag mismatch");
+ Require(root.GetProperty("databaseFile").GetString()==Path.GetFileName(backup),"Manifest filename mismatch");
+}
+using(var manifest=System.Text.Json.JsonDocument.Parse(File.ReadAllText(auto1+".json"))) {
+ Require(manifest.RootElement.GetProperty("automatic").GetBoolean(),"Automatic manifest flag mismatch");
+}
+using(var snap=new Microsoft.Data.Sqlite.SqliteConnection(new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder {DataSource=backup,Mode=Microsoft.Data.Sqlite.SqliteOpenMode.ReadOnly}.ToString())) {
+ snap.Open(); using var cmd=snap.CreateCommand(); cmd.CommandText="PRAGMA integrity_check"; Require((string)cmd.ExecuteScalar()!=="ok","Snapshot integrity failed");
+ cmd.CommandText="SELECT COUNT(*) FROM products"; Require((long)cmd.ExecuteScalar()!==baseline+1,"Snapshot product count mismatch");
+}
+var inventory=svc.ListBackups(Path.GetDirectoryName(backup)!);
+Require(inventory.Any(x=>x.Path==backup && x.SizeBytes>0 && !x.IsAutomatic),"Manual inventory metadata missing");
+Require(svc.ListBackups(Path.Combine(Path.GetDirectoryName(backup)!,"nonexistent-directory")).Count==0,"Missing directory inventory not empty");
+Require(!Directory.GetFiles(Path.GetDirectoryName(backup)!,"*.tmp").Any(),"Temporary backup files leaked");
+var auditBefore=Audit("backup.manual");
+var second=Path.Combine(Path.GetDirectoryName(backup)!,"second.db");
+svc.CreateBackup(second,actor);
+Require(Audit("backup.manual")==auditBefore+1,"Manual backup audit not exactly once");
+Expect<IOException>(()=>svc.CreateBackup(second,actor),"Second collision accepted");
+Require(Audit("backup.manual")==auditBefore+1,"Failed collision wrote success audit");
+Require(!Directory.GetFiles(Path.GetDirectoryName(backup)!,"*.tmp").Any(),"Collision leaked temporary files");
+Console.WriteLine("BACKUP INTEGRITY BATCH PASSED");
+
 '@ | Set-Content (Join-Path $temp 'Program.cs')
     & dotnet run --project (Join-Path $temp 'Smoke.csproj') --configuration Release
     if ($LASTEXITCODE -ne 0) { throw 'Authentication smoke test failed' }
