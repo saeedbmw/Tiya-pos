@@ -28,6 +28,25 @@ if (!duplicateRejected) throw new Exception("Duplicate accepted");
 for(int i=0;i<4;i++) if(auth.Authenticate("seller","wrong").Status != LoginStatus.InvalidCredentials) throw new Exception("Unexpected login status");
 if(auth.Authenticate("seller","wrong").Status != LoginStatus.Locked) throw new Exception("Lockout failed");
 Console.WriteLine("AUTH SMOKE PASSED");
+var svc = new BackupService(db);
+var backup = Path.Combine(Path.GetDirectoryName(db.DatabasePath)!,"snapshot.db");
+void Exec(string sql) { using var c=db.OpenConnection(); using var cmd=c.CreateCommand(); cmd.CommandText=sql; cmd.ExecuteNonQuery(); }
+long Count() { using var c=db.OpenConnection(); using var cmd=c.CreateCommand(); cmd.CommandText="SELECT COUNT(*) FROM products"; return (long)cmd.ExecuteScalar()!; }
+void Require(bool v,string m) { if(!v) throw new Exception(m); }
+Exec("INSERT INTO products(name) VALUES('before')");
+svc.CreateBackup(backup,actor);
+Require(File.Exists(backup) && File.Exists(backup+".json"),"Backup missing");
+bool collision=false; try { svc.CreateBackup(backup,actor); } catch(IOException) { collision=true; }
+Require(collision,"Existing backup overwritten");
+Exec("INSERT INTO products(name) VALUES('after')");
+Require(Count()==2,"Mutation failed");
+var invalid=Path.Combine(Path.GetDirectoryName(backup)!,"invalid.db"); File.WriteAllText(invalid,"not sqlite");
+bool rejected=false; try { svc.Restore(invalid,actor); } catch(Microsoft.Data.Sqlite.SqliteException) { rejected=true; } catch(InvalidDataException) { rejected=true; }
+Require(rejected && Count()==2,"Invalid restore changed data");
+svc.Restore(backup,actor);
+Require(Count()==1,"Restore failed");
+Require(Directory.GetFiles(svc.DefaultBackupDirectory,"TIYA_BEFORE_RESTORE_*.db").Length==1,"Emergency snapshot missing");
+Console.WriteLine("BACKUP RESTORE SMOKE PASSED");
 '@ | Set-Content (Join-Path $temp 'Program.cs')
     & dotnet run --project (Join-Path $temp 'Smoke.csproj') --configuration Release
     if ($LASTEXITCODE -ne 0) { throw 'Authentication smoke test failed' }
