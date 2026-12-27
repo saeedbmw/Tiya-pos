@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using Microsoft.AspNetCore.RateLimiting;
 using System.Net;
 using System.Net.WebSockets;
 using System.Security.Cryptography;
@@ -117,7 +118,7 @@ app.MapPost("/api/identity/passkeys/auth/complete", async (CentralPasskeyComplet
     {
         var owner = (IsUserHandleOwnerOfCredentialIdAsync)((args, ct) => Task.FromResult((args.UserHandle is null || args.UserHandle.Length == 0 || CryptographicOperations.FixedTimeEquals(args.UserHandle, row.UserHandle)) && CryptographicOperations.FixedTimeEquals(args.CredentialId, row.CredentialId)));
         var verified = await fido2.MakeAssertionAsync(new MakeAssertionParams { AssertionResponse = request.Response, OriginalOptions = AssertionOptions.FromJson(challenge), StoredPublicKey = row.PublicKey, StoredSignatureCounter = row.SignCount, IsUserHandleOwnerOfCredentialIdCallback = owner });
-        await store.UpdateCounterAsync(row.CredentialId, verified.Counter, ctx.RequestAborted);
+        await store.UpdateCounterAsync(row.CredentialId, verified.SignCount, ctx.RequestAborted);
         if (!await devices.IsActiveAsync(request.DeviceId.ToString(), request.ManagerId, ctx.RequestAborted)) return Results.Unauthorized();
         await store.WriteAuditAsync(request.ManagerId, "central_passkey.authentication_verified", request.AgentId, ctx.RequestAborted);
         return Results.Ok(new { authenticated = true, managerId = request.ManagerId, deviceId = request.DeviceId, agentId = request.AgentId, purpose = "identity_verification_only", remotePowerOn = false });
@@ -137,7 +138,7 @@ app.Map("/ws/agent", async (HttpContext ctx, RelayRegistry registry, RelayAudit 
     if (!ctx.WebSockets.IsWebSocketRequest) { ctx.Response.StatusCode = 400; return; }
     if (!Bearer(ctx, out var token) || !credentials.TryAgent(token, out var expectedAgent))
     { ctx.Response.StatusCode = 401; return; }
-    if (!ctx.WebSocketRequestedProtocols.Contains("tiya-relay.v1")) { ctx.Response.StatusCode = 400; return; }
+    if (!ctx.WebSockets.WebSocketRequestedProtocols.Contains("tiya-relay.v1")) { ctx.Response.StatusCode = 400; return; }
     using var socket = await ctx.WebSockets.AcceptWebSocketAsync("tiya-relay.v1");
     try
     {
@@ -208,7 +209,7 @@ app.Map("/ws/manager/{agentId}", async (HttpContext ctx, string agentId, RelayRe
     var agent = registry.Find(agentId);
     if (agent is null) { ctx.Response.StatusCode = 409; return; }
     using var socket = await ctx.WebSockets.AcceptWebSocketAsync("tiya-relay.v1");
-    var manager = new ManagerSession(managerId, socket, ticket.DeviceId);
+    var manager = new ManagerSession(managerId, socket, long.Parse(ticket.DeviceId, System.Globalization.CultureInfo.InvariantCulture));
     if (!agent.TryAddManager(manager)) { await CloseQuietly(socket, WebSocketCloseStatus.PolicyViolation, "session_limit"); return; }
     registry.Track(manager);
     bool managerStillAuthorized;
@@ -532,12 +533,13 @@ sealed class RelayCredentials
     {
         id = ""; foreach (var item in map) { var a = SHA256.HashData(Encoding.UTF8.GetBytes(item.Value)); var b = SHA256.HashData(Encoding.UTF8.GetBytes(token)); if (CryptographicOperations.FixedTimeEquals(a, b)) { id = item.Key; return true; } } return false;
     }
+    private static bool IsSafeAgentId(string value) => value.Length is >= 3 and <= 64 && value.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');
     private static Dictionary<string, string> Parse(string? raw)
     {
         var result = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var item in (raw ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
-            var parts = item.Split('=', 2); if (parts.Length != 2 || !SafeId(parts[0]) || parts[1].Length < 32 || parts[1].Length > 256 || !parts[1].All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.')) throw new InvalidOperationException("Invalid relay credential entry.");
+            var parts = item.Split('=', 2); if (parts.Length != 2 || !IsSafeAgentId(parts[0]) || parts[1].Length < 32 || parts[1].Length > 256 || !parts[1].All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.')) throw new InvalidOperationException("Invalid relay credential entry.");
             if (!result.TryAdd(parts[0], parts[1])) throw new InvalidOperationException("Duplicate relay identity.");
         }
         return result;
