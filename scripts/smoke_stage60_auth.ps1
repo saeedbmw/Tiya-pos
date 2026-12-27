@@ -121,6 +121,22 @@ Require(Audit("backup.manual")==auditBefore+1,"Failed collision wrote success au
 Require(!Directory.GetFiles(Path.GetDirectoryName(backup)!,"*.tmp").Any(),"Collision leaked temporary files");
 Console.WriteLine("BACKUP INTEGRITY BATCH PASSED");
 
+var restoreAuditBefore=Audit("backup.restore");
+var stableCount=Count();
+foreach(var bad in new[]{ "empty.db","truncated.db" }) {
+ var path=Path.Combine(Path.GetDirectoryName(backup)!,bad);
+ if(bad=="empty.db") File.WriteAllBytes(path,Array.Empty<byte>());
+ else File.WriteAllBytes(path,File.ReadAllBytes(backup).Take(64).ToArray());
+ bool failed=false;
+ try { svc.Restore(path,actor); } catch(Exception ex) when(ex is InvalidDataException || ex is Microsoft.Data.Sqlite.SqliteException || ex is IOException || ex is InvalidOperationException) { failed=true; }
+ Require(failed,"Invalid restore accepted: "+bad);
+ Require(Count()==stableCount,"Invalid restore changed data: "+bad);
+ Require(Audit("backup.restore")==restoreAuditBefore,"Invalid restore wrote success audit: "+bad);
+}
+Require(!Directory.GetFiles(Path.GetDirectoryName(backup)!,"*.tmp").Any(),"Invalid restore leaked temp files");
+Console.WriteLine("BACKUP CORRUPTION BATCH PASSED");
+
+
 '@ | Set-Content (Join-Path $temp 'Program.cs')
     & dotnet run --project (Join-Path $temp 'Smoke.csproj') --configuration Release
     if ($LASTEXITCODE -ne 0) { throw 'Authentication smoke test failed' }
