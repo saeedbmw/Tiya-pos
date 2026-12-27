@@ -21,6 +21,7 @@ auth.CreateInitialManager("admin","Admin","test-password-123");
 if(auth.Authenticate("ADMIN","test-password-123").Status != LoginStatus.Success) throw new Exception("Login failed");
 var actor = auth.Authenticate("admin","test-password-123").Session!;
 auth.CreateSeller(actor,"seller","Seller","test-password-123");
+var sellerSession = auth.Authenticate("seller","test-password-123").Session!;
 bool duplicateRejected = false;
 try { auth.CreateSeller(actor,"SELLER","Duplicate","test-password-123"); }
 catch(InvalidOperationException) { duplicateRejected = true; }
@@ -48,6 +49,26 @@ svc.Restore(backup,actor);
 Require(Count()==baseline+1,"Restore failed");
 Require(Directory.GetFiles(svc.DefaultBackupDirectory,"TIYA_BEFORE_RESTORE_*.db").Length==1,"Emergency snapshot missing");
 Console.WriteLine("BACKUP RESTORE SMOKE PASSED");
+
+// Batch authorization, path safety, automatic backup and audit tests.
+void Expect<T>(Action action,string message) where T:Exception {
+    try { action(); } catch(T) { return; }
+    throw new Exception(message);
+}
+Expect<UnauthorizedAccessException>(()=>svc.CreateBackup(Path.Combine(Path.GetDirectoryName(backup)!,"seller.db"),sellerSession),"Seller backup accepted");
+Expect<UnauthorizedAccessException>(()=>svc.Restore(backup,sellerSession),"Seller restore accepted");
+Expect<FileNotFoundException>(()=>svc.Restore(Path.Combine(Path.GetDirectoryName(backup)!,"missing.db"),actor),"Missing backup accepted");
+Expect<InvalidOperationException>(()=>svc.CreateBackup(db.DatabasePath,actor),"Live database backup destination accepted");
+Expect<InvalidOperationException>(()=>svc.Restore(db.DatabasePath,actor),"Live database restore source accepted");
+Require(Count()==baseline+1,"Rejected operation changed data");
+var auto1=svc.CreateAutomaticDailyBackup();
+var auto2=svc.CreateAutomaticDailyBackup();
+Require(auto1==auto2 && File.Exists(auto1) && File.Exists(auto1+".json"),"Daily backup not idempotent");
+Require(svc.ListBackups().Any(x=>x.Path==auto1 && x.IsAutomatic),"Automatic backup listing failed");
+long Audit(string action) { using var c=db.OpenConnection(); using var cmd=c.CreateCommand(); cmd.CommandText="SELECT COUNT(*) FROM audit_log WHERE action=$a"; cmd.Parameters.AddWithValue("$a",action); return (long)cmd.ExecuteScalar()!; }
+Require(Audit("backup.manual")>=1 && Audit("backup.restore")>=1 && Audit("backup.automatic")>=1,"Backup audit records missing");
+Console.WriteLine("BACKUP BATCH SMOKE PASSED");
+
 '@ | Set-Content (Join-Path $temp 'Program.cs')
     & dotnet run --project (Join-Path $temp 'Smoke.csproj') --configuration Release
     if ($LASTEXITCODE -ne 0) { throw 'Authentication smoke test failed' }
