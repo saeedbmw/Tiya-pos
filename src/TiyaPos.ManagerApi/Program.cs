@@ -1191,6 +1191,7 @@ static bool VerifyPassword(string password, string encoded)
         return CryptographicOperations.FixedTimeEquals(actual, expected);
     } catch { return false; }
 }
+static string Base64UrlEncode(byte[] bytes) => Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
 record StoreSettingsSyncRequest(long ExpectedRevision, string StoreName, string ReceiptTitle, string CurrencyDisplay, int LowStockThreshold, bool CashEnabled, bool CardEnabled, bool DebtEnabled);
 record LoginRequest(string Username, string Password);
 record PasskeyRegistrationRequest(string ChallengeId, AuthenticatorAttestationRawResponse Response, string? FriendlyName);
@@ -1204,7 +1205,6 @@ record PushSubscriptionKeys(string P256dh, string Auth);
 record PushSubscriptionRequest(string Endpoint, long? ExpirationTime, PushSubscriptionKeys Keys);
 record PushUnsubscribeRequest(string Endpoint);
 
-static string Base64UrlEncode(byte[] bytes) => Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
 
 sealed record RelayTicketRequest(string AgentId);
 sealed record RelayTicketPayload(string ManagerId, string DeviceId, string AgentId, long ExpiresAt, string Nonce);
