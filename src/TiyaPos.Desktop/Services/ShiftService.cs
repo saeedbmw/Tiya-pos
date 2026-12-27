@@ -30,7 +30,7 @@ public sealed class ShiftService(PosDatabase database)
         cmd.CommandText = "INSERT INTO shift_sessions(user_id,opened_by,opening_cash_toman,note) VALUES($u,$a,$c,$n)";
         cmd.Parameters.AddWithValue("$u", actor.UserId); cmd.Parameters.AddWithValue("$a", actor.Username);
         cmd.Parameters.AddWithValue("$c", openingCashToman); cmd.Parameters.AddWithValue("$n", (object?)note ?? DBNull.Value); cmd.ExecuteNonQuery();
-        var id = db.LastInsertRowId;
+        var id = db.LastInsertRowId();
         Audit(db, tx, actor.Username, "shift.opened", id, new { openingCashToman, note }); tx.Commit(); return id;
     }
 
