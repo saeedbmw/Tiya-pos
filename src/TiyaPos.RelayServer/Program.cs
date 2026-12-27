@@ -201,8 +201,8 @@ app.Map("/ws/manager/{agentId}", async (HttpContext ctx, string agentId, RelayRe
 {
     var requestedProtocols = ctx.Request.Headers["Sec-WebSocket-Protocol"].ToString().Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
     if (!ctx.WebSockets.IsWebSocketRequest) { ctx.Response.StatusCode = 400; return; }
-    if (!SafeId(agentId) || !ctx.WebSocketRequestedProtocols.Contains("tiya-relay.v1")) { ctx.Response.StatusCode = 400; return; }
-    var ticketProtocol = ctx.WebSocketRequestedProtocols.FirstOrDefault(x => x.StartsWith("tiya-ticket.", StringComparison.Ordinal));
+    if (!SafeId(agentId) || !requestedProtocols.Contains("tiya-relay.v1")) { ctx.Response.StatusCode = 400; return; }
+    var ticketProtocol = requestedProtocols.FirstOrDefault(x => x.StartsWith("tiya-ticket.", StringComparison.Ordinal));
     if (ticketProtocol is null || !TryValidateTicket(ticketProtocol[12..], agentId, ticketSecret, out var ticket) ||
         !await deviceStore.IsActiveAsync(ticket.DeviceId, ticket.ManagerId, ctx.RequestAborted) ||
         !await replayStore.TryConsumeAsync(ticket.Nonce, agentId, ticket.ExpiresAt, ctx.RequestAborted))
