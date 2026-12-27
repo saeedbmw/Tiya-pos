@@ -65,6 +65,8 @@ var auto1=svc.CreateAutomaticDailyBackup();
 var auto2=svc.CreateAutomaticDailyBackup();
 Require(auto1==auto2 && File.Exists(auto1) && File.Exists(auto1+".json"),"Daily backup not idempotent");
 Require(svc.ListBackups().Any(x=>x.Path==auto1 && x.IsAutomatic),"Automatic backup listing failed");
+var auditBackup=Path.Combine(Path.GetDirectoryName(backup)!,"audit-check.db");
+svc.CreateBackup(auditBackup,actor);
 long Audit(string action) { using var c=db.OpenConnection(); using var cmd=c.CreateCommand(); cmd.CommandText="SELECT COUNT(*) FROM audit_log WHERE action=$a"; cmd.Parameters.AddWithValue("$a",action); return (long)cmd.ExecuteScalar()!; }
 Require(Audit("backup.manual")>=1 && Audit("backup.restore")>=1 && Audit("backup.automatic")>=1,"Backup audit records missing");
 Console.WriteLine("BACKUP BATCH SMOKE PASSED");
