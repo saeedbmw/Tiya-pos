@@ -22,7 +22,7 @@ public sealed class Stage61DatabaseIntegrationTests
             cmd.CommandText = "PRAGMA foreign_keys;";
             Assert.Equal(1L, Convert.ToInt64(cmd.ExecuteScalar()));
             cmd.CommandText = "PRAGMA journal_mode;";
-            Assert.Equal("wal", Convert.ToString(cmd.ExecuteScalar(), StringComparison.OrdinalIgnoreCase));
+            Assert.True(string.Equals(Convert.ToString(cmd.ExecuteScalar()), "wal", StringComparison.OrdinalIgnoreCase));
 
             var required = new[]
             {
