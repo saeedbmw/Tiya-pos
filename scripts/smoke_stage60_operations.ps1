@@ -241,6 +241,30 @@ using (var integrity = db.OpenConnection())
 }
 Require(Scalar(db, "SELECT COUNT(*) FROM stock_movements WHERE variant_id=" + variantId) >= 6, "Stock movement history is incomplete.");
 
+var recovery = new RecoveryCacheService(db);
+Require(recovery.CheckpointInterval == TimeSpan.FromMinutes(5), "Recovery cache checkpoint interval is not five minutes.");
+var recoveryPayload = new { Lines = new[] { new { VariantId = variantId, Quantity = 2 } }, DiscountToman = 100L };
+Require(recovery.TryReserve("recovery-smoke-001", "sales-cart", recoveryPayload), "Recovery cache could not reserve a new operation.");
+Require(!recovery.TryReserve("recovery-smoke-001", "sales-cart", recoveryPayload), "Recovery cache overwrote an unresolved operation reservation.");
+var recoveredSnapshot = new RecoveryCacheService(new PosDatabase()).Get("recovery-smoke-001");
+Require(recoveredSnapshot is not null && recoveredSnapshot.OperationType == "sales-cart", "Recovery cache snapshot did not persist across service/database instances.");
+using (var recoveryJson = System.Text.Json.JsonDocument.Parse(recoveredSnapshot!.PayloadJson))
+{
+    Require(recoveryJson.RootElement.GetProperty("DiscountToman").GetInt64() == 100, "Recovery cache payload was not persisted correctly.");
+}
+Require(!recovery.ClearIfMatches("recovery-smoke-001", "sales-cart", new { Lines = new[] { new { VariantId = variantId, Quantity = 3 } }, DiscountToman = 100L }), "Recovery cache cleared a newer/different snapshot.");
+Require(recovery.ClearIfMatches("recovery-smoke-001", "sales-cart", recoveryPayload), "Recovery cache did not clear the matching committed snapshot.");
+Require(recovery.Get("recovery-smoke-001") is null, "Cleared recovery cache entry remained pending.");
+
+var openCartService = new OpenCartService(db);
+var openCartId = openCartService.Save(new[] { new CartLine { Variant = variant, Quantity = 1 } }, 50);
+var reopenedCart = new OpenCartService(new PosDatabase()).Load(openCartId);
+Require(reopenedCart is not null && reopenedCart.Value.Lines.Count == 1 && reopenedCart.Value.Lines[0].Quantity == 1 && reopenedCart.Value.Discount == 50,
+    "Persisted open cart did not survive service/database reinitialization.");
+openCartService.Delete(openCartId);
+Require(!openCartService.ListOpen().Any(x => x.Id == openCartId), "Resumed open cart was not removed.");
+Console.WriteLine("RECOVERY CACHE AND OPEN CART SMOKE PASSED: persisted draft, guarded clear, five-minute checkpoint setting and open-cart reload.");
+
 var paymentRowsBeforeMigration = Scalar(db, "SELECT COUNT(*) FROM sale_payments");
 using (var legacySchema = db.OpenConnection())
 {
