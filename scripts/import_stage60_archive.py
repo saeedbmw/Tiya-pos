@@ -9,8 +9,20 @@ import re
 import zipfile
 
 EXPECTED = "828eef76970761cccec5a85af4faf5760518e74c8eec0fa43bdb4ac42ffcb02f"
-SKIP = {"README.md", ".gitignore"}
-PATCH_FILES = {"SalesService.cs", "ShiftService.cs", "ReturnsService.cs", "ReportsService.cs", "InventoryService.cs"}
+SKIP = {
+    "README.md", ".gitignore",
+    "src/TiyaPos.Desktop/MainWindow.xaml",
+    "src/TiyaPos.Desktop/MainWindow.xaml.cs",
+    "src/TiyaPos.Desktop/ReportsWindow.xaml",
+    "src/TiyaPos.Desktop/ReportsWindow.xaml.cs",
+    "src/TiyaPos.Desktop/Services/PosDatabase.cs",
+    "src/TiyaPos.Desktop/Services/ReportsService.cs",
+    "src/TiyaPos.Desktop/ReturnWindow.xaml",
+    "src/TiyaPos.Desktop/ReturnWindow.xaml.cs",
+    "src/TiyaPos.Desktop/Models/ReturnModels.cs",
+    "src/TiyaPos.Desktop/Services/ReturnsService.cs",
+}
+PATCH_FILES = {"SalesService.cs", "ShiftService.cs", "ReportsService.cs", "InventoryService.cs"}
 def patched(path, data):
     if path.parent.name != "Services":
         return data
