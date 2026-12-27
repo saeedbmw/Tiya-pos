@@ -194,6 +194,16 @@ Require(Count()==restoreEdgeCount && Audit("backup.restore")==restoreEdgeAudit,"
 Require(!Directory.GetFiles(Path.GetDirectoryName(backup)!,"*.tmp",SearchOption.AllDirectories).Any(),"Rejected restores leaked temporary files");
 Console.WriteLine("RESTORE FAILURE REGRESSION BATCH PASSED");
 
+var authStateCount=Count();
+foreach(var badPassword in new[]{""," ","wrong-batch-password",new string('z',512)}) {
+ var failedLogin=auth.Authenticate("admin",badPassword);
+ Require(failedLogin.Status!=LoginStatus.Success && failedLogin.Session==null,"Invalid admin password created session");
+}
+var recoveredLogin=auth.Authenticate("admin","test-password-123");
+Require(recoveredLogin.Status==LoginStatus.Success && recoveredLogin.Session!=null,"Admin cannot login after invalid passwords");
+Require(Count()==authStateCount,"Invalid password attempts altered product count");
+Console.WriteLine("AUTH PASSWORD RECOVERY BATCH PASSED");
+
 
 
 '@ | Set-Content (Join-Path $temp 'Program.cs')
