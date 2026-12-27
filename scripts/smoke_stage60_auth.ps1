@@ -185,6 +185,15 @@ Require(auth.ListUsers(actor).Count==authInventoryBefore && Count()==authDataBef
 Require(auth.Authenticate("admin","test-password-123").Status==LoginStatus.Success,"Unknown logins affected admin access");
 Console.WriteLine("AUTH INPUT REGRESSION BATCH PASSED");
 
+var restoreEdgeCount=Count(); var restoreEdgeAudit=Audit("backup.restore");
+foreach(var missingName in new[]{"missing-a.db","missing-b.db"}) {
+ Expect<FileNotFoundException>(()=>svc.Restore(Path.Combine(Path.GetDirectoryName(backup)!,missingName),actor),"Missing restore source accepted");
+}
+Expect<InvalidOperationException>(()=>svc.Restore(db.DatabasePath,actor),"Live restore source accepted in regression");
+Require(Count()==restoreEdgeCount && Audit("backup.restore")==restoreEdgeAudit,"Rejected restores altered data or success audit");
+Require(!Directory.GetFiles(Path.GetDirectoryName(backup)!,"*.tmp",SearchOption.AllDirectories).Any(),"Rejected restores leaked temporary files");
+Console.WriteLine("RESTORE FAILURE REGRESSION BATCH PASSED");
+
 
 
 '@ | Set-Content (Join-Path $temp 'Program.cs')
