@@ -22,7 +22,7 @@ public sealed class Stage61DatabaseIntegrationTests
         Assert.Equal(operationKey, TiyaPos.ViewModels.SalesViewModel.ResolveRecoveryOperationKey(restored.OperationKey));
 
         var legacy = System.Text.Json.JsonSerializer.Deserialize<TiyaPos.ViewModels.SalesViewModel.SalesRecoveryPayload>(
-            "{\\\"Lines\\\":[{\\\"VariantId\\\":42,\\\"Quantity\\\":2}],\\\"DiscountToman\\\":150}");
+            "{\"Lines\":[{\"VariantId\":42,\"Quantity\":2}],\"DiscountToman\":150}");
         Assert.NotNull(legacy);
         Assert.Null(legacy.OperationKey);
         var generated = TiyaPos.ViewModels.SalesViewModel.ResolveRecoveryOperationKey(legacy.OperationKey);
