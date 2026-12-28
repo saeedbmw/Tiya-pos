@@ -2009,6 +2009,76 @@ public sealed class InventoryServiceAuthorizationTests
         });
     }
 
+
+    [Fact]
+    public void Purchase_receipt_replay_accepts_reordered_lines_without_duplicate_effects()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+            const string key = "stage61-purchase-reordered-lines";
+            var first = service.ReceivePurchase(null, "ORDER-INDEPENDENT",
+                [new PurchaseLineInput(1, 2, 11000), new PurchaseLineInput(2, 3, 15000)],
+                "same payload", key);
+            var stockOne = Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1");
+            var stockTwo = Scalar(database, "SELECT stock_quantity FROM variants WHERE id=2");
+            var replay = service.ReceivePurchase(null, "ORDER-INDEPENDENT",
+                [new PurchaseLineInput(2, 3, 15000), new PurchaseLineInput(1, 2, 11000)],
+                "same payload", key);
+            Assert.Equal(first, replay);
+            Assert.Equal(stockOne, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1"));
+            Assert.Equal(stockTwo, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=2"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM purchase_receipts WHERE operation_key='" + key + "'"));
+            Assert.Equal(2L, Scalar(database, "SELECT COUNT(*) FROM purchase_receipt_lines WHERE receipt_id=" + first));
+            Assert.Equal(2L, Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE movement_type='purchase' AND reference_id=" + first));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='purchase_received' AND entity_id='" + first + "'"));
+        });
+    }
+
+    [Fact]
+    public void Purchase_receipt_replay_succeeds_after_variant_deactivation_without_duplicate_effects()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+            const string key = "stage61-purchase-replay-inactive-variant";
+            var lines = new[] { new PurchaseLineInput(1, 2, 12500) };
+            var first = service.ReceivePurchase(null, "INACTIVE-VARIANT-REPLAY", lines, "same payload", key);
+            var stockAfterFirst = Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1");
+            Execute(database, "UPDATE variants SET is_active=0 WHERE id=1");
+            var replay = service.ReceivePurchase(null, "INACTIVE-VARIANT-REPLAY", lines, "same payload", key);
+            Assert.Equal(first, replay);
+            Assert.Equal(stockAfterFirst, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM purchase_receipts WHERE operation_key='" + key + "'"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM purchase_receipt_lines WHERE receipt_id=" + first));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE movement_type='purchase' AND reference_id=" + first));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='purchase_received' AND entity_id='" + first + "'"));
+        });
+    }
+
+    [Fact]
+    public void Zero_total_purchase_receipt_replay_is_idempotent_without_supplier_ledger()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+            const string key = "stage61-zero-total-purchase-replay";
+            var lines = new[] { new PurchaseLineInput(1, 2, 0) };
+            var beforeStock = Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1");
+            var first = service.ReceivePurchase(null, "ZERO-TOTAL-REPLAY", lines, "zero cost", key);
+            var stockAfterFirst = Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1");
+            var replay = service.ReceivePurchase(null, "ZERO-TOTAL-REPLAY", lines, "zero cost", key);
+            Assert.Equal(first, replay);
+            Assert.Equal(beforeStock + 2, stockAfterFirst);
+            Assert.Equal(stockAfterFirst, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM purchase_receipts WHERE operation_key='" + key + "' AND total_toman=0"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM purchase_receipt_lines WHERE receipt_id=" + first + " AND line_total_toman=0"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE movement_type='purchase' AND reference_id=" + first));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM supplier_ledger WHERE receipt_id=" + first));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='purchase_received' AND entity_id='" + first + "'"));
+        });
+    }
+
     private static void WithDatabase(Action<PosDatabase, UserSession, UserSession> action)
     {
         var path = Path.Combine(Path.GetTempPath(), $"tiya-stage61-inventory-auth-{Guid.NewGuid():N}.db");
