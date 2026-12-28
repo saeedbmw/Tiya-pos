@@ -16,4 +16,9 @@
   <ItemGroup>
     <Content Include="..\..\config\v1.profile.json" Link="config\v1.profile.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleToAttribute">
+      <_Parameter1>TiyaPos.Stage61.Tests</_Parameter1>
+    </AssemblyAttribute>
+  </ItemGroup>
 </Project>
