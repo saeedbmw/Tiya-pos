@@ -36,13 +36,54 @@ public partial class PaymentWindow : Window
         UpdateAllocated();
     }
 
-    private static long Parse(TextBox box) => long.TryParse(box.Text.Replace(",", "").Replace("٬", "").Trim(), out var value) && value >= 0 ? value : 0;
-    private void UpdateAllocated() => AllocatedText.Text = $"{Money(_rows.Sum(x => Parse(x.Amount)))} تومان";
+    internal static bool TryParseAmount(string? input, out long amount)
+    {
+        amount = 0;
+        if (string.IsNullOrWhiteSpace(input)) return true;
+
+        var digits = new List<char>(input.Length);
+        foreach (var source in input)
+        {
+            if (char.IsWhiteSpace(source) || source is ',' or '\u066C') continue;
+
+            var value = source switch
+            {
+                >= '\u06F0' and <= '\u06F9' => (char)('0' + source - '\u06F0'),
+                >= '\u0660' and <= '\u0669' => (char)('0' + source - '\u0660'),
+                _ => source
+            };
+            if (value is < '0' or > '9') return false;
+            digits.Add(value);
+        }
+
+        return digits.Count > 0 &&
+            long.TryParse(new string(digits.ToArray()), NumberStyles.None, CultureInfo.InvariantCulture, out amount);
+    }
+
+    private void UpdateAllocated()
+    {
+        if (_rows.Any(x => !TryParseAmount(x.Amount.Text, out _)))
+        {
+            AllocatedText.Text = "مبلغ نامعتبر";
+            return;
+        }
+        AllocatedText.Text = $"{Money(_rows.Sum(x => { TryParseAmount(x.Amount.Text, out var amount); return amount; }))} تومان";
+    }
 
     private void Confirm_Click(object sender, RoutedEventArgs e)
     {
-        var values = _rows.Where(x => Parse(x.Amount) > 0)
-            .Select(x => new PaymentAllocation(x.Method.Title, Parse(x.Amount), x.Method.MethodId)).ToList();
+        var values = new List<PaymentAllocation>();
+        foreach (var row in _rows)
+        {
+            if (!TryParseAmount(row.Amount.Text, out var amount))
+            {
+                MessageBox.Show("مبلغ واردشده معتبر نیست. فقط عدد صحیح و جداکننده هزارگان مجاز است.",
+                    "کنترل پرداخت", MessageBoxButton.OK, MessageBoxImage.Warning);
+                row.Amount.Focus();
+                return;
+            }
+            if (amount > 0) values.Add(new PaymentAllocation(row.Method.Title, amount, row.Method.MethodId));
+        }
         var sum = values.Sum(x => x.AmountToman);
         if (sum != _total)
         {

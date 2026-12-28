@@ -122,6 +122,29 @@ public sealed class PaymentMethodRegistryTests
         });
     }
 
+    [Theory]
+    [InlineData("۱۲۳٬۴۵۶", 123456L)]
+    [InlineData("١٢٣٬٤٥٦", 123456L)]
+    [InlineData("1,234", 1234L)]
+    [InlineData("  987  ", 987L)]
+    [InlineData("", 0L)]
+    public void Payment_amount_parser_accepts_local_digits_and_group_separators(string input, long expected)
+    {
+        Assert.True(PaymentWindow.TryParseAmount(input, out var actual));
+        Assert.Equal(expected, actual);
+    }
+
+    [Theory]
+    [InlineData("-100")]
+    [InlineData("12.5")]
+    [InlineData("abc")]
+    [InlineData("1٬2x")]
+    [InlineData("٬")]
+    public void Payment_amount_parser_rejects_invalid_or_ambiguous_values(string input)
+    {
+        Assert.False(PaymentWindow.TryParseAmount(input, out _));
+    }
+
     private static UserSession ManagerSession(PosDatabase database)
     {
         using var db = database.OpenConnection();
