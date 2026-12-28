@@ -46,6 +46,7 @@ public sealed class PaymentMethodService(PosDatabase database)
         var name = NormalizeTitle(title);  var id = "provider-credit:" + Guid.NewGuid().ToString("N");
         using var db = _database.OpenConnection(); using var tx = db.BeginTransaction();
         var actorName = RequireManager(db, tx, actor);
+        EnsureUniqueTitle(db, tx, name, null);
         using (var cmd = db.CreateCommand())
         {
             cmd.Transaction = tx;
@@ -61,6 +62,7 @@ public sealed class PaymentMethodService(PosDatabase database)
         var name = NormalizeTitle(title); 
         using var db = _database.OpenConnection(); using var tx = db.BeginTransaction();
         var actorName = RequireManager(db, tx, actor);
+        EnsureUniqueTitle(db, tx, name, methodId);
         using var cmd = db.CreateCommand(); cmd.Transaction = tx;
         cmd.CommandText = "UPDATE payment_methods SET title=$title,updated_at=CURRENT_TIMESTAMP WHERE method_id=$id";
         cmd.Parameters.AddWithValue("$title", name); cmd.Parameters.AddWithValue("$id", methodId);
@@ -123,6 +125,19 @@ public sealed class PaymentMethodService(PosDatabase database)
     }
 
     private static PaymentMethod Read(SqliteDataReader r) => new(r.GetString(0), r.GetString(1), r.GetString(2), r.GetInt32(3) == 1, r.GetInt32(4), r.GetInt32(5) == 1);
+    private static void EnsureUniqueTitle(SqliteConnection db, SqliteTransaction tx, string title, string? exceptMethodId)
+    {
+        using var cmd = db.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = exceptMethodId is null
+            ? "SELECT COUNT(*) FROM payment_methods WHERE title=$title COLLATE NOCASE"
+            : "SELECT COUNT(*) FROM payment_methods WHERE title=$title COLLATE NOCASE AND method_id<>$id";
+        cmd.Parameters.AddWithValue("$title", title);
+        if (exceptMethodId is not null) cmd.Parameters.AddWithValue("$id", exceptMethodId);
+        if (Convert.ToInt32(cmd.ExecuteScalar()) != 0)
+            throw new InvalidOperationException("این عنوان برای یک روش پرداخت دیگر ثبت شده است.");
+    }
+
     private static string NormalizeTitle(string title)
     {
         var value = (title ?? string.Empty).Trim();

@@ -53,6 +53,30 @@ public sealed class PaymentMethodRegistryTests
     }
 
     [Fact]
+    public void Payment_method_titles_must_be_unique_on_add_and_rename()
+    {
+        WithDatabase(database =>
+        {
+            var service = new PaymentMethodService(database);
+            var manager = ManagerSession(database);
+            var first = service.AddProviderCreditMethod("Provider Pay", manager);
+
+            Assert.Throws<InvalidOperationException>(() =>
+                service.AddProviderCreditMethod("provider pay", manager));
+            Assert.Throws<InvalidOperationException>(() =>
+                service.Rename(first.MethodId, "نقدی", manager));
+
+            var providers = service.GetAll().Where(x => x.MethodGroup == "provider_credit").ToArray();
+            Assert.Single(providers);
+            Assert.Equal("Provider Pay", providers[0].Title);
+            using var db = database.OpenConnection();
+            using var audit = db.CreateCommand();
+            audit.CommandText = "SELECT COUNT(*) FROM audit_log WHERE entity_type='payment_method'";
+            Assert.Equal(1L, Convert.ToInt64(audit.ExecuteScalar()));
+        });
+    }
+
+    [Fact]
     public void Registry_rejects_disabling_the_last_active_method()
     {
         WithDatabase(database =>
