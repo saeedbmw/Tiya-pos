@@ -1659,6 +1659,208 @@ public sealed class InventoryServiceAuthorizationTests
         });
     }
 
+
+    [Fact]
+    public void AddSupplier_trims_name_mobile_and_note_before_persisting()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var id = new InventoryService(database, manager).AddSupplier("  تأمین‌کننده آزمون  ", " 09120000000 ", "  یادداشت آزمون  ");
+            using var db = database.OpenConnection();
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = "SELECT name,mobile,note FROM suppliers WHERE id=$id";
+            cmd.Parameters.AddWithValue("$id", id);
+            using var reader = cmd.ExecuteReader();
+            Assert.True(reader.Read());
+            Assert.Equal("تأمین‌کننده آزمون", reader.GetString(0));
+            Assert.Equal("09120000000", reader.GetString(1));
+            Assert.Equal("یادداشت آزمون", reader.GetString(2));
+        });
+    }
+
+    [Fact]
+    public void AddSupplier_rejects_whitespace_name_without_writes()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var beforeSuppliers = Scalar(database, "SELECT COUNT(*) FROM suppliers");
+            var beforeAudit = Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='supplier.created'");
+            Assert.Throws<InvalidOperationException>(() =>
+                new InventoryService(database, manager).AddSupplier("   ", "09120000000", "یادداشت"));
+            Assert.Equal(beforeSuppliers, Scalar(database, "SELECT COUNT(*) FROM suppliers"));
+            Assert.Equal(beforeAudit, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='supplier.created'"));
+        });
+    }
+
+    [Fact]
+    public void AddSupplier_preserves_null_optional_mobile_and_note()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var id = new InventoryService(database, manager).AddSupplier("تأمین‌کننده بدون اطلاعات تماس", null, null);
+            using var db = database.OpenConnection();
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = "SELECT mobile,note FROM suppliers WHERE id=$id";
+            cmd.Parameters.AddWithValue("$id", id);
+            using var reader = cmd.ExecuteReader();
+            Assert.True(reader.Read());
+            Assert.True(reader.IsDBNull(0));
+            Assert.True(reader.IsDBNull(1));
+        });
+    }
+
+    [Fact]
+    public void Supplier_list_is_alphabetical_and_returns_saved_mobile_numbers()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+            service.AddSupplier("تأمین‌کننده ز", "09120000009", null);
+            service.AddSupplier("تأمین‌کننده الف", "09120000001", null);
+            var suppliers = service.Suppliers();
+            var first = Array.FindIndex(suppliers.ToArray(), x => x.Name == "تأمین‌کننده الف");
+            var second = Array.FindIndex(suppliers.ToArray(), x => x.Name == "تأمین‌کننده ز");
+            Assert.True(first >= 0);
+            Assert.True(second > first);
+            Assert.Equal("09120000001", suppliers[first].Mobile);
+            Assert.Equal("09120000009", suppliers[second].Mobile);
+        });
+    }
+
+    [Fact]
+    public void AddProduct_trims_all_product_and_variant_text_fields()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var variantId = new InventoryService(database, manager).AddProduct(
+                "  محصول آزمایشی  ", "  پوشاک  ", "  TIYA-TRIM-001  ", "  ۴۰  ", "  آبی  ", 120000, 70000, 0, 2);
+            using var db = database.OpenConnection();
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = """
+                SELECT p.name,p.category,v.barcode,v.size,v.color
+                FROM variants v JOIN products p ON p.id=v.product_id WHERE v.id=$id
+                """;
+            cmd.Parameters.AddWithValue("$id", variantId);
+            using var reader = cmd.ExecuteReader();
+            Assert.True(reader.Read());
+            Assert.Equal("محصول آزمایشی", reader.GetString(0));
+            Assert.Equal("پوشاک", reader.GetString(1));
+            Assert.Equal("TIYA-TRIM-001", reader.GetString(2));
+            Assert.Equal("۴۰", reader.GetString(3));
+            Assert.Equal("آبی", reader.GetString(4));
+        });
+    }
+
+    [Fact]
+    public void AddProduct_allows_null_purchase_price_and_zero_opening_stock_without_movement()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var beforeMovements = Scalar(database, "SELECT COUNT(*) FROM stock_movements");
+            var variantId = new InventoryService(database, manager).AddProduct(
+                "کالای بدون قیمت خرید", null, "TIYA-NO-COST-001", null, null, 0, null, 0, 0);
+            using var db = database.OpenConnection();
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = "SELECT purchase_price_toman,stock_quantity FROM variants WHERE id=$id";
+            cmd.Parameters.AddWithValue("$id", variantId);
+            using var reader = cmd.ExecuteReader();
+            Assert.True(reader.Read());
+            Assert.True(reader.IsDBNull(0));
+            Assert.Equal(0, reader.GetInt32(1));
+            Assert.Equal(beforeMovements, Scalar(database, "SELECT COUNT(*) FROM stock_movements"));
+        });
+    }
+
+    [Fact]
+    public void AddProduct_accepts_zero_prices_and_zero_minimum_stock()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var variantId = new InventoryService(database, manager).AddProduct(
+                "کالای رایگان", null, "TIYA-ZERO-PRICE-001", null, null, 0, 0, 0, 0);
+            Assert.Equal(0, Scalar(database, $"SELECT sale_price_toman FROM variants WHERE id={variantId}"));
+            Assert.Equal(0, Scalar(database, $"SELECT purchase_price_toman FROM variants WHERE id={variantId}"));
+            Assert.Equal(0, Scalar(database, $"SELECT min_stock_quantity FROM variants WHERE id={variantId}"));
+        });
+    }
+
+    [Fact]
+    public void Inventory_search_matches_product_name()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+            var id = service.AddProduct("جستجوی نام منحصربه‌فرد", null, "TIYA-SEARCH-NAME-001", null, null, 100, 50, 1, 0);
+            Assert.Contains(service.Search("نام منحصربه‌فرد"), x => x.VariantId == id);
+        });
+    }
+
+    [Fact]
+    public void Inventory_search_matches_barcode()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+            var id = service.AddProduct("کالای بارکد", null, "TIYA-SEARCH-BARCODE-002", null, null, 100, 50, 1, 0);
+            Assert.Contains(service.Search("SEARCH-BARCODE-002"), x => x.VariantId == id);
+        });
+    }
+
+    [Fact]
+    public void Inventory_search_matches_size()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+            var id = service.AddProduct("کالای سایز", null, "TIYA-SEARCH-SIZE-003", "سایز-خاص-۳۹", null, 100, 50, 1, 0);
+            Assert.Contains(service.Search("سایز-خاص-۳۹"), x => x.VariantId == id);
+        });
+    }
+
+    [Fact]
+    public void Inventory_search_matches_color()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+            var id = service.AddProduct("کالای رنگ", null, "TIYA-SEARCH-COLOR-004", null, "رنگ-خاص-بنفش", 100, 50, 1, 0);
+            Assert.Contains(service.Search("رنگ-خاص-بنفش"), x => x.VariantId == id);
+        });
+    }
+
+    [Fact]
+    public void Inventory_search_returns_current_stock_price_and_defective_fields()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+            var id = service.AddProduct("کالای وضعیت موجودی", null, "TIYA-SEARCH-STOCK-005", "۴۲", "سبز", 250000, 125000, 3, 2);
+            service.MoveToDefective(id, 1, "آزمون فیلدهای موجودی");
+            var row = Assert.Single(service.Search("TIYA-SEARCH-STOCK-005"));
+            Assert.Equal("کالای وضعیت موجودی", row.ProductName);
+            Assert.Equal(250000, row.SalePrice);
+            Assert.Equal(125000, row.PurchasePrice);
+            Assert.Equal(2, row.Stock);
+            Assert.Equal(2, row.MinimumStock);
+            Assert.Equal(1, row.DefectiveStock);
+            Assert.True(row.IsLowStock);
+        });
+    }
+
+    [Fact]
+    public void Inventory_search_without_query_returns_all_active_seeded_and_new_variants()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+            var before = service.Search().Count;
+            var id = service.AddProduct("کالای جستجوی بدون فیلتر", null, "TIYA-SEARCH-ALL-006", null, null, 100, 50, 0, 0);
+            var rows = service.Search();
+            Assert.Equal(before + 1, rows.Count);
+            Assert.Contains(rows, x => x.VariantId == id);
+        });
+    }
+
     private static void WithDatabase(Action<PosDatabase, UserSession, UserSession> action)
     {
         var path = Path.Combine(Path.GetTempPath(), $"tiya-stage61-inventory-auth-{Guid.NewGuid():N}.db");
