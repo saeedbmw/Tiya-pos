@@ -106,7 +106,12 @@ public sealed class Stage61DatabaseIntegrationTests
             Assert.Equal(orderBeforeMove[providerIndexBeforeMove - 1], orderAfterMove[providerIndexBeforeMove]);
             Assert.Equal("عنوان مدیر", registry.GetAll().Single(x => x.MethodId == provider.MethodId).Title);
             Assert.Equal(5L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE entity_type='payment_method';"));
-            Execute(database, "UPDATE app_users SET is_active=0 WHERE username='qa-manager';");
+            Execute(database, "UPDATE app_users SET role='seller' WHERE username='qa-manager';");
+            Assert.Throws<UnauthorizedAccessException>(() =>
+                registry.AddProviderCreditMethod("مدیر تنزل‌یافته", managerSession));
+            Assert.Equal(5L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE entity_type='payment_method';"));
+
+            Execute(database, "UPDATE app_users SET role='manager',is_active=0 WHERE username='qa-manager';");
             Assert.Throws<UnauthorizedAccessException>(() =>
                 registry.Rename(provider.MethodId, "مدیر غیرفعال", managerSession));
             Assert.Equal(5L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE entity_type='payment_method';"));
