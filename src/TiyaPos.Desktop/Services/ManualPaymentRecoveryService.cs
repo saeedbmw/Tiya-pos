@@ -84,8 +84,7 @@ public sealed class ManualPaymentRecoveryService(PosDatabase database)
                 """;
             current.Parameters.AddWithValue("$key", expectedSnapshot.CacheKey);
             current.Parameters.AddWithValue("$payload", expectedSnapshot.PayloadJson);
-            current.Parameters.AddWithValue("$updated", expectedSnapshot.UpdatedAtStorage
-                ?? expectedSnapshot.UpdatedAt.ToString("yyyy-MM-dd HH:mm:ss.fff", System.Globalization.CultureInfo.InvariantCulture));
+            current.Parameters.AddWithValue("$updated", expectedSnapshot.UpdatedAt.ToString("yyyy-MM-dd HH:mm:ss.fff", System.Globalization.CultureInfo.InvariantCulture));
             if (Convert.ToInt64(current.ExecuteScalar()) != 1)
                 throw new InvalidOperationException("اطلاعات این عملیات پس از بازشدن پنجره تغییر کرده است؛ فهرست را تازه‌سازی و دوباره بررسی کنید.");
         }
