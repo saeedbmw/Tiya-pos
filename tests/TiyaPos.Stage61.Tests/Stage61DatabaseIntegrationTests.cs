@@ -1378,6 +1378,70 @@ public sealed class Stage61DatabaseIntegrationTests
         });
     }
 
+
+    [Fact]
+    public void Concurrent_customer_deposit_applications_with_distinct_keys_cannot_overdraw_deposit()
+    {
+        WithDatabase(database =>
+        {
+            var (_, customerId, shiftId) = CreateContext(database);
+            var manager = LoadSession(database, "qa-manager");
+            var variant = LoadVariant(database, 1);
+            Assert.True(variant.SalePriceToman >= 4);
+
+            new SalesService(database).CommitSale(
+                [new CartLine { Variant = variant }], 0,
+                [new PaymentAllocation("نسیه", variant.SalePriceToman, "store_credit")],
+                "stage61-concurrent-distinct-deposit-sale", customerId, shiftId, "qa-stage61");
+
+            var service = new CustomerService(database);
+            var applyAmount = variant.SalePriceToman / 3;
+            var depositAmount = applyAmount + applyAmount / 2;
+            service.AddDeposit(customerId, depositAmount, "بیعانه محدود برای رقابت هم‌زمان",
+                "stage61-concurrent-distinct-deposit-fund", manager);
+
+            using var start = new ManualResetEventSlim(false);
+            Task<Exception?> ApplyConcurrently(string operationKey) => Task.Run(() =>
+            {
+                start.Wait();
+                try
+                {
+                    service.ApplyDepositToDebt(customerId, applyAmount, operationKey, manager);
+                    return null;
+                }
+                catch (Exception error)
+                {
+                    return error;
+                }
+            });
+
+            var first = ApplyConcurrently("stage61-concurrent-distinct-apply-001");
+            var second = ApplyConcurrently("stage61-concurrent-distinct-apply-002");
+            start.Set();
+            var errors = Task.WhenAll(first, second).GetAwaiter().GetResult();
+
+            Assert.Single(errors, error => error is null);
+            var rejected = Assert.IsType<InvalidOperationException>(
+                Assert.Single(errors, error => error is not null));
+            Assert.Contains("بیعانه کافی", rejected.Message, StringComparison.Ordinal);
+
+            Assert.Equal(depositAmount - applyAmount, Scalar(database,
+                "SELECT deposit_balance_toman FROM customers WHERE id=" + customerId + ";"));
+            Assert.Equal(variant.SalePriceToman - applyAmount, Scalar(database,
+                "SELECT SUM(CASE WHEN entry_type='debt' THEN amount_toman WHEN entry_type='payment' THEN -amount_toman ELSE 0 END) FROM customer_ledger WHERE customer_id=" + customerId + ";"));
+            Assert.Equal(1L, Scalar(database,
+                "SELECT COUNT(*) FROM customer_operations WHERE operation_type='deposit_apply' AND customer_id=" + customerId + ";"));
+            Assert.Equal(1L, Scalar(database,
+                "SELECT COUNT(*) FROM customer_ledger WHERE customer_id=" + customerId + " AND entry_type='deposit_used';"));
+            Assert.Equal(1L, Scalar(database,
+                "SELECT COUNT(*) FROM customer_ledger WHERE customer_id=" + customerId + " AND entry_type='payment';"));
+            Assert.Equal(1L, Scalar(database,
+                "SELECT COUNT(*) FROM audit_log WHERE entity_type='customer' AND action='customer.deposit_apply';"));
+            Assert.Equal(2L, Scalar(database,
+                "SELECT COUNT(*) FROM customer_operations WHERE customer_id=" + customerId + ";"));
+        });
+    }
+
     private static (long UserId, long CustomerId, long ShiftId) CreateContext(PosDatabase database)
     {
         using var db = database.OpenConnection();
