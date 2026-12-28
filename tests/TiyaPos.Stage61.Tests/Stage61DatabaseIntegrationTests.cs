@@ -246,6 +246,7 @@ public sealed class Stage61DatabaseIntegrationTests
                 using var cmd = legacy.CreateCommand();
                 cmd.CommandText = """
                     CREATE TABLE sales_returns(id INTEGER PRIMARY KEY);
+                    CREATE TABLE "archive ""notes""" (id INTEGER PRIMARY KEY);
                     CREATE TABLE sales_return_lines(id INTEGER PRIMARY KEY, return_id INTEGER NOT NULL REFERENCES sales_returns(id));
                     CREATE TABLE sales_exchange_lines(id INTEGER PRIMARY KEY, return_line_id INTEGER REFERENCES sales_return_lines(id));
                     CREATE TABLE return_settlements(id INTEGER PRIMARY KEY, return_id INTEGER REFERENCES sales_returns(id));
@@ -269,6 +270,9 @@ public sealed class Stage61DatabaseIntegrationTests
                     cmd.Parameters.AddWithValue("$name", removed);
                     Assert.Equal(0L, Convert.ToInt64(cmd.ExecuteScalar()));
                 }
+                cmd.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name=$name";
+                cmd.Parameters.Clear(); cmd.Parameters.AddWithValue("$name", "archive \"notes\"");
+                Assert.Equal(1L, Convert.ToInt64(cmd.ExecuteScalar()));
                 cmd.CommandText = "PRAGMA integrity_check";
                 Assert.Equal("ok", Convert.ToString(cmd.ExecuteScalar()));
                 cmd.CommandText = "PRAGMA foreign_key_check";
@@ -287,6 +291,52 @@ public sealed class Stage61DatabaseIntegrationTests
             using var snapshotCheck = snapshot.CreateCommand();
             snapshotCheck.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('sales_returns','sales_return_lines','sales_exchange_lines','return_settlements')";
             Assert.Equal(4L, Convert.ToInt64(snapshotCheck.ExecuteScalar()));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("TIYA_DB_PATH", previous);
+            SqliteConnection.ClearAllPools();
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Legacy_return_migration_fails_closed_when_an_external_table_references_removed_schema()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"tiya-stage61-legacy-fk-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(root);
+        var path = Path.Combine(root, "legacy.db");
+        var previous = Environment.GetEnvironmentVariable("TIYA_DB_PATH");
+        try
+        {
+            Environment.SetEnvironmentVariable("TIYA_DB_PATH", path);
+            var connectionString = new SqliteConnectionStringBuilder
+            {
+                DataSource = path, ForeignKeys = true, Mode = SqliteOpenMode.ReadWriteCreate
+            }.ToString();
+            using (var legacy = new SqliteConnection(connectionString))
+            {
+                legacy.Open();
+                using var cmd = legacy.CreateCommand();
+                cmd.CommandText = """
+                    CREATE TABLE sales_returns(id INTEGER PRIMARY KEY);
+                    CREATE TABLE legacy_custom_dependency(id INTEGER PRIMARY KEY, return_id INTEGER REFERENCES sales_returns(id));
+                    INSERT INTO sales_returns(id) VALUES(1);
+                    INSERT INTO legacy_custom_dependency(id,return_id) VALUES(1,1);
+                    """;
+                cmd.ExecuteNonQuery();
+            }
+
+            var database = new PosDatabase();
+            var error = Assert.Throws<InvalidOperationException>(() => database.Initialize());
+            Assert.Contains("legacy_custom_dependency", error.Message, StringComparison.Ordinal);
+            using var db = database.OpenConnection();
+            using var check = db.CreateCommand();
+            check.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='sales_returns'";
+            Assert.Equal(1L, Convert.ToInt64(check.ExecuteScalar()));
+            check.CommandText = "SELECT COUNT(*) FROM legacy_custom_dependency";
+            Assert.Equal(1L, Convert.ToInt64(check.ExecuteScalar()));
+            Assert.False(Directory.Exists(Path.Combine(root, "Backups")));
         }
         finally
         {
