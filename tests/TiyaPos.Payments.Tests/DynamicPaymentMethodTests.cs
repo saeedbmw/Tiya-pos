@@ -59,8 +59,10 @@ public sealed class DynamicPaymentMethodTests
 
             var variant = LoadVariant(database, 1);
             Assert.True(variant.SalePriceToman > 200);
+            // Keep these amounts distinct so the ledger assertions can distinguish
+            // store debt from provider credit without matching the same numeric value.
             var providerAmount = 100L;
-            var storeDebtAmount = 100L;
+            var storeDebtAmount = 50L;
             var cashAmount = variant.SalePriceToman - providerAmount - storeDebtAmount;
             var payments = new[]
             {
