@@ -83,8 +83,8 @@ internal sealed class PushDeliveryWorker(ILogger<PushDeliveryWorker> logger) : B
 
     private static (string category, string severity, string title) Classify(string action)
     {
-        if (action.StartsWith("sale.") || action.StartsWith("sales_return."))
-            return ("sales", action == "sale.cancelled" ? "high" : "normal", action switch { "sale.created" => "ثبت فروش جدید", "sale.cancelled" => "لغو فاکتور فروش", "sales_return.created" => "ثبت مرجوعی", _ => "رویداد فروش" });
+        if (action.StartsWith("sale."))
+            return ("sales", action == "sale.cancelled" ? "high" : "normal", action switch { "sale.created" => "ثبت فروش جدید", "sale.cancelled" => "لغو فاکتور فروش", _ => "رویداد فروش" });
         if (action.StartsWith("inventory.") || action.StartsWith("purchase."))
             return ("inventory", "normal", "رویداد انبار یا خرید");
         if (action.StartsWith("auth.") || action.Contains("device", StringComparison.OrdinalIgnoreCase))
