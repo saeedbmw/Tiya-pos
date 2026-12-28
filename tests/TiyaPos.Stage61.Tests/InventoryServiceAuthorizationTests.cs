@@ -1528,6 +1528,126 @@ public sealed class InventoryServiceAuthorizationTests
         });
     }
 
+
+    [Fact]
+    public void AdjustStock_rejects_inactive_variant_without_writes()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            Execute(database, "UPDATE variants SET is_active=0 WHERE id=1");
+            var service = new InventoryService(database, manager);
+            Assert.Throws<InvalidOperationException>(() => service.AdjustStock(1, 1, "تغییر تنوع غیرفعال"));
+            Assert.Equal(6L, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE movement_type='adjustment'"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='stock_adjusted'"));
+        });
+    }
+
+    [Fact]
+    public void MoveToDefective_rejects_inactive_variant_without_writes()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            Execute(database, "UPDATE variants SET is_active=0 WHERE id=1");
+            var service = new InventoryService(database, manager);
+            Assert.Throws<InvalidOperationException>(() => service.MoveToDefective(1, 1, "انتقال تنوع غیرفعال"));
+            Assert.Equal(6L, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1"));
+            Assert.Equal(0L, Scalar(database, "SELECT defective_quantity FROM variants WHERE id=1"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM defective_movements"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE movement_type='defective_out'"));
+        });
+    }
+
+    [Fact]
+    public void Inventory_search_excludes_inactive_products_and_variants()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            Execute(database, "UPDATE variants SET is_active=0 WHERE id=1");
+            Execute(database, "UPDATE products SET is_active=0 WHERE id=(SELECT product_id FROM variants WHERE id=2)");
+            var rows = new InventoryService(database, manager).Search();
+            Assert.DoesNotContain(rows, row => row.VariantId == 1 || row.VariantId == 2);
+            Assert.Contains(rows, row => row.VariantId == 3);
+        });
+    }
+
+    [Fact]
+    public void Inventory_search_trims_query_whitespace_before_matching()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var rows = new InventoryService(database, manager).Search("  TIYA-DEMO-001  ");
+            var row = Assert.Single(rows);
+            Assert.Equal(1L, row.VariantId);
+        });
+    }
+
+    [Fact]
+    public void Supplier_list_excludes_inactive_suppliers()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            Execute(database, "INSERT INTO suppliers(name,is_active) VALUES('تأمین‌کننده فعال',1),('تأمین‌کننده غیرفعال',0)");
+            var rows = new InventoryService(database, manager).Suppliers();
+            Assert.Contains(rows, row => row.Name == "تأمین‌کننده فعال");
+            Assert.DoesNotContain(rows, row => row.Name == "تأمین‌کننده غیرفعال");
+        });
+    }
+
+    [Fact]
+    public void AddProduct_rejects_blank_name_without_writes()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+            Assert.Throws<InvalidOperationException>(() => service.AddProduct("  ", null, "NEW-BLANK-NAME", null, null, 100, 50, 0, 0));
+            Assert.Equal(5L, Scalar(database, "SELECT COUNT(*) FROM products"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='product.created'"));
+        });
+    }
+
+    [Fact]
+    public void AddProduct_rejects_blank_barcode_without_writes()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+            Assert.Throws<InvalidOperationException>(() => service.AddProduct("کالای بدون بارکد", null, "  ", null, null, 100, 50, 0, 0));
+            Assert.Equal(5L, Scalar(database, "SELECT COUNT(*) FROM products"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='product.created'"));
+        });
+    }
+
+    [Fact]
+    public void AddProduct_rejects_negative_prices_and_stock_inputs_without_writes()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+            Assert.Throws<InvalidOperationException>(() => service.AddProduct("قیمت فروش منفی", null, "NEW-NEG-SALE", null, null, -1, 50, 0, 0));
+            Assert.Throws<InvalidOperationException>(() => service.AddProduct("قیمت خرید منفی", null, "NEW-NEG-PURCHASE", null, null, 100, -1, 0, 0));
+            Assert.Throws<InvalidOperationException>(() => service.AddProduct("موجودی افتتاحیه منفی", null, "NEW-NEG-STOCK", null, null, 100, 50, -1, 0));
+            Assert.Throws<InvalidOperationException>(() => service.AddProduct("حداقل موجودی منفی", null, "NEW-NEG-MIN", null, null, 100, 50, 0, -1));
+            Assert.Equal(5L, Scalar(database, "SELECT COUNT(*) FROM products"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM variants WHERE barcode LIKE 'NEW-%'"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='product.created'"));
+        });
+    }
+
+    [Fact]
+    public void AddProduct_duplicate_barcode_rolls_back_product_and_audit()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+            Assert.Throws<SqliteException>(() => service.AddProduct("بارکد تکراری", null, "TIYA-DEMO-001", null, null, 100, 50, 2, 0));
+            Assert.Equal(5L, Scalar(database, "SELECT COUNT(*) FROM products"));
+            Assert.Equal(5L, Scalar(database, "SELECT COUNT(*) FROM variants"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='product.created'"));
+            Assert.Equal(5L, Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE movement_type='opening'"));
+        });
+    }
+
     private static void WithDatabase(Action<PosDatabase, UserSession, UserSession> action)
     {
         var path = Path.Combine(Path.GetTempPath(), $"tiya-stage61-inventory-auth-{Guid.NewGuid():N}.db");
