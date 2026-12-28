@@ -136,6 +136,15 @@ var sales = new SalesService(db);
 var mixedLine = new CartLine { Variant = variant, Quantity = 2 };
 var mixedPayments = new[] { new PaymentAllocation("نقدی", 900), new PaymentAllocation("کارتخوان", 1000) };
 var saleCountBefore = Scalar(db, "SELECT COUNT(*) FROM sales");
+var paymentsBeforeCardGuard = Scalar(db, "SELECT COUNT(*) FROM sale_payments");
+var stockBeforeCardGuard = inventory.Search("TIYA-OPS-001").Single().Stock;
+Expect<InvalidOperationException>(
+    () => sales.CommitSale(new[] { mixedLine }, 100, mixedPayments, "sale-op-card-guard-001", customerId, shiftId, manager.Username),
+    "Ordinary sale accepted card payment without evidence.");
+Require(Scalar(db, "SELECT COUNT(*) FROM sales") == saleCountBefore, "Rejected card sale persisted an invoice.");
+Require(Scalar(db, "SELECT COUNT(*) FROM sale_payments") == paymentsBeforeCardGuard, "Rejected card sale persisted payments.");
+Require(inventory.Search("TIYA-OPS-001").Single().Stock == stockBeforeCardGuard, "Rejected card sale changed stock.");
+Console.WriteLine("CARD EVIDENCE FAIL-CLOSED SMOKE PASSED");
 var mixedInvoice = sales.CommitSale(new[] { mixedLine }, 100, mixedPayments, "sale-op-mixed-001", customerId, shiftId, manager.Username);
 Require(!string.IsNullOrWhiteSpace(mixedInvoice), "Mixed-payment invoice was not returned.");
 Require(inventory.Search("TIYA-OPS-001").Single().Stock == 13, "Mixed sale did not reduce stock by two.");
