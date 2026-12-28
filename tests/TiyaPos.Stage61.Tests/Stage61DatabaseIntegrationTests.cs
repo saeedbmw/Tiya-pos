@@ -1680,6 +1680,125 @@ public sealed class Stage61DatabaseIntegrationTests
         });
     }
 
+
+    [Fact]
+    public void Sales_rejects_closed_shift_without_persisting_any_effects()
+    {
+        WithDatabase(database =>
+        {
+            var (_, customerId, shiftId) = CreateContext(database);
+            var variant = LoadVariant(database, 1);
+            Execute(database, $"UPDATE shift_sessions SET status='closed',closed_by='qa-stage61',closed_at=CURRENT_TIMESTAMP WHERE id={shiftId};");
+            var sales = new SalesService(database);
+            var operationKey = "stage61-closed-shift-no-effects";
+            var payments = new[] { new PaymentAllocation("نقدی", variant.SalePriceToman, "cash") };
+
+            Assert.Throws<InvalidOperationException>(() => sales.CommitSale(
+                [new CartLine { Variant = variant }], 0, payments, operationKey,
+                customerId, shiftId, "qa-stage61"));
+
+            Assert.Equal(0L, Scalar(database, $"SELECT COUNT(*) FROM sales WHERE operation_key='{operationKey}';"));
+            Assert.Equal(variant.StockQuantity, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1;"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE reference_type='sale';"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM sale_payments;"));
+        });
+    }
+
+    [Fact]
+    public void Sales_rejects_inactive_seller_without_persisting_any_effects()
+    {
+        WithDatabase(database =>
+        {
+            var (_, customerId, shiftId) = CreateContext(database);
+            var variant = LoadVariant(database, 1);
+            Execute(database, "UPDATE app_users SET is_active=0 WHERE username='qa-stage61';");
+            var sales = new SalesService(database);
+            const string operationKey = "stage61-inactive-seller-no-effects";
+            var payments = new[] { new PaymentAllocation("نقدی", variant.SalePriceToman, "cash") };
+
+            Assert.Throws<InvalidOperationException>(() => sales.CommitSale(
+                [new CartLine { Variant = variant }], 0, payments, operationKey,
+                customerId, shiftId, "qa-stage61"));
+
+            Assert.Equal(0L, Scalar(database, $"SELECT COUNT(*) FROM sales WHERE operation_key='{operationKey}';"));
+            Assert.Equal(variant.StockQuantity, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1;"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE reference_type='sale';"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM sale_payments;"));
+        });
+    }
+
+    [Fact]
+    public void Sales_rejects_another_active_user_using_sellers_shift_without_persisting_effects()
+    {
+        WithDatabase(database =>
+        {
+            var (_, customerId, shiftId) = CreateContext(database);
+            Execute(database, "INSERT INTO app_users(username,display_name,password_hash,role,is_active) VALUES('qa-stage61-other','QA Stage61 Other Seller','qa-only','seller',1);");
+            var variant = LoadVariant(database, 1);
+            var sales = new SalesService(database);
+            const string operationKey = "stage61-cross-user-shift-no-effects";
+            var payments = new[] { new PaymentAllocation("نقدی", variant.SalePriceToman, "cash") };
+
+            Assert.Throws<InvalidOperationException>(() => sales.CommitSale(
+                [new CartLine { Variant = variant }], 0, payments, operationKey,
+                customerId, shiftId, "qa-stage61-other"));
+
+            Assert.Equal(0L, Scalar(database, $"SELECT COUNT(*) FROM sales WHERE operation_key='{operationKey}';"));
+            Assert.Equal(variant.StockQuantity, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1;"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE reference_type='sale';"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM sale_payments;"));
+        });
+    }
+
+    [Fact]
+    public void Sales_rejects_inactive_customer_for_cash_sale_without_persisting_effects()
+    {
+        WithDatabase(database =>
+        {
+            var (_, customerId, shiftId) = CreateContext(database);
+            var variant = LoadVariant(database, 1);
+            Execute(database, $"UPDATE customers SET is_active=0 WHERE id={customerId};");
+            var sales = new SalesService(database);
+            const string operationKey = "stage61-inactive-customer-cash-no-effects";
+            var payments = new[] { new PaymentAllocation("نقدی", variant.SalePriceToman, "cash") };
+
+            Assert.Throws<InvalidOperationException>(() => sales.CommitSale(
+                [new CartLine { Variant = variant }], 0, payments, operationKey,
+                customerId, shiftId, "qa-stage61"));
+
+            Assert.Equal(0L, Scalar(database, $"SELECT COUNT(*) FROM sales WHERE operation_key='{operationKey}';"));
+            Assert.Equal(variant.StockQuantity, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1;"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE reference_type='sale';"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM sale_payments;"));
+        });
+    }
+
+    [Fact]
+    public void Sales_replay_returns_original_invoice_after_customer_is_deactivated()
+    {
+        WithDatabase(database =>
+        {
+            var (_, customerId, shiftId) = CreateContext(database);
+            var variant = LoadVariant(database, 1);
+            var sales = new SalesService(database);
+            const string operationKey = "stage61-replay-after-customer-deactivation";
+            var lines = new[] { new CartLine { Variant = variant } };
+            var payments = new[] { new PaymentAllocation("نقدی", variant.SalePriceToman, "cash") };
+            var invoice = sales.CommitSale(lines, 0, payments, operationKey,
+                customerId, shiftId, "qa-stage61");
+
+            Execute(database, $"UPDATE customers SET is_active=0 WHERE id={customerId};");
+            var replay = sales.CommitSale(lines, 0, payments, operationKey,
+                customerId, shiftId, "qa-stage61");
+
+            Assert.Equal(invoice, replay);
+            Assert.Equal(1L, Scalar(database, $"SELECT COUNT(*) FROM sales WHERE operation_key='{operationKey}';"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM sale_payments WHERE sale_id=(SELECT id FROM sales WHERE operation_key='stage61-replay-after-customer-deactivation');"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE reference_type='sale' AND reference_id=(SELECT id FROM sales WHERE operation_key='stage61-replay-after-customer-deactivation');"));
+            Assert.Equal(variant.StockQuantity - 1L, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1;"));
+        });
+    }
+
     private static (long UserId, long CustomerId, long ShiftId) CreateContext(PosDatabase database)
     {
         using var db = database.OpenConnection();
