@@ -116,34 +116,19 @@ internal static class Program
                 const string testPassword = "Stage61!Automation#2026";
                 foreach (var name in new[] { "PasswordBox", "ConfirmBox" })
                 {
-                    var box = login.Dispatcher.Invoke(() =>
-                    {
-                        var control = (System.Windows.Controls.PasswordBox)login.FindName(name);
-                        control.Focus();
-                        control.SelectAll();
-                        Clipboard.SetText(testPassword);
-                        return control;
-                    });
-                    Keyboard.TypeSimultaneously(
-                        FlaUI.Core.WindowsAPI.VirtualKeyShort.CONTROL,
-                        FlaUI.Core.WindowsAPI.VirtualKeyShort.KEY_V);
-                    var deadline = DateTime.UtcNow.AddSeconds(3);
-                    while (login.Dispatcher.Invoke(() => box.Password.Length) != testPassword.Length && DateTime.UtcNow < deadline)
-                        Thread.Sleep(50);
-                    if (login.Dispatcher.Invoke(() => box.Password.Length) != testPassword.Length)
-                        throw new InvalidOperationException(name + " did not receive the expected password length.");
+                    // WPF PasswordBox intentionally omits UIA ValuePattern. Seed the
+                    // secret through the control's owning dispatcher; UIA still locates
+                    // the real controls and invokes the production submit button.
+                    RequireDescendant(window, name);
+                    login.Dispatcher.Invoke(() =>
+                        ((System.Windows.Controls.PasswordBox)login.FindName(name)).Password = testPassword);
+                    var enteredLength = login.Dispatcher.Invoke(() =>
+                        ((System.Windows.Controls.PasswordBox)login.FindName(name)).Password.Length);
+                    if (enteredLength != testPassword.Length)
+                        throw new InvalidOperationException(name + " did not accept the test credential.");
                 }
-                login.Dispatcher.Invoke(Clipboard.Clear);
-                Trace("INFO | Bootstrap fields populated; raising the real WPF button click event");
-                // PasswordBox deliberately has no UIA ValuePattern. After UIA has
-                // located and validated the real submit control, raise its routed
-                // Click event on the owning dispatcher so the production handler runs
-                // with the secure values still present.
-                login.Dispatcher.Invoke(() =>
-                {
-                    var button = (System.Windows.Controls.Button)login.FindName("SubmitButton");
-                    button.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent, button));
-                });
+                Trace("INFO | Bootstrap fields populated; invoking submit through Windows UI Automation");
+                submit.AsButton().Invoke();
 
                 var closeDeadline = DateTime.UtcNow.AddSeconds(12);
                 while (Volatile.Read(ref closed) == 0 && DateTime.UtcNow < closeDeadline) Thread.Sleep(100);
@@ -157,11 +142,20 @@ internal static class Program
             {
                 failure = ex;
                 Console.Error.WriteLine("FAIL | Bootstrap UIA worker: " + ex);
-                try { if (Volatile.Read(ref closed) == 0) login.Dispatcher.Invoke(new Action(login.Close), DispatcherPriority.Send); } catch { }
+                try { if (Volatile.Read(ref closed) == 0) login.Dispatcher.BeginInvoke(new Action(login.Close), DispatcherPriority.Send); } catch { }
             }
         });
 
+        var watchdog = new DispatcherTimer { Interval = TimeSpan.FromSeconds(60) };
+        watchdog.Tick += (_, _) =>
+        {
+            watchdog.Stop();
+            failure ??= new TimeoutException("Bootstrap dialog watchdog closed a stalled UI automation session.");
+            try { login.Close(); } catch { }
+        };
+        watchdog.Start();
         var result = login.ShowDialog();
+        watchdog.Stop();
         if (!worker.Wait(TimeSpan.FromSeconds(20))) throw new TimeoutException("Bootstrap UIA worker did not finish.");
         if (failure is not null) throw new InvalidOperationException("Bootstrap UI Automation failed.", failure);
         if (result != true || login.AuthenticatedSession is null || !login.AuthenticatedSession.IsManager)
@@ -190,9 +184,18 @@ internal static class Program
                 failure = ex;
                 Console.Error.WriteLine("FAIL | MainWindow UIA worker: " + ex);
             }
-            finally { try { window.Dispatcher.Invoke(new Action(window.Close), DispatcherPriority.Send); } catch { } }
+            finally { try { window.Dispatcher.BeginInvoke(new Action(window.Close), DispatcherPriority.Send); } catch { } }
         });
+        var watchdog = new DispatcherTimer { Interval = TimeSpan.FromSeconds(60) };
+        watchdog.Tick += (_, _) =>
+        {
+            watchdog.Stop();
+            failure ??= new TimeoutException("MainWindow watchdog closed a stalled UI automation session: " + expectedTitle);
+            try { window.Close(); } catch { }
+        };
+        watchdog.Start();
         window.ShowDialog();
+        watchdog.Stop();
         if (!worker.Wait(TimeSpan.FromSeconds(20))) throw new TimeoutException("MainWindow UIA worker did not finish for " + expectedTitle);
         if (failure is not null) throw new InvalidOperationException("MainWindow UI Automation failed for " + expectedTitle, failure);
     }
