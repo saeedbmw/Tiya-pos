@@ -7,11 +7,9 @@ public sealed class PosDatabase
 {
     private readonly string _connectionString;
     public string DatabasePath { get; }
-    public PosDatabase(string? databasePath = null)
+    public PosDatabase()
     {
-        var configuredPath = string.IsNullOrWhiteSpace(databasePath)
-            ? Environment.GetEnvironmentVariable("TIYA_DB_PATH")
-            : databasePath;
+        var configuredPath = Environment.GetEnvironmentVariable("TIYA_DB_PATH");
         if (!string.IsNullOrWhiteSpace(configuredPath))
         {
             DatabasePath = Path.GetFullPath(configuredPath.Trim());
@@ -26,6 +24,7 @@ public sealed class PosDatabase
         }
         _connectionString = new SqliteConnectionStringBuilder { DataSource = DatabasePath, ForeignKeys = true, Mode = SqliteOpenMode.ReadWriteCreate }.ToString();
     }
+
     public SqliteConnection OpenConnection()
     {
         var connection = new SqliteConnection(_connectionString);
