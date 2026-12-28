@@ -418,6 +418,136 @@ public sealed class OpenCartServiceTests
         });
     }
 
+    [Fact]
+    public void Save_rejects_null_line_without_writes()
+    {
+        WithDatabase(database =>
+        {
+            var service = new OpenCartService(database);
+            Assert.Throws<ArgumentException>(() => service.Save([null!], 0));
+            Assert.Empty(service.ListOpen());
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='cart.saved'"));
+        });
+    }
+
+    [Fact]
+    public void Save_rejects_null_variant_without_writes()
+    {
+        WithDatabase(database =>
+        {
+            var service = new OpenCartService(database);
+            var line = new CartLine { Variant = null! };
+            Assert.Throws<ArgumentException>(() => service.Save([line], 0));
+            Assert.Empty(service.ListOpen());
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='cart.saved'"));
+        });
+    }
+
+    [Fact]
+    public void Save_rejects_nonpositive_variant_id_without_writes()
+    {
+        WithDatabase(database =>
+        {
+            var service = new OpenCartService(database);
+            var line = new CartLine { Variant = new ProductVariant(0, TestProductId(101), "محصول", "BAR-INVALID", "M", "مشکی", 1000, 5) };
+            Assert.Throws<ArgumentException>(() => service.Save([line], 0));
+            Assert.Empty(service.ListOpen());
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='cart.saved'"));
+        });
+    }
+
+    [Fact]
+    public void Save_rejects_nonpositive_product_id_without_writes()
+    {
+        WithDatabase(database =>
+        {
+            var service = new OpenCartService(database);
+            var line = new CartLine { Variant = new ProductVariant(TestVariantId(1), 0, "محصول", "BAR-INVALID", "M", "مشکی", 1000, 5) };
+            Assert.Throws<ArgumentException>(() => service.Save([line], 0));
+            Assert.Empty(service.ListOpen());
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='cart.saved'"));
+        });
+    }
+
+    [Fact]
+    public void Save_rejects_duplicate_variant_lines_without_writes()
+    {
+        WithDatabase(database =>
+        {
+            SeedVariant(database, 1, 101, 5);
+            var service = new OpenCartService(database);
+            Assert.Throws<ArgumentException>(() => service.Save([Line(1, 5, 1), Line(1, 5, 2)], 0));
+            Assert.Empty(service.ListOpen());
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='cart.saved'"));
+        });
+    }
+
+    [Fact]
+    public void Load_rejects_null_id()
+    {
+        WithDatabase(database =>
+        {
+            var service = new OpenCartService(database);
+            Assert.Throws<ArgumentException>(() => service.Load(null!));
+        });
+    }
+
+    [Fact]
+    public void Load_rejects_blank_id()
+    {
+        WithDatabase(database =>
+        {
+            var service = new OpenCartService(database);
+            Assert.Throws<ArgumentException>(() => service.Load("   "));
+        });
+    }
+
+    [Fact]
+    public void Load_skips_nonpositive_saved_quantities()
+    {
+        WithDatabase(database =>
+        {
+            SeedVariant(database, 1, 101, 5);
+            InsertOpenCart(database, "cart-invalid-quantities",
+                $"[{{\"VariantId\":{TestVariantId(1)},\"Quantity\":0}},{{\"VariantId\":{TestVariantId(1)},\"Quantity\":-2}}]", 0);
+
+            var loaded = new OpenCartService(database).Load("cart-invalid-quantities");
+
+            Assert.NotNull(loaded);
+            Assert.Empty(loaded.Value.Lines);
+        });
+    }
+
+    [Fact]
+    public void Load_skips_nonpositive_saved_variant_ids()
+    {
+        WithDatabase(database =>
+        {
+            SeedVariant(database, 1, 101, 5);
+            InsertOpenCart(database, "cart-invalid-variant-ids",
+                "[{\"VariantId\":0,\"Quantity\":1},{\"VariantId\":-1,\"Quantity\":2}]", 0);
+
+            var loaded = new OpenCartService(database).Load("cart-invalid-variant-ids");
+
+            Assert.NotNull(loaded);
+            Assert.Empty(loaded.Value.Lines);
+        });
+    }
+
+    [Fact]
+    public void Load_malformed_json_preserves_open_cart_record()
+    {
+        WithDatabase(database =>
+        {
+            InsertOpenCart(database, "cart-malformed-json", "{not-json", 0);
+            var service = new OpenCartService(database);
+
+            Assert.Throws<System.Text.Json.JsonException>(() => service.Load("cart-malformed-json"));
+
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM open_carts WHERE id=$id", ("$id", "cart-malformed-json")));
+        });
+    }
+
     private static CartLine Line(long variantId, int stock, int quantity) => new()
     {
         Variant = new ProductVariant(TestVariantId(variantId), TestProductId(100 + variantId), $"محصول {variantId}", $"BAR-{TestVariantId(variantId)}", "M", "مشکی", 1000, stock),

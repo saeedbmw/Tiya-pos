@@ -29,8 +29,22 @@ public sealed class OpenCartService(PosDatabase database)
         if (discountToman < 0) throw new ArgumentOutOfRangeException(nameof(discountToman), "تخفیف نمی‌تواند منفی باشد.");
         if (existingId is not null && string.IsNullOrWhiteSpace(existingId))
             throw new ArgumentException("شناسه سبد باز نمی‌تواند خالی باشد.", nameof(existingId));
+        var savedLines = new List<SavedLine>(lines.Count);
+        var variantIds = new HashSet<long>();
+        foreach (var line in lines)
+        {
+            if (line is null || line.Variant is null)
+                throw new ArgumentException("هر ردیف سبد باید محصول مشخص داشته باشد.", nameof(lines));
+            if (line.Variant.Id <= 0 || line.Variant.ProductId <= 0)
+                throw new ArgumentException("شناسه محصول و تنوع باید معتبر باشد.", nameof(lines));
+            if (line.Quantity <= 0)
+                throw new ArgumentException("تعداد هر ردیف باید بیشتر از صفر باشد.", nameof(lines));
+            if (!variantIds.Add(line.Variant.Id))
+                throw new ArgumentException("هر تنوع محصول فقط باید یک‌بار در سبد ثبت شود.", nameof(lines));
+            savedLines.Add(new SavedLine(line.Variant.Id, line.Quantity));
+        }
         var id = existingId ?? Guid.NewGuid().ToString("N");
-        var json = JsonSerializer.Serialize(lines.Select(x => new SavedLine(x.Variant.Id, x.Quantity)));
+        var json = JsonSerializer.Serialize(savedLines);
         using var db = database.OpenConnection();
         using var tx = db.BeginTransaction();
         using var cmd = db.CreateCommand(); cmd.Transaction = tx;
@@ -51,6 +65,8 @@ public sealed class OpenCartService(PosDatabase database)
 
     public (string Id, List<CartLine> Lines, long Discount)? Load(string id)
     {
+        if (string.IsNullOrWhiteSpace(id))
+            throw new ArgumentException("شناسه سبد باز الزامی است.", nameof(id));
         using var db = database.OpenConnection(); using var cmd = db.CreateCommand();
         cmd.CommandText = "SELECT id,cart_json,discount_toman FROM open_carts WHERE id=$id";
         cmd.Parameters.AddWithValue("$id", id);
@@ -60,6 +76,7 @@ public sealed class OpenCartService(PosDatabase database)
         var lines = new List<CartLine>();
         foreach (var item in saved)
         {
+            if (item is null || item.VariantId <= 0 || item.Quantity <= 0) continue;
             using var find = db.CreateCommand();
             find.CommandText = "SELECT v.id,p.id,p.name,v.barcode,v.size,v.color,v.sale_price_toman,v.stock_quantity FROM variants v JOIN products p ON p.id=v.product_id WHERE v.id=$id AND v.is_active=1 AND p.is_active=1";
             find.Parameters.AddWithValue("$id", item.VariantId);
