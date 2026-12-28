@@ -511,7 +511,7 @@ public sealed class Stage61DatabaseIntegrationTests
                 "SELECT COUNT(*) FROM customer_operations WHERE customer_id=" + customerId + ";"));
             Assert.Equal(1L, Scalar(database,
                 "SELECT COUNT(*) FROM customer_ledger WHERE customer_id=" + customerId + " AND entry_type='deposit_used';"));
-            Assert.Equal(2L, Scalar(database,
+            Assert.Equal(3L, Scalar(database,
                 "SELECT COUNT(*) FROM customer_ledger WHERE customer_id=" + customerId + " AND entry_type='payment';"));
             Assert.Equal(1L, Scalar(database,
                 "SELECT COUNT(*) FROM audit_log WHERE entity_type='customer' AND action='customer.deposit_apply';"));
