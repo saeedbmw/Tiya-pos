@@ -782,7 +782,7 @@ app.MapGet("/api/manager/summary", async (DateOnly? from, DateOnly? to, ClaimsPr
     await using var db = new SqliteConnection(connectionString); await db.OpenAsync();
     await using var cmd = db.CreateCommand();
     cmd.CommandText = """
-      WITH s AS (SELECT id,subtotal_toman,discount_toman,total_toman FROM sales WHERE date(created_at)>=date($f) AND date(created_at)<date($t,'+1 day')),
+      WITH s AS (SELECT id,subtotal_toman,discount_toman,total_toman FROM sales WHERE date(created_at)>=date($f) AND date(created_at)<date($t,'+1 day'))
       SELECT (SELECT COUNT(*) FROM s),COALESCE((SELECT SUM(total_toman) FROM s),0),
       COALESCE((SELECT SUM(amount_toman) FROM expenses WHERE date(created_at)>=date($f) AND date(created_at)<date($t,'+1 day')),0),
       (SELECT COUNT(*) FROM variants WHERE is_active=1 AND stock_quantity<=min_stock_quantity)
@@ -803,7 +803,7 @@ app.MapGet("/api/manager/report", async (DateOnly? from, DateOnly? to, ClaimsPri
     await using var db = new SqliteConnection(connectionString); await db.OpenAsync();
     await using var totals = db.CreateCommand();
     totals.CommandText = """
-      WITH s AS (SELECT id,total_toman FROM sales WHERE date(created_at)>=date($f) AND date(created_at)<date($t,'+1 day')),
+      WITH s AS (SELECT id,total_toman FROM sales WHERE date(created_at)>=date($f) AND date(created_at)<date($t,'+1 day'))
       SELECT (SELECT COUNT(*) FROM s), COALESCE((SELECT SUM(total_toman) FROM s),0),
       COALESCE((SELECT SUM(amount_toman) FROM expenses WHERE date(created_at)>=date($f) AND date(created_at)<date($t,'+1 day')),0),
       """;
