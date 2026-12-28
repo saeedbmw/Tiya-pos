@@ -169,6 +169,43 @@ public sealed class Stage61DatabaseIntegrationTests
     }
 
     [Fact]
+    public void Fully_discounted_sale_commits_without_payment_allocations_and_replays_idempotently()
+    {
+        WithDatabase(database =>
+        {
+            var (_, _, shiftId) = CreateContext(database);
+            var variant = LoadVariant(database, 1);
+            var sales = new SalesService(database);
+            var operationKey = "stage61-zero-total-sale-001";
+            var invoice = sales.CommitSale(
+                [new CartLine { Variant = variant }],
+                variant.SalePriceToman,
+                Array.Empty<PaymentAllocation>(),
+                operationKey,
+                shiftId: shiftId,
+                createdBy: "qa-stage61");
+
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM sales WHERE operation_key='stage61-zero-total-sale-001' AND total_toman=0 AND received_toman=0 AND payment_method='';"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM sale_payments WHERE sale_id=(SELECT id FROM sales WHERE operation_key='stage61-zero-total-sale-001');"));
+            Assert.Equal(variant.StockQuantity - 1L, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1;"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='sale.created' AND entity_id=(SELECT id FROM sales WHERE operation_key='stage61-zero-total-sale-001');"));
+
+            var replay = sales.CommitSale(
+                [new CartLine { Variant = variant }],
+                variant.SalePriceToman,
+                Array.Empty<PaymentAllocation>(),
+                operationKey,
+                shiftId: shiftId,
+                createdBy: "qa-stage61");
+
+            Assert.Equal(invoice, replay);
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM sales WHERE operation_key='stage61-zero-total-sale-001';"));
+            Assert.Equal(variant.StockQuantity - 1L, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1;"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='sale.created' AND entity_id=(SELECT id FROM sales WHERE operation_key='stage61-zero-total-sale-001');"));
+        });
+    }
+
+    [Fact]
     public void Mixed_provider_and_store_credit_payment_is_idempotent_and_keeps_ledgers_separate()
     {
         WithDatabase(database =>

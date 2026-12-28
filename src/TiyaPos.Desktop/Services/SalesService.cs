@@ -12,7 +12,7 @@ public sealed class SalesService(PosDatabase database)
     {
         if (lines.Count == 0) throw new InvalidOperationException("سبد خرید خالی است.");
         if (string.IsNullOrWhiteSpace(operationKey) || operationKey.Length > 128) throw new InvalidOperationException("شناسه یکتای عملیات فروش معتبر نیست.");
-        if (payments.Count < 1 || payments.Any(x => x.AmountToman < 0)) throw new InvalidOperationException("روش پرداخت یا مبلغ تخصیص‌یافته معتبر نیست.");
+        if (payments.Any(x => x.AmountToman < 0)) throw new InvalidOperationException("روش پرداخت یا مبلغ تخصیص‌یافته معتبر نیست.");
         var lineTotals = new List<long>(lines.Count);
         foreach (var line in lines)
         {
@@ -30,6 +30,7 @@ public sealed class SalesService(PosDatabase database)
             throw new InvalidOperationException("هر روش پرداخت فقط یک‌بار در یک فاکتور قابل ثبت است.");
         if (discountToman < 0 || discountToman > subtotal) throw new InvalidOperationException("مبلغ تخفیف معتبر نیست.");
         var total = subtotal - discountToman;
+        if (payments.Count == 0 && total != 0) throw new InvalidOperationException("برای فروش دارای مبلغ قابل پرداخت، حداقل یک روش پرداخت الزامی است.");
         if (!TrySumAmounts(payments.Select(x => x.AmountToman), out var paymentTotal) || paymentTotal != total)
             throw new InvalidOperationException("مجموع روش‌های پرداخت معتبر نیست یا با مبلغ فاکتور برابر نیست.");
         if (payments.GroupBy(x => x.Method).Any(g => g.Count() > 1)) throw new InvalidOperationException("هر روش پرداخت فقط یک‌بار قابل ثبت است.");

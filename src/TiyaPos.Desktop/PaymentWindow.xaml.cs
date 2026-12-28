@@ -130,7 +130,7 @@ public partial class PaymentWindow : Window
                 "کنترل پرداخت", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
-        if (values.Count == 0) return;
+        if (values.Count == 0 && _total != 0) return;
         Allocations = values;
         DialogResult = true;
     }
