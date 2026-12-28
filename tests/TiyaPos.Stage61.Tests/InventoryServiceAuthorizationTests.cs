@@ -1639,18 +1639,22 @@ public sealed class InventoryServiceAuthorizationTests
     {
         WithDatabase((database, _, manager) =>
         {
-            // Initialize creates an empty inventory; seed the exact conflicting
-            // barcode and opening movement required by this rollback scenario.
+            // Initialize seeds demo inventory, so use a test-only barcode and capture
+            // the existing row counts before creating the conflicting variant.
+            var baselineProducts = Scalar(database, "SELECT COUNT(*) FROM products");
+            var baselineVariants = Scalar(database, "SELECT COUNT(*) FROM variants");
+            var baselineOpeningMovements = Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE movement_type='opening'");
+            var baselineProductAudit = Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='product.created'");
             Execute(database, "INSERT INTO products(id,name) VALUES(100,'کالای موجود')");
-            Execute(database, "INSERT INTO variants(id,product_id,barcode,sale_price_toman,purchase_price_toman,stock_quantity,min_stock_quantity) VALUES(200,100,'TIYA-DEMO-001',100,50,2,0)");
+            Execute(database, "INSERT INTO variants(id,product_id,barcode,sale_price_toman,purchase_price_toman,stock_quantity,min_stock_quantity) VALUES(200,100,'TIYA-STAGE61-DUP-001',100,50,2,0)");
             Execute(database, "INSERT INTO stock_movements(variant_id,movement_type,quantity_delta,reference_type,reference_id,note) VALUES(200,'opening',2,'variant',200,'موجودی افتتاحیه')");
 
             var service = new InventoryService(database, manager);
-            Assert.Throws<SqliteException>(() => service.AddProduct("بارکد تکراری", null, "TIYA-DEMO-001", null, null, 100, 50, 2, 0));
-            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM products"));
-            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM variants"));
-            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='product.created'"));
-            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE movement_type='opening'"));
+            Assert.Throws<SqliteException>(() => service.AddProduct("بارکد تکراری", null, "TIYA-STAGE61-DUP-001", null, null, 100, 50, 2, 0));
+            Assert.Equal(baselineProducts + 1, Scalar(database, "SELECT COUNT(*) FROM products"));
+            Assert.Equal(baselineVariants + 1, Scalar(database, "SELECT COUNT(*) FROM variants"));
+            Assert.Equal(baselineProductAudit, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='product.created'"));
+            Assert.Equal(baselineOpeningMovements + 1, Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE movement_type='opening'"));
             Assert.Equal(2L, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=200"));
         });
     }
