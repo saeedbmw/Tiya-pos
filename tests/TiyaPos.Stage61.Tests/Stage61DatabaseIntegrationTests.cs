@@ -3565,4 +3565,77 @@ public sealed class Stage61DatabaseIntegrationTests
             }
         }
     }
+    [Fact]
+    public void Thermal_receipt_load_uses_saved_sale_snapshots_and_does_not_create_another_sale()
+    {
+        WithDatabase(database =>
+        {
+            long variantId;
+            using (var db = database.OpenConnection())
+            {
+                using var find = db.CreateCommand();
+                find.CommandText = "SELECT id FROM variants ORDER BY id LIMIT 1";
+                variantId = Convert.ToInt64(find.ExecuteScalar());
+                using var sale = db.CreateCommand();
+                sale.CommandText = """
+                    INSERT INTO sales(operation_key,invoice_number,subtotal_toman,discount_toman,total_toman,
+                        payment_method,received_toman,created_by)
+                    VALUES('receipt-test-operation','T-RECEIPT-001',120000,10000,110000,'نقدی',110000,'qa-seller')
+                    """;
+                sale.ExecuteNonQuery();
+                using var line = db.CreateCommand();
+                line.CommandText = """
+                    INSERT INTO sale_lines(sale_id,variant_id,product_name_snapshot,barcode_snapshot,size_snapshot,
+                        color_snapshot,quantity,unit_price_toman,line_total_toman)
+                    SELECT id,$variant,'هودی صورتی','123456789','۴۰','صورتی',2,60000,120000
+                    FROM sales WHERE invoice_number='T-RECEIPT-001'
+                    """;
+                line.Parameters.AddWithValue("$variant", variantId);
+                line.ExecuteNonQuery();
+                using var payment = db.CreateCommand();
+                payment.CommandText = """
+                    INSERT INTO sale_payments(sale_id,method,amount_toman,status)
+                    SELECT id,'نقدی',110000,'ثبت_شده' FROM sales WHERE invoice_number='T-RECEIPT-001'
+                    """;
+                payment.ExecuteNonQuery();
+            }
+
+            var beforeSales = Scalar(database, "SELECT COUNT(*) FROM sales");
+            var beforeLines = Scalar(database, "SELECT COUNT(*) FROM sale_lines");
+            var receipt = new ReceiptPrintingService(database).LoadReceipt("T-RECEIPT-001");
+
+            Assert.Equal("T-RECEIPT-001", receipt.InvoiceNumber);
+            Assert.Equal(120000, receipt.SubtotalToman);
+            Assert.Equal(10000, receipt.DiscountToman);
+            Assert.Equal(110000, receipt.TotalToman);
+            Assert.Single(receipt.Items);
+            Assert.Equal("هودی صورتی", receipt.Items[0].Name);
+            Assert.Equal("123456789", receipt.Items[0].Barcode);
+            Assert.Equal(2, receipt.Items[0].Quantity);
+            Assert.Single(receipt.Payments);
+            Assert.Equal(110000, receipt.Payments[0].AmountToman);
+            Assert.Equal(beforeSales, Scalar(database, "SELECT COUNT(*) FROM sales"));
+            Assert.Equal(beforeLines, Scalar(database, "SELECT COUNT(*) FROM sale_lines"));
+        });
+    }
+
+    [Fact]
+    public void Thermal_receipt_layout_supports_only_market_standard_widths_and_includes_saved_totals()
+    {
+        var receipt = new ReceiptDocument("بوتیک وحید", "رسید فروش", "T-58-80", "2026-12-28",
+            250000, 20000, 230000, null, null,
+            [new ReceiptItem("لباس کودک", "۴۰", "آبی", "987654321", 2, 125000, 250000)],
+            [new ReceiptPayment("کارتخوان", 230000)]);
+
+        var narrow = ReceiptPrintingService.BuildLines(receipt, 58);
+        var wide = ReceiptPrintingService.BuildLines(receipt, 80);
+
+        Assert.Contains("T-58-80", narrow);
+        Assert.Contains(narrow, line => line.Contains("230,000", StringComparison.Ordinal) || line.Contains("۲۳۰٬۰۰۰", StringComparison.Ordinal));
+        Assert.Contains(wide, line => line.Contains("لباس کودک", StringComparison.Ordinal));
+        Assert.True(ReceiptPrintingService.CalculatePaperHeightHundredthsInch(wide.Count) >
+                    ReceiptPrintingService.CalculatePaperHeightHundredthsInch(3));
+        Assert.Throws<ArgumentOutOfRangeException>(() => ReceiptPrintingService.NormalizePaperWidth(76));
+    }
+
 }

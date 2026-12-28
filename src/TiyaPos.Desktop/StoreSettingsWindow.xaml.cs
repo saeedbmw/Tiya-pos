@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Drawing.Printing;
 using TiyaPos.Services;
 
 namespace TiyaPos;
@@ -15,6 +16,7 @@ public partial class StoreSettingsWindow : Window
         InitializeComponent();
         _service = service; _paymentMethods = new PaymentMethodService(App.Database); _user = user;
         if (!_user.IsManager) { MessageBox.Show("تنظیمات فقط برای مدیر مجاز است."); Close(); return; }
+        foreach (string printer in PrinterSettings.InstalledPrinters) ReceiptPrinterBox.Items.Add(printer);
         LoadSettings();
     }
 
@@ -24,6 +26,8 @@ public partial class StoreSettingsWindow : Window
         _loadedRevision = s.Revision;
         StoreNameBox.Text = s.StoreName; ReceiptTitleBox.Text = s.ReceiptTitle;
         LowStockBox.Text = s.LowStockThreshold.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        ReceiptPrinterBox.Text = s.ReceiptPrinterName;
+        ReceiptPaperWidthBox.SelectedIndex = s.ReceiptPaperWidthMm == 58 ? 0 : 1;
         PaymentMethodsGrid.ItemsSource = _paymentMethods.GetAll();
         RevisionText.Text = $"نسخه تنظیمات: {s.Revision}  |  ساختار: {s.SchemaVersion}";
     }
@@ -75,7 +79,8 @@ public partial class StoreSettingsWindow : Window
             var current = _service.Load();
             var settings = new StoreSettings(
                 StoreNameBox.Text, ReceiptTitleBox.Text, "تومان", threshold,
-                current.CashEnabled, current.CardEnabled, current.DebtEnabled);
+                current.CashEnabled, current.CardEnabled, current.DebtEnabled, 2, 0, ReceiptPrinterBox.Text.Trim(),
+                (ReceiptPaperWidthBox.SelectedItem as System.Windows.Controls.ComboBoxItem)?.Tag is string width && int.TryParse(width, out var parsedWidth) ? parsedWidth : 80);
             _service.Save(settings, _user.Username, _loadedRevision);
             StatusText.Text = "تنظیمات با موفقیت ذخیره شد.";
             LoadSettings();

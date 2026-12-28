@@ -8,7 +8,10 @@
         <TextBlock Text="نام فروشگاه"/><TextBox x:Name="StoreNameBox" Height="38" Margin="0,5,0,12" Padding="8"/>
         <TextBlock Text="عنوان چاپ‌شونده روی فاکتور"/><TextBox x:Name="ReceiptTitleBox" Height="38" Margin="0,5,0,12" Padding="8"/>
         <TextBlock Text="واحد نمایش مبلغ: تومان" Foreground="#827A75"/>
-        <TextBlock Text="آستانه هشدار کمبود موجودی (تعداد)" Margin="0,12,0,0"/><TextBox x:Name="LowStockBox" Height="38" Margin="0,5,0,0" Padding="8"/>
+        <TextBlock Text="آستانه هشدار کمبود موجودی (تعداد)" Margin="0,12,0,0"/><TextBox x:Name="LowStockBox" Height="38" Margin="0,5,0,12" Padding="8"/>
+        <TextBlock Text="چاپگر رسید حرارتی (نام چاپگر نصب‌شده در Windows)" /><ComboBox x:Name="ReceiptPrinterBox" IsEditable="True" Height="38" Margin="0,5,0,12" Padding="6"/>
+        <TextBlock Text="عرض کاغذ رسید" /><ComboBox x:Name="ReceiptPaperWidthBox" Height="38" Margin="0,5,0,0" SelectedIndex="1"><ComboBoxItem Content="۵۸ میلی‌متر" Tag="58"/><ComboBoxItem Content="۸۰ میلی‌متر" Tag="80"/></ComboBox>
+        <TextBlock Text="چاپ رسید فقط با درخواست فروشنده انجام می‌شود؛ سفارش‌های اینترنتی و لیبل کالا مسیر چاپ جداگانه دارند." Foreground="#827A75" FontSize="11" Margin="0,8,0,0" TextWrapping="Wrap"/>
       </StackPanel></Border>
       <Border Background="White" BorderBrush="#E6E0DC" BorderThickness="1" CornerRadius="12" Padding="18" Margin="0,0,0,12"><StackPanel>
         <TextBlock Text="فهرست روش‌های پرداخت" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,4"/>

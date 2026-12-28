@@ -197,7 +197,12 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
             var invoice = _sales.CommitSale(Cart.ToArray(), Discount, payments, _operationKey, SelectedCustomer?.Id, _activeShiftId, App.CurrentUser.Username);
             if (_openCartId is not null) _openCarts.Delete(_openCartId);
             _openCartId = null; Cart.Clear(); Discount = 0; _recovery.Clear(_recoveryKey); RefreshOpenCarts(); _operationKey = Guid.NewGuid().ToString("N"); Search(); SelectedCustomer = null; Status = $"فاکتور {invoice} با موفقیت ثبت شد.";
-            MessageBox.Show($"فاکتور {invoice} ثبت شد.\nمبلغ: {Money(paidTotal)} تومان\nروش‌ها: {string.Join("، ", payments.Select(x => $"{x.Method}: {Money(x.AmountToman)}"))}", "ثبت فروش", MessageBoxButton.OK, MessageBoxImage.Information);
+            var printAnswer = MessageBox.Show($"فاکتور {invoice} ثبت شد.\nمبلغ: {Money(paidTotal)} تومان\nروش‌ها: {string.Join("، ", payments.Select(x => $"{x.Method}: {Money(x.AmountToman)}"))}\n\nآیا رسید فروش چاپ شود؟", "چاپ رسید", MessageBoxButton.YesNo, MessageBoxImage.Question);
+            if (printAnswer == MessageBoxResult.Yes)
+            {
+                try { new ReceiptPrintingService(_database).PrintReceipt(invoice, App.CurrentUser.Username); Status = $"رسید فاکتور {invoice} به چاپگر ارسال شد."; }
+                catch (Exception printError) { Status = $"فروش ثبت شد؛ چاپ رسید ناموفق بود: {printError.Message}"; MessageBox.Show(printError.Message, "چاپ رسید ناموفق", MessageBoxButton.OK, MessageBoxImage.Warning); }
+            }
         }
         catch (Exception ex) { Status = ex.Message; MessageBox.Show(ex.Message, "ثبت فروش ناموفق", MessageBoxButton.OK, MessageBoxImage.Warning); }
     }

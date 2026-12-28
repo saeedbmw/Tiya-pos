@@ -86,7 +86,7 @@ public sealed class StoreSettingsService(PosDatabase database)
             audit.Transaction = tx;
             audit.CommandText = "INSERT INTO audit_log(actor,action,entity_type,entity_id,details_json) VALUES($actor,'store_settings.updated','store_settings','store',$details)";
             audit.Parameters.AddWithValue("$actor", actor);
-            audit.Parameters.AddWithValue("$details", JsonSerializer.Serialize(new { revision, normalized.StoreName, normalized.ReceiptTitle, normalized.CurrencyDisplay, normalized.LowStockThreshold, normalized.CashEnabled, normalized.CardEnabled, normalized.DebtEnabled }));
+            audit.Parameters.AddWithValue("$details", JsonSerializer.Serialize(new { revision, normalized.StoreName, normalized.ReceiptTitle, normalized.CurrencyDisplay, normalized.LowStockThreshold, normalized.CashEnabled, normalized.CardEnabled, normalized.DebtEnabled, normalized.ReceiptPrinterName, normalized.ReceiptPaperWidthMm }));
             audit.ExecuteNonQuery();
         }
         tx.Commit();
