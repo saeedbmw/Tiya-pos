@@ -24,7 +24,11 @@ public sealed class OpenCartService(PosDatabase database)
 
     public string Save(IReadOnlyCollection<CartLine> lines, long discountToman, string? existingId = null)
     {
+        ArgumentNullException.ThrowIfNull(lines);
         if (lines.Count == 0) throw new InvalidOperationException("سبد خالی را نمی‌توان به‌عنوان فاکتور باز ذخیره کرد.");
+        if (discountToman < 0) throw new ArgumentOutOfRangeException(nameof(discountToman), "تخفیف نمی‌تواند منفی باشد.");
+        if (existingId is not null && string.IsNullOrWhiteSpace(existingId))
+            throw new ArgumentException("شناسه سبد باز نمی‌تواند خالی باشد.", nameof(existingId));
         var id = existingId ?? Guid.NewGuid().ToString("N");
         var json = JsonSerializer.Serialize(lines.Select(x => new SavedLine(x.Variant.Id, x.Quantity)));
         using var db = database.OpenConnection();
@@ -68,8 +72,11 @@ public sealed class OpenCartService(PosDatabase database)
 
     public void Delete(string id)
     {
+        if (string.IsNullOrWhiteSpace(id))
+            throw new ArgumentException("شناسه سبد باز الزامی است.", nameof(id));
         using var db = database.OpenConnection(); using var tx = db.BeginTransaction();
-        using var cmd = db.CreateCommand(); cmd.Transaction = tx; cmd.CommandText = "DELETE FROM open_carts WHERE id=$id"; cmd.Parameters.AddWithValue("$id", id); cmd.ExecuteNonQuery();
+        using var cmd = db.CreateCommand(); cmd.Transaction = tx; cmd.CommandText = "DELETE FROM open_carts WHERE id=$id"; cmd.Parameters.AddWithValue("$id", id);
+        if (cmd.ExecuteNonQuery() == 0) { tx.Rollback(); return; }
         using var audit = db.CreateCommand(); audit.Transaction = tx; audit.CommandText = "INSERT INTO audit_log(actor,action,entity_type,entity_id) VALUES('local-operator','cart.resumed','open_cart',$id)"; audit.Parameters.AddWithValue("$id", id); audit.ExecuteNonQuery();
         tx.Commit();
     }

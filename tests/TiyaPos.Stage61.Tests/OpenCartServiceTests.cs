@@ -258,9 +258,169 @@ public sealed class OpenCartServiceTests
         });
     }
 
+    [Fact]
+    public void Save_rejects_null_lines_without_writes()
+    {
+        WithDatabase(database =>
+        {
+            var service = new OpenCartService(database);
+            Assert.Throws<ArgumentNullException>(() => service.Save(null!, 0));
+            Assert.Empty(service.ListOpen());
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='cart.saved'"));
+        });
+    }
+
+    [Fact]
+    public void Save_rejects_negative_discount_without_writes()
+    {
+        WithDatabase(database =>
+        {
+            SeedVariant(database, 1, 101, 5);
+            var service = new OpenCartService(database);
+            Assert.Throws<ArgumentOutOfRangeException>(() => service.Save([Line(1, 5, 1)], -1));
+            Assert.Empty(service.ListOpen());
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='cart.saved'"));
+        });
+    }
+
+    [Fact]
+    public void Save_rejects_blank_existing_id_without_writes()
+    {
+        WithDatabase(database =>
+        {
+            SeedVariant(database, 1, 101, 5);
+            var service = new OpenCartService(database);
+            Assert.Throws<ArgumentException>(() => service.Save([Line(1, 5, 1)], 0, "   "));
+            Assert.Empty(service.ListOpen());
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='cart.saved'"));
+        });
+    }
+
+    [Fact]
+    public void Save_rolls_back_new_cart_when_audit_insert_fails()
+    {
+        WithDatabase(database =>
+        {
+            SeedVariant(database, 1, 101, 5);
+            Execute(database, """
+                CREATE TRIGGER reject_cart_saved_audit
+                BEFORE INSERT ON audit_log
+                WHEN NEW.action='cart.saved'
+                BEGIN SELECT RAISE(ABORT, 'audit unavailable'); END;
+                """);
+            var service = new OpenCartService(database);
+            Assert.Throws<SqliteException>(() => service.Save([Line(1, 5, 1)], 0));
+            Assert.Empty(service.ListOpen());
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='cart.saved'"));
+        });
+    }
+
+    [Fact]
+    public void Save_rolls_back_update_and_preserves_existing_cart_when_audit_fails()
+    {
+        WithDatabase(database =>
+        {
+            SeedVariant(database, 1, 101, 5);
+            SeedVariant(database, 2, 102, 8);
+            var service = new OpenCartService(database);
+            var id = service.Save([Line(1, 5, 2)], 125, "cart-update-rollback");
+            Execute(database, """
+                CREATE TRIGGER reject_cart_saved_audit
+                BEFORE INSERT ON audit_log
+                WHEN NEW.action='cart.saved'
+                BEGIN SELECT RAISE(ABORT, 'audit unavailable'); END;
+                """);
+
+            Assert.Throws<SqliteException>(() => service.Save([Line(2, 8, 4)], 450, id));
+
+            var restored = Assert.IsType<(string Id, List<CartLine> Lines, long Discount)>(service.Load(id));
+            Assert.Equal(TestVariantId(1), restored.Lines.Single().Variant.Id);
+            Assert.Equal(2, restored.Lines.Single().Quantity);
+            Assert.Equal(125, restored.Discount);
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='cart.saved' AND entity_id=$id", ("$id", id)));
+        });
+    }
+
+    [Fact]
+    public void Delete_rejects_blank_id_without_audit()
+    {
+        WithDatabase(database =>
+        {
+            var service = new OpenCartService(database);
+            Assert.Throws<ArgumentException>(() => service.Delete(" "));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='cart.resumed'"));
+        });
+    }
+
+    [Fact]
+    public void Delete_missing_cart_does_not_create_resume_audit()
+    {
+        WithDatabase(database =>
+        {
+            var service = new OpenCartService(database);
+            service.Delete("missing-cart");
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='cart.resumed'"));
+        });
+    }
+
+    [Fact]
+    public void Delete_same_cart_twice_records_only_one_resume_audit()
+    {
+        WithDatabase(database =>
+        {
+            SeedVariant(database, 1, 101, 5);
+            var service = new OpenCartService(database);
+            var id = service.Save([Line(1, 5, 1)], 0);
+            service.Delete(id);
+            service.Delete(id);
+            Assert.Null(service.Load(id));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='cart.resumed' AND entity_id=$id", ("$id", id)));
+        });
+    }
+
+    [Fact]
+    public void Delete_rolls_back_cart_removal_when_audit_insert_fails()
+    {
+        WithDatabase(database =>
+        {
+            SeedVariant(database, 1, 101, 5);
+            var service = new OpenCartService(database);
+            var id = service.Save([Line(1, 5, 1)], 0);
+            Execute(database, """
+                CREATE TRIGGER reject_cart_resumed_audit
+                BEFORE INSERT ON audit_log
+                WHEN NEW.action='cart.resumed'
+                BEGIN SELECT RAISE(ABORT, 'audit unavailable'); END;
+                """);
+
+            Assert.Throws<SqliteException>(() => service.Delete(id));
+
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM open_carts WHERE id=$id", ("$id", id)));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='cart.resumed' AND entity_id=$id", ("$id", id)));
+        });
+    }
+
+    [Fact]
+    public void Load_uses_current_product_name_and_variant_sale_price()
+    {
+        WithDatabase(database =>
+        {
+            SeedVariant(database, 1, 101, 5);
+            var service = new OpenCartService(database);
+            var id = service.Save([Line(1, 5, 1)], 0);
+            Execute(database, $"UPDATE products SET name='نام به‌روزشده' WHERE id={TestProductId(101)}");
+            Execute(database, $"UPDATE variants SET sale_price_toman=2450 WHERE id={TestVariantId(1)}");
+
+            var loaded = Assert.IsType<(string Id, List<CartLine> Lines, long Discount)>(service.Load(id));
+            var line = Assert.Single(loaded.Lines);
+            Assert.Equal("نام به‌روزشده", line.Variant.Name);
+            Assert.Equal(2450, line.Variant.SalePriceToman);
+        });
+    }
+
     private static CartLine Line(long variantId, int stock, int quantity) => new()
     {
-        Variant = new ProductVariant(TestVariantId(variantId), TestProductId(101), $"محصول {variantId}", $"BAR-{TestVariantId(variantId)}", "M", "مشکی", 1000, stock),
+        Variant = new ProductVariant(TestVariantId(variantId), TestProductId(100 + variantId), $"محصول {variantId}", $"BAR-{TestVariantId(variantId)}", "M", "مشکی", 1000, stock),
         Quantity = quantity
     };
 
