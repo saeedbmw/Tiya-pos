@@ -58,10 +58,15 @@ internal static class Program
 
                     username.AsTextBox().Text = "stage60manager";
                     displayName.AsTextBox().Text = "Stage 60 UI Automation";
+                    const string testPassword = "Stage60!Automation#2026";
+                    // PasswordBox is not a standard text box. Select all before typing
+                    // so focus or retained text cannot append to either password.
                     password.Focus();
-                    Keyboard.Type("Stage60!Automation#2026");
+                    Keyboard.Press(FlaUI.Core.WindowsAPI.VirtualKeyShort.CONTROL, FlaUI.Core.WindowsAPI.VirtualKeyShort.KEY_A);
+                    Keyboard.Type(testPassword);
                     confirm.Focus();
-                    Keyboard.Type("Stage60!Automation#2026");
+                    Keyboard.Press(FlaUI.Core.WindowsAPI.VirtualKeyShort.CONTROL, FlaUI.Core.WindowsAPI.VirtualKeyShort.KEY_A);
+                    Keyboard.Type(testPassword);
                     submit.AsButton().Invoke();
 
                     // A click is not proof of successful bootstrap. Require the modal
