@@ -1652,7 +1652,6 @@ public sealed class Stage61DatabaseIntegrationTests
             Assert.Equal(invoice, statement[2].InvoiceNumber);
             Assert.Null(statement[0].InvoiceNumber);
             Assert.Null(statement[1].InvoiceNumber);
-            Assert.Single(service.GetStatement(customerId, 2));
             Assert.Equal(2, service.GetStatement(customerId, 2).Count);
         });
     }
