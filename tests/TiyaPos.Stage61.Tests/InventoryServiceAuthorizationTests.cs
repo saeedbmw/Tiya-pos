@@ -1131,6 +1131,221 @@ public sealed class InventoryServiceAuthorizationTests
         });
     }
 
+
+    [Fact]
+    public void Supplier_payment_rejects_zero_amount_without_writes()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+            var supplierId = service.AddSupplier("تأمین‌کننده مبلغ صفر", null, null);
+            service.ReceivePurchase(supplierId, "INV-PAY-ZERO", [new PurchaseLineInput(1, 1, 1000)], null, "pay-zero-setup");
+
+            Assert.Throws<InvalidOperationException>(() => service.RecordSupplierPayment(supplierId, 0, "نقدی", null, null, null, null));
+
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM supplier_payments"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM supplier_ledger WHERE entry_type='payment'"));
+            Assert.Equal(1000L, service.SupplierBalance(supplierId));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='supplier_payment_recorded'"));
+        });
+    }
+
+    [Fact]
+    public void Supplier_payment_rejects_negative_amount_without_writes()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+            var supplierId = service.AddSupplier("تأمین‌کننده مبلغ منفی", null, null);
+            service.ReceivePurchase(supplierId, "INV-PAY-NEG", [new PurchaseLineInput(1, 1, 1000)], null, "pay-negative-setup");
+
+            Assert.Throws<InvalidOperationException>(() => service.RecordSupplierPayment(supplierId, -1, "نقدی", null, null, null, null));
+
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM supplier_payments"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM supplier_ledger WHERE entry_type='payment'"));
+            Assert.Equal(1000L, service.SupplierBalance(supplierId));
+        });
+    }
+
+    [Fact]
+    public void Supplier_payment_rejects_unknown_method_without_writes()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+            var supplierId = service.AddSupplier("تأمین‌کننده روش نامعتبر", null, null);
+            service.ReceivePurchase(supplierId, "INV-PAY-METHOD", [new PurchaseLineInput(1, 1, 1000)], null, "pay-method-setup");
+
+            Assert.Throws<InvalidOperationException>(() => service.RecordSupplierPayment(supplierId, 100, "رمزارز", null, null, null, null));
+
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM supplier_payments"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM supplier_ledger WHERE entry_type='payment'"));
+            Assert.Equal(1000L, service.SupplierBalance(supplierId));
+        });
+    }
+
+    [Fact]
+    public void Supplier_check_payment_requires_reference_without_writes()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+            var supplierId = service.AddSupplier("تأمین‌کننده چک بدون شماره", null, null);
+            service.ReceivePurchase(supplierId, "INV-PAY-CHECK-REF", [new PurchaseLineInput(1, 1, 1000)], null, "pay-check-ref-setup");
+
+            Assert.Throws<InvalidOperationException>(() => service.RecordSupplierPayment(supplierId, 100, "چک", null, "1405/12/29", null, null));
+
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM supplier_payments"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM supplier_ledger WHERE entry_type='payment'"));
+            Assert.Equal(1000L, service.SupplierBalance(supplierId));
+        });
+    }
+
+    [Fact]
+    public void Supplier_check_payment_requires_due_date_without_writes()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+            var supplierId = service.AddSupplier("تأمین‌کننده چک بدون سررسید", null, null);
+            service.ReceivePurchase(supplierId, "INV-PAY-CHECK-DATE", [new PurchaseLineInput(1, 1, 1000)], null, "pay-check-date-setup");
+
+            Assert.Throws<InvalidOperationException>(() => service.RecordSupplierPayment(supplierId, 100, "چک", "CHK-100", null, null, null));
+
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM supplier_payments"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM supplier_ledger WHERE entry_type='payment'"));
+            Assert.Equal(1000L, service.SupplierBalance(supplierId));
+        });
+    }
+
+    [Fact]
+    public void Supplier_payment_rejects_amount_above_outstanding_balance_without_writes()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+            var supplierId = service.AddSupplier("تأمین‌کننده اضافه پرداخت", null, null);
+            service.ReceivePurchase(supplierId, "INV-PAY-OVER", [new PurchaseLineInput(1, 1, 1000)], null, "pay-over-setup");
+
+            Assert.Throws<InvalidOperationException>(() => service.RecordSupplierPayment(supplierId, 1001, "نقدی", null, null, null, null));
+
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM supplier_payments"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM supplier_ledger WHERE entry_type='payment'"));
+            Assert.Equal(1000L, service.SupplierBalance(supplierId));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='supplier_payment_recorded'"));
+        });
+    }
+
+    [Fact]
+    public void Supplier_payment_rejects_payment_for_unknown_supplier_without_writes()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+
+            Assert.Throws<InvalidOperationException>(() => service.RecordSupplierPayment(999999, 100, "نقدی", null, null, null, null));
+
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM supplier_payments"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM supplier_ledger WHERE entry_type='payment'"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='supplier_payment_recorded'"));
+        });
+    }
+
+    [Fact]
+    public void Supplier_payment_of_exact_outstanding_balance_clears_supplier_balance()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+            var supplierId = service.AddSupplier("تأمین‌کننده تسویه کامل", null, null);
+            service.ReceivePurchase(supplierId, "INV-PAY-EXACT", [new PurchaseLineInput(1, 2, 600)], null, "pay-exact-setup");
+
+            var paymentId = service.RecordSupplierPayment(supplierId, 1200, "نقدی", null, null, null, null);
+
+            Assert.True(paymentId > 0);
+            Assert.Equal(0L, service.SupplierBalance(supplierId));
+            Assert.Equal(1L, Scalar(database, $"SELECT COUNT(*) FROM supplier_payments WHERE id={paymentId} AND amount_toman=1200"));
+            Assert.Equal(1L, Scalar(database, $"SELECT COUNT(*) FROM supplier_ledger WHERE payment_id={paymentId} AND entry_type='payment' AND amount_toman=1200"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='supplier_payment_recorded'"));
+        });
+    }
+
+    [Fact]
+    public void Supplier_multiple_partial_payments_cannot_exceed_remaining_balance()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+            var supplierId = service.AddSupplier("تأمین‌کننده چند پرداخت", null, null);
+            service.ReceivePurchase(supplierId, "INV-PAY-PARTIAL", [new PurchaseLineInput(1, 2, 500)], null, "pay-partial-setup");
+
+            service.RecordSupplierPayment(supplierId, 400, "نقدی", null, null, null, null);
+            service.RecordSupplierPayment(supplierId, 300, "کارت‌به‌کارت", null, null, null, null);
+            Assert.Equal(300L, service.SupplierBalance(supplierId));
+
+            Assert.Throws<InvalidOperationException>(() => service.RecordSupplierPayment(supplierId, 301, "نقدی", null, null, null, null));
+
+            Assert.Equal(300L, service.SupplierBalance(supplierId));
+            Assert.Equal(2L, Scalar(database, "SELECT COUNT(*) FROM supplier_payments"));
+            Assert.Equal(2L, Scalar(database, "SELECT COUNT(*) FROM supplier_ledger WHERE entry_type='payment'"));
+            Assert.Equal(2L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='supplier_payment_recorded'"));
+        });
+    }
+
+    [Fact]
+    public void Supplier_check_payment_persists_check_details_and_issued_status()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+            var supplierId = service.AddSupplier("تأمین‌کننده چک معتبر", null, null);
+            service.ReceivePurchase(supplierId, "INV-PAY-CHECK-OK", [new PurchaseLineInput(1, 1, 900)], null, "pay-check-ok-setup");
+
+            var paymentId = service.RecordSupplierPayment(supplierId, 500, "چک", "CHK-STAGE61-001", "1405/12/29", "/checks/stage61-001.jpg", "چک بابت بخشی از بدهی");
+
+            Assert.Equal(1L, Scalar(database, $"SELECT COUNT(*) FROM supplier_payments WHERE id={paymentId} AND supplier_id={supplierId} AND amount_toman=500 AND method='چک' AND reference='CHK-STAGE61-001' AND check_due_date='1405/12/29' AND check_image_path='/checks/stage61-001.jpg' AND status='صادر_شده'"));
+            Assert.Equal(400L, service.SupplierBalance(supplierId));
+            Assert.Equal(1L, Scalar(database, $"SELECT COUNT(*) FROM supplier_ledger WHERE payment_id={paymentId} AND entry_type='payment' AND amount_toman=500"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='supplier_payment_recorded'"));
+        });
+    }
+
+    [Fact]
+    public void Supplier_card_transfer_payment_is_recorded_as_completed()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+            var supplierId = service.AddSupplier("تأمین‌کننده کارت", null, null);
+            service.ReceivePurchase(supplierId, "INV-PAY-CARD", [new PurchaseLineInput(1, 1, 800)], null, "pay-card-setup");
+
+            var paymentId = service.RecordSupplierPayment(supplierId, 300, "کارت‌به‌کارت", "TRX-STAGE61-001", null, null, "رسید کارت");
+
+            Assert.Equal(1L, Scalar(database, $"SELECT COUNT(*) FROM supplier_payments WHERE id={paymentId} AND method='کارت‌به‌کارت' AND reference='TRX-STAGE61-001' AND status='ثبت_شده'"));
+            Assert.Equal(500L, service.SupplierBalance(supplierId));
+            Assert.Equal(1L, Scalar(database, $"SELECT COUNT(*) FROM supplier_ledger WHERE payment_id={paymentId} AND entry_type='payment'"));
+        });
+    }
+
+    [Fact]
+    public void Supplier_payment_insert_failure_rolls_back_ledger_and_audit()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+            var supplierId = service.AddSupplier("تأمین‌کننده خطای ثبت پرداخت", null, null);
+            service.ReceivePurchase(supplierId, "INV-PAY-INSERT-FAIL", [new PurchaseLineInput(1, 1, 1000)], null, "pay-insert-fail-setup");
+            Execute(database, "CREATE TRIGGER reject_supplier_payment_insert BEFORE INSERT ON supplier_payments BEGIN SELECT RAISE(ABORT,'payment insert failure'); END");
+
+            Assert.Throws<SqliteException>(() => service.RecordSupplierPayment(supplierId, 500, "نقدی", null, null, null, null));
+
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM supplier_payments"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM supplier_ledger WHERE entry_type='payment'"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='supplier_payment_recorded'"));
+            Assert.Equal(1000L, service.SupplierBalance(supplierId));
+        });
+    }
+
     private static void WithDatabase(Action<PosDatabase, UserSession, UserSession> action)
     {
         var path = Path.Combine(Path.GetTempPath(), $"tiya-stage61-inventory-auth-{Guid.NewGuid():N}.db");
