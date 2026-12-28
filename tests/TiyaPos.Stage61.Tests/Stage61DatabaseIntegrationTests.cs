@@ -1442,6 +1442,82 @@ public sealed class Stage61DatabaseIntegrationTests
         });
     }
 
+
+    [Fact]
+    public void Concurrent_deposit_application_and_debt_payment_cannot_settle_the_same_debt_twice()
+    {
+        WithDatabase(database =>
+        {
+            var (_, customerId, shiftId) = CreateContext(database);
+            var manager = LoadSession(database, "qa-manager");
+            var variant = LoadVariant(database, 1);
+            Assert.True(variant.SalePriceToman >= 4);
+
+            new SalesService(database).CommitSale(
+                [new CartLine { Variant = variant }], 0,
+                [new PaymentAllocation("نسیه", variant.SalePriceToman, "store_credit")],
+                "stage61-concurrent-mixed-settlement-sale", customerId, shiftId, "qa-stage61");
+
+            var service = new CustomerService(database);
+            var settlementAmount = variant.SalePriceToman / 2 + 1;
+            service.AddDeposit(customerId, settlementAmount, "بیعانه برای رقابت تسویه",
+                "stage61-concurrent-mixed-settlement-fund", manager);
+
+            using var start = new ManualResetEventSlim(false);
+            Task<(string Operation, Exception? Error)> ApplyDepositConcurrently() => Task.Run(() =>
+            {
+                start.Wait();
+                try
+                {
+                    service.ApplyDepositToDebt(customerId, settlementAmount,
+                        "stage61-concurrent-mixed-settlement-apply", manager);
+                    return ("deposit_apply", (Exception?)null);
+                }
+                catch (Exception error)
+                {
+                    return ("deposit_apply", error);
+                }
+            });
+            Task<(string Operation, Exception? Error)> PayDebtConcurrently() => Task.Run(() =>
+            {
+                start.Wait();
+                try
+                {
+                    service.ReceiveDebtPayment(customerId, settlementAmount, "نقدی", "تسویه هم‌زمان",
+                        "stage61-concurrent-mixed-settlement-payment", manager);
+                    return ("payment", (Exception?)null);
+                }
+                catch (Exception error)
+                {
+                    return ("payment", error);
+                }
+            });
+
+            var apply = ApplyDepositConcurrently();
+            var payment = PayDebtConcurrently();
+            start.Set();
+            var results = Task.WhenAll(apply, payment).GetAwaiter().GetResult();
+
+            var winner = Assert.Single(results, result => result.Error is null);
+            var rejected = Assert.Single(results, result => result.Error is not null);
+            Assert.IsType<InvalidOperationException>(rejected.Error);
+            Assert.Contains("مانده بدهی", rejected.Error!.Message, StringComparison.Ordinal);
+
+            Assert.Equal(variant.SalePriceToman - settlementAmount, Scalar(database,
+                "SELECT SUM(CASE WHEN entry_type='debt' THEN amount_toman WHEN entry_type='payment' THEN -amount_toman ELSE 0 END) FROM customer_ledger WHERE customer_id=" + customerId + ";"));
+            Assert.Equal(winner.Operation == "deposit_apply" ? 0L : settlementAmount, Scalar(database,
+                "SELECT deposit_balance_toman FROM customers WHERE id=" + customerId + ";"));
+            Assert.Equal(winner.Operation == "deposit_apply" ? 1L : 0L, Scalar(database,
+                "SELECT COUNT(*) FROM customer_ledger WHERE customer_id=" + customerId + " AND entry_type='deposit_used';"));
+            Assert.Equal(1L, Scalar(database,
+                "SELECT COUNT(*) FROM customer_ledger WHERE customer_id=" + customerId + " AND entry_type='payment';"));
+            Assert.Equal(2L, Scalar(database,
+                "SELECT COUNT(*) FROM customer_operations WHERE customer_id=" + customerId + ";"));
+            Assert.Equal(1L, Scalar(database,
+                "SELECT COUNT(*) FROM audit_log WHERE entity_type='customer' AND action IN ('customer.deposit_apply','customer.payment');"));
+        });
+    }
+
     private static (long UserId, long CustomerId, long ShiftId) CreateContext(PosDatabase database)
     {
         using var db = database.OpenConnection();
