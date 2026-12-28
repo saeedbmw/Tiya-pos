@@ -45,8 +45,10 @@ jobs:
         run: |
           $results = Join-Path $PWD "artifacts/stage61-qa/test-results"
           New-Item -ItemType Directory -Force -Path $results | Out-Null
-          dotnet test ./tests/TiyaPos.Stage61.Tests/TiyaPos.Stage61.Tests.csproj --configuration Release --logger "trx;LogFileName=stage61-integration.trx" --results-directory $results
+          $testOutput = Join-Path $results "stage61-test-output.txt"
+          & dotnet test ./tests/TiyaPos.Stage61.Tests/TiyaPos.Stage61.Tests.csproj --configuration Release --verbosity normal --logger "trx;LogFileName=stage61-integration.trx" --results-directory $results 2>&1 | Tee-Object -FilePath $testOutput
           $testExitCode = $LASTEXITCODE
+          "dotnet test exit code: $testExitCode" | Add-Content -Path $testOutput
           if ($testExitCode -ne 0) { throw "Stage61 database/payment integration tests failed with exit code $testExitCode" }
       - uses: actions/upload-artifact@v4
         if: always() && github.ref == 'refs/heads/qa/stage60-build-fix'
