@@ -292,6 +292,44 @@ public sealed class Stage61DatabaseIntegrationTests
     }
 
     [Fact]
+    public void Concurrent_retries_with_the_same_operation_key_commit_one_sale_and_return_one_invoice()
+    {
+        WithDatabase(database =>
+        {
+            var (_, customerId, shiftId) = CreateContext(database);
+            var variant = LoadVariant(database, 1);
+            var sales = new SalesService(database);
+            var lines = new[] { new CartLine { Variant = variant } };
+            var payments = new[]
+            {
+                new PaymentAllocation("نقدی", variant.SalePriceToman, "cash")
+            };
+            const string operationKey = "stage61-concurrent-idempotency-001";
+            using var start = new ManualResetEventSlim(false);
+
+            Task<string> CommitConcurrently() => Task.Run(() =>
+            {
+                start.Wait();
+                return sales.CommitSale(lines, 0, payments, operationKey,
+                    customerId, shiftId, "qa-stage61");
+            });
+
+            var first = CommitConcurrently();
+            var second = CommitConcurrently();
+            start.Set();
+            var invoices = Task.WhenAll(first, second).GetAwaiter().GetResult();
+
+            Assert.Equal(invoices[0], invoices[1]);
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM sales WHERE operation_key='stage61-concurrent-idempotency-001';"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM sale_payments WHERE sale_id=(SELECT id FROM sales WHERE operation_key='stage61-concurrent-idempotency-001');"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM sale_lines WHERE sale_id=(SELECT id FROM sales WHERE operation_key='stage61-concurrent-idempotency-001');"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE reference_type='sale' AND reference_id=(SELECT id FROM sales WHERE operation_key='stage61-concurrent-idempotency-001');"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='sale.created' AND entity_id=(SELECT id FROM sales WHERE operation_key='stage61-concurrent-idempotency-001');"));
+            Assert.Equal((long)variant.StockQuantity - 1, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1;"));
+        });
+    }
+
+    [Fact]
     public void Store_credit_sales_without_an_active_customer_roll_back_every_persisted_change()
     {
         WithDatabase(database =>
