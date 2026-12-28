@@ -138,5 +138,17 @@ public sealed class ReportsService(PosDatabase database)
         using(var log=db.CreateCommand()){log.Transaction=tx;log.CommandText="INSERT INTO audit_log(actor,action,entity_type,entity_id,details_json) VALUES($u,'expense.created','expense',$id,$d)";log.Parameters.AddWithValue("$u",actor.Username);log.Parameters.AddWithValue("$id",expenseId.ToString());log.Parameters.AddWithValue("$d",System.Text.Json.JsonSerializer.Serialize(new{category,amount,paymentMethod,description}));log.ExecuteNonQuery();}tx.Commit();
     }
 
-    private static void RequireManager(UserSession actor){if(!actor.IsManager)throw new UnauthorizedAccessException("گزارش‌ها و اطلاعات مالی فقط برای مدیر مجاز است.");}
+    private void RequireManager(UserSession actor)
+    {
+        if (actor is null || !actor.IsManager || actor.UserId <= 0 || string.IsNullOrWhiteSpace(actor.Username))
+            throw new UnauthorizedAccessException("گزارش‌ها و اطلاعات مالی فقط برای مدیر فعال مجاز است.");
+
+        using var db = database.OpenConnection();
+        using var cmd = db.CreateCommand();
+        cmd.CommandText = "SELECT 1 FROM app_users WHERE id=$id AND username=$username COLLATE NOCASE AND role='manager' AND is_active=1";
+        cmd.Parameters.AddWithValue("$id", actor.UserId);
+        cmd.Parameters.AddWithValue("$username", actor.Username);
+        if (cmd.ExecuteScalar() is null)
+            throw new UnauthorizedAccessException("نشست مدیر معتبر یا فعال نیست.");
+    }
 }

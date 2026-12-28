@@ -352,6 +352,47 @@ public sealed class Stage61DatabaseIntegrationTests
     }
 
     [Fact]
+    public void All_financial_reports_and_expense_operations_require_a_persisted_active_manager()
+    {
+        WithDatabase(database =>
+        {
+            CreateContext(database);
+            var seller = LoadSession(database, "qa-stage61");
+            var manager = LoadSession(database, "qa-manager");
+            var reports = new ReportsService(database);
+            var today = DateOnly.FromDateTime(DateTime.UtcNow);
+
+            void AssertDenied(UserSession session)
+            {
+                Assert.Throws<UnauthorizedAccessException>(() => reports.GetSummary(today, today, session));
+                Assert.Throws<UnauthorizedAccessException>(() => reports.GetTopProducts(today, today, session));
+                Assert.Throws<UnauthorizedAccessException>(() => reports.GetPaymentBreakdown(today, today, session));
+                Assert.Throws<UnauthorizedAccessException>(() => reports.GetLowStock(session));
+                Assert.Throws<UnauthorizedAccessException>(() => reports.GetExpenses(today, today, session));
+                Assert.Throws<UnauthorizedAccessException>(() => reports.AddExpense(session, "امنیت", 1, "نقدی", "نباید ثبت شود"));
+            }
+
+            AssertDenied(seller);
+            AssertDenied(seller with { Role = "manager" });
+            AssertDenied(manager with { UserId = manager.UserId + 1000 });
+            AssertDenied(manager with { Username = "forged-manager" });
+
+            Assert.NotNull(reports.GetSummary(today, today, manager));
+            Assert.NotNull(reports.GetTopProducts(today, today, manager));
+            Assert.NotNull(reports.GetPaymentBreakdown(today, today, manager));
+            Assert.NotNull(reports.GetLowStock(manager));
+            Assert.NotNull(reports.GetExpenses(today, today, manager));
+            reports.AddExpense(manager, "آزمون امنیت", 25, "نقدی", "ثبت مجاز مدیر");
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM expenses WHERE category='آزمون امنیت';"));
+
+            Execute(database, "UPDATE app_users SET is_active=0 WHERE username='qa-manager';");
+            AssertDenied(manager);
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM expenses WHERE category='آزمون امنیت';"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='expense.created';"));
+        });
+    }
+
+    [Fact]
     public void Legacy_return_tables_are_backed_up_then_removed_in_dependency_order()
     {
         var root = Path.Combine(Path.GetTempPath(), $"tiya-stage61-legacy-{Guid.NewGuid():N}");
