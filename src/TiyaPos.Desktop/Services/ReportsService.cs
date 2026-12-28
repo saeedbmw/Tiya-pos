@@ -2,9 +2,11 @@ using Microsoft.Data.Sqlite;
 
 namespace TiyaPos.Services;
 
-public sealed record ReportSummary(long SalesCount, long GrossSales, long Discounts, long Returns,
-    long NetSales, long Cash, long Card, long Credit, long EstimatedCost, long EstimatedGrossProfit,
-    long Expenses, long EstimatedNetProfit, long InventoryValue, long CustomerDebt, long SupplierDebt);
+public sealed record ReportSummary(long SalesCount, long GrossSales, long Discounts,
+    long NetSales, long Cash, long Card, long Credit, long ProviderCredit,
+    long EstimatedCost, long EstimatedGrossProfit, long Expenses, long EstimatedNetProfit,
+    long InventoryValue, long CustomerDebt, long SupplierDebt);
+public sealed record PaymentBreakdownRow(string MethodId, string MethodGroup, string Title, long Amount);
 public sealed record RankedProduct(string Name, string Variant, long Quantity, long NetRevenue);
 public sealed record LowStockItem(string Name, string Size, string Color, int Stock, int Minimum);
 public sealed record ExpenseRow(long Id, string Category, long Amount, string PaymentMethod, string Description, DateTime CreatedAt);
@@ -21,14 +23,16 @@ public sealed class ReportsService(PosDatabase database)
         WITH period_sales AS (
           SELECT s.id,s.subtotal_toman,s.discount_toman,s.total_toman
           FROM sales s WHERE date(s.created_at)>=date($from) AND date(s.created_at)<date($to,'+1 day')
-        ), period_returns AS (
-          SELECT r.id,r.returned_value_toman FROM sales_returns r
-          WHERE date(r.created_at)>=date($from) AND date(r.created_at)<date($to,'+1 day')
+        ), payment_rows AS (
+          SELECT p.amount_toman,
+            COALESCE(pm.method_group, CASE p.method
+              WHEN 'نقدی' THEN 'cash' WHEN 'کارتخوان' THEN 'card'
+              WHEN 'نسیه' THEN 'store_credit' ELSE 'other' END) AS method_group
+          FROM sale_payments p
+          JOIN period_sales s ON s.id=p.sale_id
+          LEFT JOIN payment_methods pm ON pm.method_id=p.method_id
         ), cost_rows AS (
-          SELECT sl.quantity-COALESCE((SELECT SUM(rl.quantity) FROM sales_return_lines rl
-            JOIN sales_returns rr ON rr.id=rl.return_id WHERE rl.original_sale_line_id=sl.id
-            AND date(rr.created_at)>=date($from) AND date(rr.created_at)<date($to,'+1 day')),0) AS net_qty,
-            COALESCE(v.purchase_price_toman,0) AS unit_cost
+          SELECT sl.quantity AS net_qty,COALESCE(v.purchase_price_toman,0) AS unit_cost
           FROM sale_lines sl JOIN sales s ON s.id=sl.sale_id
           JOIN variants v ON v.id=sl.variant_id
           WHERE date(s.created_at)>=date($from) AND date(s.created_at)<date($to,'+1 day')
@@ -37,15 +41,13 @@ public sealed class ReportsService(PosDatabase database)
           (SELECT COUNT(*) FROM period_sales),
           COALESCE((SELECT SUM(subtotal_toman) FROM period_sales),0),
           COALESCE((SELECT SUM(discount_toman) FROM period_sales),0),
-          COALESCE((SELECT SUM(returned_value_toman) FROM period_returns),0),
-          COALESCE((SELECT SUM(total_toman) FROM period_sales),0)-COALESCE((SELECT SUM(returned_value_toman) FROM period_returns),0),
-          COALESCE((SELECT SUM(p.amount_toman) FROM sale_payments p JOIN period_sales s ON s.id=p.sale_id WHERE p.method='نقدی'),0),
-          COALESCE((SELECT SUM(p.amount_toman) FROM sale_payments p JOIN period_sales s ON s.id=p.sale_id WHERE p.method='کارتخوان'),0),
-          COALESCE((SELECT SUM(p.amount_toman) FROM sale_payments p JOIN period_sales s ON s.id=p.sale_id WHERE p.method='نسیه'),0),
-          COALESCE((SELECT SUM(CASE WHEN net_qty>0 THEN net_qty*unit_cost ELSE 0 END) FROM cost_rows),0),
-          COALESCE((SELECT SUM(CASE WHEN net_qty>0 THEN net_qty*(unit_cost*-1) ELSE 0 END) FROM cost_rows),0),
+          COALESCE((SELECT SUM(total_toman) FROM period_sales),0),
+          COALESCE((SELECT SUM(amount_toman) FROM payment_rows WHERE method_group='cash'),0),
+          COALESCE((SELECT SUM(amount_toman) FROM payment_rows WHERE method_group='card'),0),
+          COALESCE((SELECT SUM(amount_toman) FROM payment_rows WHERE method_group='store_credit'),0),
+          COALESCE((SELECT SUM(amount_toman) FROM payment_rows WHERE method_group='provider_credit'),0),
+          COALESCE((SELECT SUM(net_qty*unit_cost) FROM cost_rows WHERE net_qty>0),0),
           COALESCE((SELECT SUM(amount_toman) FROM expenses WHERE date(created_at)>=date($from) AND date(created_at)<date($to,'+1 day')),0),
-          0,
           COALESCE((SELECT SUM(stock_quantity*COALESCE(purchase_price_toman,0)) FROM variants WHERE is_active=1),0),
           COALESCE((SELECT SUM(CASE WHEN entry_type='debt' THEN amount_toman WHEN entry_type='payment' THEN -amount_toman ELSE 0 END) FROM customer_ledger),0),
           COALESCE((SELECT SUM(CASE WHEN entry_type='purchase' THEN amount_toman WHEN entry_type='payment' THEN -amount_toman ELSE 0 END) FROM supplier_ledger),0)
@@ -53,12 +55,13 @@ public sealed class ReportsService(PosDatabase database)
         cmd.Parameters.AddWithValue("$from", from.ToString("yyyy-MM-dd"));
         cmd.Parameters.AddWithValue("$to", to.ToString("yyyy-MM-dd"));
         using var r = cmd.ExecuteReader(); r.Read();
-        var salesCount=r.GetInt64(0); var gross=r.GetInt64(1); var discounts=r.GetInt64(2); var returns=r.GetInt64(3);
-        var net=r.GetInt64(4); var cash=r.GetInt64(5); var card=r.GetInt64(6); var credit=r.GetInt64(7);
-        var cost=r.GetInt64(8); var expenses=r.GetInt64(10);
+        var salesCount=r.GetInt64(0); var gross=r.GetInt64(1); var discounts=r.GetInt64(2);
+        var net=r.GetInt64(3); var cash=r.GetInt64(4); var card=r.GetInt64(5);
+        var credit=r.GetInt64(6); var providerCredit=r.GetInt64(7);
+        var cost=r.GetInt64(8); var expenses=r.GetInt64(9);
         var estimatedGross=net-cost; var estimatedNet=estimatedGross-expenses;
-        return new ReportSummary(salesCount,gross,discounts,returns,net,cash,card,credit,cost,estimatedGross,expenses,estimatedNet,
-            r.GetInt64(12),r.GetInt64(13),r.GetInt64(14));
+        return new ReportSummary(salesCount,gross,discounts,net,cash,card,credit,providerCredit,cost,estimatedGross,expenses,estimatedNet,
+            r.GetInt64(10),r.GetInt64(11),r.GetInt64(12));
     }
 
     public IReadOnlyList<RankedProduct> GetTopProducts(DateOnly from, DateOnly to, UserSession actor, int limit=10)
@@ -66,8 +69,7 @@ public sealed class ReportsService(PosDatabase database)
         RequireManager(actor); using var db=database.OpenConnection(); using var cmd=db.CreateCommand();
         cmd.CommandText="""
         SELECT sl.product_name_snapshot,COALESCE(sl.color_snapshot,'') || ' / ' || COALESCE(sl.size_snapshot,''),
-          SUM(sl.quantity-COALESCE((SELECT SUM(rl.quantity) FROM sales_return_lines rl JOIN sales_returns rr ON rr.id=rl.return_id WHERE rl.original_sale_line_id=sl.id AND date((SELECT created_at FROM sales_returns WHERE id=rl.return_id))>=date($from) AND date((SELECT created_at FROM sales_returns WHERE id=rl.return_id))<date($to,'+1 day')),0)),
-          SUM(sl.line_total_toman-COALESCE((SELECT SUM(rl.quantity*rl.unit_value_toman) FROM sales_return_lines rl WHERE rl.original_sale_line_id=sl.id AND date((SELECT created_at FROM sales_returns WHERE id=rl.return_id))>=date($from) AND date((SELECT created_at FROM sales_returns WHERE id=rl.return_id))<date($to,'+1 day')),0))
+          SUM(sl.quantity),SUM(sl.line_total_toman)
         FROM sale_lines sl JOIN sales s ON s.id=sl.sale_id
         WHERE date(s.created_at)>=date($from) AND date(s.created_at)<date($to,'+1 day')
         GROUP BY sl.variant_id,sl.product_name_snapshot,sl.color_snapshot,sl.size_snapshot
@@ -75,6 +77,37 @@ public sealed class ReportsService(PosDatabase database)
         """;
         cmd.Parameters.AddWithValue("$from",from.ToString("yyyy-MM-dd"));cmd.Parameters.AddWithValue("$to",to.ToString("yyyy-MM-dd"));cmd.Parameters.AddWithValue("$limit",Math.Clamp(limit,1,100));
         using var r=cmd.ExecuteReader();var rows=new List<RankedProduct>();while(r.Read())rows.Add(new(r.GetString(0),r.GetString(1),r.GetInt64(2),r.GetInt64(3)));return rows;
+    }
+
+    public IReadOnlyList<PaymentBreakdownRow> GetPaymentBreakdown(DateOnly from, DateOnly to, UserSession actor)
+    {
+        RequireManager(actor);
+        if (to < from) throw new ArgumentException("تاریخ پایان نمی‌تواند قبل از تاریخ شروع باشد.");
+        using var db = database.OpenConnection();
+        using var cmd = db.CreateCommand();
+        cmd.CommandText = """
+            SELECT COALESCE(p.method_id,'legacy:' || p.method),
+              COALESCE(pm.method_group, CASE p.method
+                WHEN 'نقدی' THEN 'cash' WHEN 'کارتخوان' THEN 'card'
+                WHEN 'نسیه' THEN 'store_credit' ELSE 'other' END),
+              p.method,SUM(p.amount_toman)
+            FROM sale_payments p
+            JOIN sales s ON s.id=p.sale_id
+            LEFT JOIN payment_methods pm ON pm.method_id=p.method_id
+            WHERE date(s.created_at)>=date($from) AND date(s.created_at)<date($to,'+1 day')
+            GROUP BY COALESCE(p.method_id,'legacy:' || p.method),
+              COALESCE(pm.method_group, CASE p.method
+                WHEN 'نقدی' THEN 'cash' WHEN 'کارتخوان' THEN 'card'
+                WHEN 'نسیه' THEN 'store_credit' ELSE 'other' END),p.method
+            ORDER BY 2,1,3
+            """;
+        cmd.Parameters.AddWithValue("$from", from.ToString("yyyy-MM-dd"));
+        cmd.Parameters.AddWithValue("$to", to.ToString("yyyy-MM-dd"));
+        using var reader = cmd.ExecuteReader();
+        var rows = new List<PaymentBreakdownRow>();
+        while (reader.Read())
+            rows.Add(new PaymentBreakdownRow(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetInt64(3)));
+        return rows;
     }
 
     public IReadOnlyList<LowStockItem> GetLowStock(UserSession actor)

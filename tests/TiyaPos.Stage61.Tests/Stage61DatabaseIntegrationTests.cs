@@ -188,6 +188,114 @@ public sealed class Stage61DatabaseIntegrationTests
         });
     }
 
+    [Fact]
+    public void Reports_run_on_fresh_database_and_group_provider_credit_by_stable_method_identity()
+    {
+        WithDatabase(database =>
+        {
+            var (_, customerId, shiftId) = CreateContext(database);
+            var registry = new PaymentMethodService(database);
+            var first = registry.AddProviderCreditMethod("دیجی‌پی گزارش", "qa-manager");
+            var second = registry.AddProviderCreditMethod("اسنپ‌پی گزارش", "qa-manager");
+            var variant = LoadVariant(database, 1);
+            Assert.True(variant.SalePriceToman > 3);
+            var allocations = new[]
+            {
+                new PaymentAllocation("نقدی", variant.SalePriceToman - 3, "cash"),
+                new PaymentAllocation(first.Title, 1, first.MethodId),
+                new PaymentAllocation(second.Title, 2, second.MethodId)
+            };
+            new SalesService(database).CommitSale(
+                [new CartLine { Variant = variant }], 0, allocations,
+                "stage61-report-provider-breakdown", customerId, shiftId, "qa-stage61");
+            registry.Rename(first.MethodId, "دیجی‌پی با عنوان جدید", "qa-manager");
+
+            var actor = new UserSession(0, "qa-manager", "QA Manager", "manager");
+            var reports = new ReportsService(database);
+            var today = DateOnly.FromDateTime(DateTime.UtcNow);
+            var summary = reports.GetSummary(today, today, actor);
+            Assert.Equal(3L, summary.ProviderCredit);
+            Assert.Equal(variant.SalePriceToman - 3, summary.Cash);
+            Assert.Equal(1L, reports.GetTopProducts(today, today, actor).Single().Quantity);
+
+            var breakdown = reports.GetPaymentBreakdown(today, today, actor);
+            Assert.Contains(breakdown, x => x.MethodId == first.MethodId && x.MethodGroup == "provider_credit"
+                && x.Title == first.Title && x.Amount == 1);
+            Assert.Contains(breakdown, x => x.MethodId == second.MethodId && x.MethodGroup == "provider_credit"
+                && x.Title == second.Title && x.Amount == 2);
+        });
+    }
+
+    [Fact]
+    public void Legacy_return_tables_are_backed_up_then_removed_in_dependency_order()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"tiya-stage61-legacy-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(root);
+        var path = Path.Combine(root, "legacy.db");
+        var previous = Environment.GetEnvironmentVariable("TIYA_DB_PATH");
+        try
+        {
+            Environment.SetEnvironmentVariable("TIYA_DB_PATH", path);
+            var connectionString = new SqliteConnectionStringBuilder
+            {
+                DataSource = path, ForeignKeys = true, Mode = SqliteOpenMode.ReadWriteCreate
+            }.ToString();
+            using (var legacy = new SqliteConnection(connectionString))
+            {
+                legacy.Open();
+                using var cmd = legacy.CreateCommand();
+                cmd.CommandText = """
+                    CREATE TABLE sales_returns(id INTEGER PRIMARY KEY);
+                    CREATE TABLE sales_return_lines(id INTEGER PRIMARY KEY, return_id INTEGER NOT NULL REFERENCES sales_returns(id));
+                    CREATE TABLE sales_exchange_lines(id INTEGER PRIMARY KEY, return_line_id INTEGER REFERENCES sales_return_lines(id));
+                    CREATE TABLE return_settlements(id INTEGER PRIMARY KEY, return_id INTEGER REFERENCES sales_returns(id));
+                    INSERT INTO sales_returns(id) VALUES(1);
+                    INSERT INTO sales_return_lines(id,return_id) VALUES(1,1);
+                    INSERT INTO sales_exchange_lines(id,return_line_id) VALUES(1,1);
+                    INSERT INTO return_settlements(id,return_id) VALUES(1,1);
+                    """;
+                cmd.ExecuteNonQuery();
+            }
+
+            var database = new PosDatabase();
+            database.Initialize();
+            using (var db = database.OpenConnection())
+            using (var cmd = db.CreateCommand())
+            {
+                foreach (var removed in new[] { "sales_returns", "sales_return_lines", "sales_exchange_lines", "return_settlements" })
+                {
+                    cmd.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name=$name";
+                    cmd.Parameters.Clear();
+                    cmd.Parameters.AddWithValue("$name", removed);
+                    Assert.Equal(0L, Convert.ToInt64(cmd.ExecuteScalar()));
+                }
+                cmd.CommandText = "PRAGMA integrity_check";
+                Assert.Equal("ok", Convert.ToString(cmd.ExecuteScalar()));
+                cmd.CommandText = "PRAGMA foreign_key_check";
+                using var fk = cmd.ExecuteReader();
+                Assert.False(fk.Read());
+            }
+
+            var backupDirectory = Path.Combine(root, "Backups");
+            var backups = Directory.GetFiles(backupDirectory, "TIYA_PRE_REMOVE_RETURNS_*.db");
+            Assert.Single(backups);
+            using var snapshot = new SqliteConnection(new SqliteConnectionStringBuilder
+            {
+                DataSource = backups[0], Mode = SqliteOpenMode.ReadOnly
+            }.ToString());
+            snapshot.Open();
+            using var snapshotCheck = snapshot.CreateCommand();
+            snapshotCheck.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('sales_returns','sales_return_lines','sales_exchange_lines','return_settlements')";
+            Assert.Equal(4L, Convert.ToInt64(snapshotCheck.ExecuteScalar()));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("TIYA_DB_PATH", previous);
+            SqliteConnection.ClearAllPools();
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        }
+    }
+
     private static (long UserId, long CustomerId, long ShiftId) CreateContext(PosDatabase database)
     {
         using var db = database.OpenConnection();

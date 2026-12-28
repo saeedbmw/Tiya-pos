@@ -260,6 +260,7 @@ public sealed class PosDatabase
             }
         }
         MigratePaymentSchemas(db);
+        MigrateRemovedReturnSchema(db);
         SeedPaymentMethods(db);
         SeedDemoData(db);
     }
@@ -302,6 +303,101 @@ public sealed class PosDatabase
     }
 
     
+
+    private static readonly string[] RemovedReturnTables =
+    [
+        "sales_returns", "sales_return_lines", "sales_exchange_lines", "return_settlements"
+    ];
+
+    private void MigrateRemovedReturnSchema(SqliteConnection db)
+    {
+        var existing = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        using (var list = db.CreateCommand())
+        {
+            list.CommandText = "SELECT name FROM sqlite_master WHERE type='table'";
+            using var reader = list.ExecuteReader();
+            while (reader.Read())
+            {
+                var name = reader.GetString(0);
+                if (RemovedReturnTables.Contains(name, StringComparer.OrdinalIgnoreCase)) existing.Add(name);
+            }
+        }
+        if (existing.Count == 0) return;
+
+        var allTables = new List<string>();
+        using (var list = db.CreateCommand())
+        {
+            list.CommandText = "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'";
+            using var reader = list.ExecuteReader();
+            while (reader.Read()) allTables.Add(reader.GetString(0));
+        }
+
+        var references = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var table in allTables)
+        {
+            using var foreignKeys = db.CreateCommand();
+            foreignKeys.CommandText = "PRAGMA foreign_key_list(" + table + ")";
+            using var reader = foreignKeys.ExecuteReader();
+            while (reader.Read())
+            {
+                var referencedTable = reader.GetString(2);
+                if (!existing.Contains(referencedTable)) continue;
+                if (!existing.Contains(table))
+                    throw new InvalidOperationException("حذف امن جداول مرجوعی متوقف شد؛ جدول " + table + " هنوز به " + referencedTable + " وابستگی خارجی دارد.");
+                if (!references.TryGetValue(table, out var targets))
+                    references[table] = targets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                targets.Add(referencedTable);
+            }
+        }
+
+        var remaining = new HashSet<string>(existing, StringComparer.OrdinalIgnoreCase);
+        var dropOrder = new List<string>();
+        while (remaining.Count > 0)
+        {
+            var leaf = remaining.FirstOrDefault(candidate =>
+                !remaining.Any(other => !string.Equals(other, candidate, StringComparison.OrdinalIgnoreCase)
+                    && references.TryGetValue(other, out var targets) && targets.Contains(candidate)));
+            if (leaf is null)
+                throw new InvalidOperationException("وابستگی میان جداول مرجوعی چرخه‌ای است؛ مهاجرت مخرب انجام نشد.");
+            dropOrder.Add(leaf);
+            remaining.Remove(leaf);
+        }
+
+        var backupDirectory = Path.Combine(Path.GetDirectoryName(DatabasePath)!, "Backups");
+        Directory.CreateDirectory(backupDirectory);
+        var backupPath = Path.Combine(backupDirectory, "TIYA_PRE_REMOVE_RETURNS_" + DateTime.Now.ToString("yyyyMMdd_HHmmss") + "_" + Guid.NewGuid().ToString("N") + ".db");
+        var systemActor = new UserSession(0, "system", "System", "manager");
+        new BackupService(this).CreateBackup(backupPath, systemActor, automatic: true);
+
+        using var tx = db.BeginTransaction();
+        foreach (var table in dropOrder)
+        {
+            using var drop = db.CreateCommand();
+            drop.Transaction = tx;
+            drop.CommandText = "DROP TABLE " + table;
+            drop.ExecuteNonQuery();
+        }
+        using (var check = db.CreateCommand())
+        {
+            check.Transaction = tx;
+            check.CommandText = "PRAGMA foreign_key_check";
+            using var reader = check.ExecuteReader();
+            if (reader.Read())
+                throw new InvalidOperationException("پس از پاک‌سازی جداول مرجوعی، بررسی کلیدهای خارجی ناموفق بود؛ تراکنش لغو شد.");
+        }
+        using (var audit = db.CreateCommand())
+        {
+            audit.Transaction = tx;
+            audit.CommandText = "INSERT INTO audit_log(actor,action,entity_type,entity_id,details_json) VALUES('system','database.legacy_returns_removed','database','stage61',$details)";
+            audit.Parameters.AddWithValue("$details", System.Text.Json.JsonSerializer.Serialize(new
+            {
+                removedTables = dropOrder, backupPath, migration = "stage61.remove-legacy-returns.v1"
+            }));
+            audit.ExecuteNonQuery();
+        }
+        tx.Commit();
+    }
+
     private static void SeedPaymentMethods(SqliteConnection db)
     {
         using var tx = db.BeginTransaction();
