@@ -225,6 +225,112 @@ public sealed class InventoryServiceAuthorizationTests
         });
     }
 
+
+    [Fact]
+    public void Supplier_payment_updates_balance_and_writes_audit_with_authenticated_actor()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+            var supplierId = service.AddSupplier("تأمین‌کننده پرداخت موفق", null, null);
+            service.ReceivePurchase(supplierId, "INV-PAY-001",
+                [new PurchaseLineInput(1, 2, 1000)], null, "supplier-payment-setup-success");
+
+            var paymentId = service.RecordSupplierPayment(supplierId, 750, "نقدی", null, null, null, "پرداخت آزمون");
+            Assert.True(paymentId > 0);
+            Assert.Equal(1250L, service.SupplierBalance(supplierId));
+            Assert.Equal(1L, Scalar(database, $"SELECT COUNT(*) FROM supplier_payments WHERE id={paymentId} AND supplier_id={supplierId} AND amount_toman=750 AND created_by='qa-manager'"));
+            Assert.Equal(1L, Scalar(database, $"SELECT COUNT(*) FROM supplier_ledger WHERE payment_id={paymentId} AND entry_type='payment' AND amount_toman=750 AND created_by='qa-manager'"));
+            Assert.Equal(1L, Scalar(database, $"SELECT COUNT(*) FROM audit_log WHERE actor='qa-manager' AND action='supplier_payment_recorded' AND entity_type='supplier' AND entity_id='{supplierId}'"));
+        });
+    }
+
+    [Fact]
+    public void Supplier_payment_and_ledger_roll_back_when_audit_insert_fails()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+            var supplierId = service.AddSupplier("تأمین‌کننده خطای ممیزی", null, null);
+            service.ReceivePurchase(supplierId, "INV-PAY-002",
+                [new PurchaseLineInput(1, 2, 1000)], null, "supplier-payment-setup-audit-failure");
+            Execute(database, "CREATE TRIGGER reject_supplier_payment_audit BEFORE INSERT ON audit_log WHEN NEW.action='supplier_payment_recorded' BEGIN SELECT RAISE(ABORT,'audit failure'); END");
+
+            Assert.Throws<SqliteException>(() => service.RecordSupplierPayment(supplierId, 500, "نقدی", null, null, null, null));
+
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM supplier_payments"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM supplier_ledger WHERE entry_type='payment'"));
+            Assert.Equal(2000L, service.SupplierBalance(supplierId));
+        });
+    }
+
+    [Fact]
+    public void Supplier_payment_rolls_back_when_supplier_ledger_insert_fails()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+            var supplierId = service.AddSupplier("تأمین‌کننده خطای دفتر", null, null);
+            service.ReceivePurchase(supplierId, "INV-PAY-003",
+                [new PurchaseLineInput(1, 2, 1000)], null, "supplier-payment-setup-ledger-failure");
+            Execute(database, "CREATE TRIGGER reject_supplier_payment_ledger BEFORE INSERT ON supplier_ledger WHEN NEW.entry_type='payment' BEGIN SELECT RAISE(ABORT,'ledger failure'); END");
+
+            Assert.Throws<SqliteException>(() => service.RecordSupplierPayment(supplierId, 500, "کارت‌به‌کارت", null, null, null, null));
+
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM supplier_payments"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM supplier_ledger WHERE entry_type='payment'"));
+            Assert.Equal(2000L, service.SupplierBalance(supplierId));
+        });
+    }
+
+    [Fact]
+    public void Purchase_receipt_replay_with_identical_payload_does_not_duplicate_stock_or_ledger()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+            var supplierId = service.AddSupplier("تأمین‌کننده رسید تکراری", null, null);
+            var stockBefore = Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1");
+            const string operationKey = "purchase-identical-replay-stage61";
+            var lines = new[] { new PurchaseLineInput(1, 2, 1200) };
+
+            var first = service.ReceivePurchase(supplierId, "INV-REPLAY-001", lines, "رسید تکرار", operationKey);
+            var replay = service.ReceivePurchase(supplierId, "INV-REPLAY-001", lines, "رسید تکرار", operationKey);
+
+            Assert.Equal(first, replay);
+            Assert.Equal(stockBefore + 2, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1"));
+            Assert.Equal(1L, Scalar(database, $"SELECT COUNT(*) FROM purchase_receipts WHERE id={first} AND operation_key='{operationKey}'"));
+            Assert.Equal(1L, Scalar(database, $"SELECT COUNT(*) FROM purchase_receipt_lines WHERE receipt_id={first}"));
+            Assert.Equal(1L, Scalar(database, $"SELECT COUNT(*) FROM stock_movements WHERE reference_type='purchase' AND reference_id={first}"));
+            Assert.Equal(1L, Scalar(database, $"SELECT COUNT(*) FROM supplier_ledger WHERE receipt_id={first} AND entry_type='purchase'"));
+            Assert.Equal(1L, Scalar(database, $"SELECT COUNT(*) FROM audit_log WHERE action='purchase_received' AND entity_id='{first}'"));
+        });
+    }
+
+    [Fact]
+    public void Purchase_receipt_rejects_reused_operation_key_with_changed_payload_without_side_effects()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+            var supplierId = service.AddSupplier("تأمین‌کننده کلید تکراری", null, null);
+            const string operationKey = "purchase-changed-replay-stage61";
+            service.ReceivePurchase(supplierId, "INV-REPLAY-002",
+                [new PurchaseLineInput(1, 2, 900)], "رسید اصلی", operationKey);
+            var stockAfterFirst = Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1");
+            var balanceAfterFirst = service.SupplierBalance(supplierId);
+
+            Assert.Throws<InvalidOperationException>(() => service.ReceivePurchase(supplierId, "INV-REPLAY-002",
+                [new PurchaseLineInput(1, 3, 900)], "رسید اصلی", operationKey));
+
+            Assert.Equal(stockAfterFirst, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1"));
+            Assert.Equal(balanceAfterFirst, service.SupplierBalance(supplierId));
+            Assert.Equal(1L, Scalar(database, $"SELECT COUNT(*) FROM purchase_receipts WHERE operation_key='{operationKey}'"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM purchase_receipt_lines WHERE receipt_id=(SELECT id FROM purchase_receipts WHERE operation_key='purchase-changed-replay-stage61')"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='purchase_received' AND entity_id=(SELECT CAST(id AS TEXT) FROM purchase_receipts WHERE operation_key='purchase-changed-replay-stage61')"));
+        });
+    }
+
     private static void WithDatabase(Action<PosDatabase, UserSession, UserSession> action)
     {
         var path = Path.Combine(Path.GetTempPath(), $"tiya-stage61-inventory-auth-{Guid.NewGuid():N}.db");
