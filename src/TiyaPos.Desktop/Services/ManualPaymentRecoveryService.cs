@@ -80,7 +80,8 @@ public sealed class ManualPaymentRecoveryService(PosDatabase database)
             current.CommandText = """
                 SELECT COUNT(*) FROM recovery_cache
                 WHERE cache_key=$key AND operation_type='sales-cart'
-                  AND payload_json=$payload AND updated_at=$updated
+                  AND payload_json=$payload
+                  AND strftime('%Y-%m-%d %H:%M:%f', updated_at)=$updated
                 """;
             current.Parameters.AddWithValue("$key", expectedSnapshot.CacheKey);
             current.Parameters.AddWithValue("$payload", expectedSnapshot.PayloadJson);
