@@ -1,10 +1,11 @@
 using System.IO;
+using System.Reflection;
 using System.Windows;
-using FlaUI.Core;
 using FlaUI.Core.AutomationElements;
-using FlaUI.Core.Input;
+using FlaUI.Core.Definitions;
 using FlaUI.UIA3;
 using TiyaPos;
+using TiyaPos.Configuration;
 using TiyaPos.Services;
 
 internal static class Program
@@ -15,124 +16,74 @@ internal static class Program
         var root = Path.Combine(Path.GetTempPath(), "tiya-stage61-wpf-uia-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
         Environment.SetEnvironmentVariable("TIYA_DB_PATH", Path.Combine(root, "smoke.db"));
-        Exception? automationFailure = null;
-
         try
         {
-            var application = new System.Windows.Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+            var app = new App { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+            app.InitializeComponent();
             var database = new PosDatabase();
             database.Initialize();
+            var auth = new AuthService(database);
+            SetAppProperty(nameof(App.Database), database);
+            SetAppProperty(nameof(App.Auth), auth);
+            SetAppProperty(nameof(App.Features), new FeatureProfile { DisplayName = "Stage61 WPF Smoke" });
 
-            var login = new LoginWindow(new AuthService(database)) { ShowBootstrap = true };
-            var dialogClosed = 0;
-            login.Closed += (_, _) => Interlocked.Exchange(ref dialogClosed, 1);
-            // Do not call Application.Shutdown from Window.Closed here: this harness
-            // drives ShowDialog directly without Application.Run, and explicit shutdown
-            // can keep the modal dispatcher alive after DialogResult has been set.
+            var manager = RunBootstrapLogin(auth);
+            Pass(1, "Initial manager can be created and authenticated through the real WPF bootstrap dialog.");
 
-            // FlaUI drives the actual WPF controls through Windows UI Automation while
-            // ShowDialog pumps the STA dispatcher on this Windows runner.
-            var automationTask = Task.Run(() =>
+            auth.CreateSeller(manager, "stage61seller", "Stage61 Seller", "Stage61Seller!2026");
+            var sellerLogin = auth.Authenticate("stage61seller", "Stage61Seller!2026");
+            if (sellerLogin.Status != LoginStatus.Success || sellerLogin.Session is null || sellerLogin.Session.IsManager)
+                throw new InvalidOperationException("The newly created seller could not authenticate with the seller role.");
+            Pass(3, "A manager-created seller account authenticates with the seller role.");
+
+            SetAppProperty(nameof(App.CurrentUser), manager);
+            RunMainWindowSmoke(app, "TIYA POS | مدیریت و فروش", window =>
             {
-                try
-                {
-                    using var automation = new UIA3Automation();
-                    var desktop = automation.GetDesktop();
-                    var deadline = DateTime.UtcNow.AddSeconds(25);
-                    FlaUI.Core.AutomationElements.AutomationElement? window = null;
-                    while (window is null && DateTime.UtcNow < deadline)
-                    {
-                        window = desktop.FindFirstChild(cf => cf.ByName("ورود به TIYA POS"));
-                        if (window is null) Thread.Sleep(250);
-                    }
-                    if (window is null) throw new TimeoutException("WPF LoginWindow did not appear in the Windows UI Automation tree.");
-
-                    var username = window.FindFirstDescendant(cf => cf.ByAutomationId("UsernameBox"))
-                        ?? throw new InvalidOperationException("UsernameBox was not exposed to UI Automation.");
-                    var displayName = window.FindFirstDescendant(cf => cf.ByAutomationId("DisplayNameBox"))
-                        ?? throw new InvalidOperationException("DisplayNameBox was not exposed to UI Automation.");
-                    var password = window.FindFirstDescendant(cf => cf.ByAutomationId("PasswordBox"))
-                        ?? throw new InvalidOperationException("PasswordBox was not exposed to UI Automation.");
-                    var confirm = window.FindFirstDescendant(cf => cf.ByAutomationId("ConfirmBox"))
-                        ?? throw new InvalidOperationException("ConfirmBox was not exposed to UI Automation.");
-                    var submit = window.FindFirstDescendant(cf => cf.ByAutomationId("SubmitButton"))
-                        ?? throw new InvalidOperationException("SubmitButton was not exposed to UI Automation.");
-
-                    username.AsTextBox().Text = "stage61manager";
-                    displayName.AsTextBox().Text = "Stage 61 UI Automation";
-                    const string testPassword = "Stage61!Automation#2026";
-                    // Set clipboard and focus on the WPF STA dispatcher; use the same
-                    // paste path for both protected controls. Never log password contents.
-                    foreach (var name in new[] { "PasswordBox", "ConfirmBox" })
-                    {
-                        var box = login.Dispatcher.Invoke(() =>
-                        {
-                            var control = (System.Windows.Controls.PasswordBox)login.FindName(name);
-                            control.Focus();
-                            control.SelectAll();
-                            System.Windows.Clipboard.SetText(testPassword);
-                            return control;
-                        });
-                        Keyboard.TypeSimultaneously(FlaUI.Core.WindowsAPI.VirtualKeyShort.CONTROL, FlaUI.Core.WindowsAPI.VirtualKeyShort.KEY_V);
-                        var deadlineInput = DateTime.UtcNow.AddSeconds(3);
-                        while (login.Dispatcher.Invoke(() => box.Password.Length) != testPassword.Length && DateTime.UtcNow < deadlineInput)
-                            Thread.Sleep(50);
-                        if (login.Dispatcher.Invoke(() => box.Password.Length) != testPassword.Length)
-                            throw new InvalidOperationException(name + " did not receive the expected password length.");
-                    }
-                    login.Dispatcher.Invoke(() => System.Windows.Clipboard.Clear());
-                    Console.WriteLine("INFO | Both protected inputs received the expected length.");
-                    submit.AsButton().Invoke();
-
-                    // A click is not proof of successful bootstrap. Require the modal
-                    // login window to disappear; otherwise report the UI validation text
-                    // and let the catch block close the window instead of hanging CI.
-                    var closeDeadline = DateTime.UtcNow.AddSeconds(12);
-                    FlaUI.Core.AutomationElements.AutomationElement? remainingWindow = window;
-                    do
-                    {
-                        if (Volatile.Read(ref dialogClosed) != 0) { remainingWindow = null; break; }
-                        // Do not issue a synchronous UIA tree query against a modal
-                        // window while its dispatcher may be closing. The WPF Closed
-                        // event is the authoritative lifetime signal for this known window.
-                        Thread.Sleep(100);
-                    } while (DateTime.UtcNow < closeDeadline);
-
-                    if (remainingWindow is not null)
-                    {
-                        var message = remainingWindow.FindFirstDescendant(cf => cf.ByAutomationId("MessageText"))?.AsLabel().Text;
-                        throw new InvalidOperationException(
-                            string.IsNullOrWhiteSpace(message)
-                                ? "The bootstrap dialog remained open after submit; no validation message was exposed."
-                                : "The bootstrap dialog remained open after submit: " + message);
-                    }
-
-                    Console.WriteLine("PASS | FlaUI submitted the initial-manager form and verified that the WPF dialog closed.");
-                }
-                catch (Exception ex)
-                {
-                    automationFailure = ex;
-                    Console.Error.WriteLine("FAIL | UI Automation worker: " + ex);
-                    try { if (Volatile.Read(ref dialogClosed) == 0) login.Dispatcher.BeginInvoke(() => login.Close()); } catch { }
-                }
+                RequireVisible(window, "InventoryButton");
+                RequireVisible(window, "UserManagementButton");
+                RequireVisible(window, "ReportsButton");
+                RequireVisible(window, "StoreSettingsButton");
+                RequireVisible(window, "BackupButton");
+                RequireNamed(window, "انتخاب کالا");
+                RequireNamed(window, "سبد خرید");
             });
+            Pass(2, "Manager main sales window opens; inventory, users, reports, settings and backup controls are visible.");
 
-            var dialogResult = login.ShowDialog();
-            Console.WriteLine("INFO | Modal dialog returned: " + dialogResult);
-            if (!automationTask.Wait(TimeSpan.FromSeconds(20)))
-                throw new TimeoutException("UI Automation worker did not finish after the login dialog closed.");
-            if (automationFailure is not null)
-                throw new InvalidOperationException("Windows UI Automation failed.", automationFailure);
-            if (dialogResult != true || login.AuthenticatedSession is null || !login.AuthenticatedSession.IsManager)
-                throw new InvalidOperationException("UI Automation did not complete initial manager creation and authentication.");
+            SetAppProperty(nameof(App.CurrentUser), sellerLogin.Session);
+            RunMainWindowSmoke(app, "TIYA POS | فروشنده", window =>
+            {
+                RequireAbsent(window, "InventoryButton");
+                RequireAbsent(window, "UserManagementButton");
+                RequireAbsent(window, "ReportsButton");
+                RequireAbsent(window, "StoreSettingsButton");
+                RequireAbsent(window, "BackupButton");
+                RequireNamed(window, "انتخاب کالا");
+                RequireNamed(window, "سبد خرید");
+            });
+            Pass(4, "Seller main sales window opens while all manager-only navigation controls are hidden.");
 
-            Console.WriteLine("PASS | WPF bootstrap flow created and authenticated the initial manager through real UI Automation.");
-            Console.WriteLine("SCOPE | Windows UI Automation of username, display name, password, confirmation, and submit controls. No physical payment terminal or printer was connected.");
+            RunMainWindowSmoke(app, "TIYA POS | فروشنده", window =>
+            {
+                var visibleText = window.FindAllDescendants(cf => cf.ByControlType(ControlType.Text))
+                    .Select(element => element.Name)
+                    .Where(name => !string.IsNullOrWhiteSpace(name))
+                    .ToArray();
+                var forbidden = visibleText.FirstOrDefault(name =>
+                    name.Contains("قیمت خرید", StringComparison.OrdinalIgnoreCase) ||
+                    name.Contains("سود", StringComparison.OrdinalIgnoreCase) ||
+                    name.Contains("زیان", StringComparison.OrdinalIgnoreCase));
+                if (forbidden is not null)
+                    throw new InvalidOperationException("Seller UI exposed a restricted financial label: " + forbidden);
+            });
+            Pass(5, "Seller-visible WPF text contains no purchase-price, profit or loss labels.");
+
+            Console.WriteLine("SUMMARY | 5/5 Stage61 WPF role and bootstrap checks passed.");
+            Console.WriteLine("SCOPE | Real Windows UI Automation of bootstrap, manager sales shell, seller sales shell and role-based navigation. No printer or physical payment terminal connected.");
             return 0;
         }
         catch (Exception ex)
         {
-            Console.Error.WriteLine("FAIL | WPF interactive UI Automation smoke: " + ex);
+            Console.Error.WriteLine("FAIL | Stage61 WPF interactive UI automation: " + ex);
             return 1;
         }
         finally
@@ -141,4 +92,131 @@ internal static class Program
             Environment.SetEnvironmentVariable("TIYA_DB_PATH", null);
         }
     }
+
+    private static UserSession RunBootstrapLogin(AuthService auth)
+    {
+        var login = new LoginWindow(auth) { ShowBootstrap = true };
+        var closed = 0;
+        login.Closed += (_, _) => Interlocked.Exchange(ref closed, 1);
+        Exception? failure = null;
+        var worker = Task.Run(() =>
+        {
+            try
+            {
+                using var automation = new UIA3Automation();
+                var window = WaitForWindow(automation, "ورود به TIYA POS", TimeSpan.FromSeconds(25));
+                var username = RequireDescendant(window, "UsernameBox");
+                var displayName = RequireDescendant(window, "DisplayNameBox");
+                var submit = RequireDescendant(window, "SubmitButton");
+                username.AsTextBox().Text = "stage61manager";
+                displayName.AsTextBox().Text = "Stage 61 UI Automation";
+                const string password = "Stage61!Automation#2026";
+                foreach (var name in new[] { "PasswordBox", "ConfirmBox" })
+                {
+                    var box = login.Dispatcher.Invoke(() =>
+                    {
+                        var control = (System.Windows.Controls.PasswordBox)login.FindName(name);
+                        control.Focus();
+                        control.SelectAll();
+                        Clipboard.SetText(password);
+                        return control;
+                    });
+                    FlaUI.Core.Input.Keyboard.TypeSimultaneously(
+                        FlaUI.Core.WindowsAPI.VirtualKeyShort.CONTROL,
+                        FlaUI.Core.WindowsAPI.VirtualKeyShort.KEY_V);
+                    var deadline = DateTime.UtcNow.AddSeconds(3);
+                    while (login.Dispatcher.Invoke(() => box.Password.Length) != password.Length && DateTime.UtcNow < deadline)
+                        Thread.Sleep(50);
+                    if (login.Dispatcher.Invoke(() => box.Password.Length) != password.Length)
+                        throw new InvalidOperationException(name + " did not receive the expected password length.");
+                }
+                login.Dispatcher.Invoke(Clipboard.Clear);
+                submit.AsButton().Invoke();
+                var closeDeadline = DateTime.UtcNow.AddSeconds(12);
+                while (Volatile.Read(ref closed) == 0 && DateTime.UtcNow < closeDeadline) Thread.Sleep(100);
+                if (Volatile.Read(ref closed) == 0)
+                {
+                    var message = window.FindFirstDescendant(cf => cf.ByAutomationId("MessageText"))?.AsLabel().Text;
+                    throw new InvalidOperationException("Bootstrap dialog remained open: " + (message ?? "no validation message"));
+                }
+            }
+            catch (Exception ex)
+            {
+                failure = ex;
+                try { if (Volatile.Read(ref closed) == 0) login.Dispatcher.BeginInvoke(() => login.Close()); } catch { }
+            }
+        });
+        var result = login.ShowDialog();
+        if (!worker.Wait(TimeSpan.FromSeconds(20))) throw new TimeoutException("Bootstrap UI Automation worker did not finish.");
+        if (failure is not null) throw new InvalidOperationException("Bootstrap UI Automation failed.", failure);
+        if (result != true || login.AuthenticatedSession is null || !login.AuthenticatedSession.IsManager)
+            throw new InvalidOperationException("Initial manager was not authenticated by the WPF bootstrap dialog.");
+        return login.AuthenticatedSession;
+    }
+
+    private static void RunMainWindowSmoke(Application app, string expectedTitle, Action<AutomationElement> assertions)
+    {
+        var window = new MainWindow();
+        app.MainWindow = window;
+        Exception? failure = null;
+        var worker = Task.Run(() =>
+        {
+            try
+            {
+                using var automation = new UIA3Automation();
+                var ui = WaitForWindow(automation, expectedTitle, TimeSpan.FromSeconds(20));
+                assertions(ui);
+            }
+            catch (Exception ex) { failure = ex; }
+            finally { try { window.Dispatcher.BeginInvoke(() => window.Close()); } catch { } }
+        });
+        window.ShowDialog();
+        if (!worker.Wait(TimeSpan.FromSeconds(20))) throw new TimeoutException("MainWindow UI Automation worker did not finish.");
+        if (failure is not null) throw new InvalidOperationException("MainWindow UI Automation failed for " + expectedTitle, failure);
+    }
+
+    private static AutomationElement WaitForWindow(UIA3Automation automation, string title, TimeSpan timeout)
+    {
+        var desktop = automation.GetDesktop();
+        var deadline = DateTime.UtcNow + timeout;
+        while (DateTime.UtcNow < deadline)
+        {
+            var window = desktop.FindFirstChild(cf => cf.ByName(title));
+            if (window is not null) return window;
+            Thread.Sleep(200);
+        }
+        throw new TimeoutException("WPF window did not appear in UI Automation: " + title);
+    }
+
+    private static AutomationElement RequireDescendant(AutomationElement window, string automationId) =>
+        window.FindFirstDescendant(cf => cf.ByAutomationId(automationId))
+        ?? throw new InvalidOperationException("Required WPF control is missing from UI Automation: " + automationId);
+
+    private static void RequireVisible(AutomationElement window, string automationId)
+    {
+        var element = RequireDescendant(window, automationId);
+        if (element.IsOffscreen) throw new InvalidOperationException("Manager control is off-screen: " + automationId);
+    }
+
+    private static void RequireAbsent(AutomationElement window, string automationId)
+    {
+        if (window.FindFirstDescendant(cf => cf.ByAutomationId(automationId)) is not null)
+            throw new InvalidOperationException("Seller can see manager-only control: " + automationId);
+    }
+
+    private static void RequireNamed(AutomationElement window, string name)
+    {
+        if (window.FindFirstDescendant(cf => cf.ByName(name)) is null)
+            throw new InvalidOperationException("Expected sales UI element is missing: " + name);
+    }
+
+    private static void SetAppProperty(string name, object value)
+    {
+        var property = typeof(App).GetProperty(name, BindingFlags.Public | BindingFlags.Static)
+            ?? throw new MissingMemberException(typeof(App).FullName, name);
+        property.SetValue(null, value);
+    }
+
+    private static void Pass(int number, string message) =>
+        Console.WriteLine($"PASS {number}/5 | {message}");
 }
