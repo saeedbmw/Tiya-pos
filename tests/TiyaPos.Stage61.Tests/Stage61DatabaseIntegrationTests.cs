@@ -432,6 +432,63 @@ public sealed class Stage61DatabaseIntegrationTests
     }
 
     [Fact]
+    public void Customer_financial_operations_reject_invalid_inputs_without_side_effects()
+    {
+        WithDatabase(database =>
+        {
+            var (_, customerId, shiftId) = CreateContext(database);
+            var manager = LoadSession(database, "qa-manager");
+            var variant = LoadVariant(database, 1);
+            new SalesService(database).CommitSale(
+                [new CartLine { Variant = variant }], 0,
+                [new PaymentAllocation("نسیه", variant.SalePriceToman, "store_credit")],
+                "stage61-customer-invalid-input-sale", customerId, shiftId, "qa-stage61");
+
+            var service = new CustomerService(database);
+            Assert.Throws<InvalidOperationException>(() =>
+                service.ReceiveDebtPayment(customerId, 1, "روش نامعتبر", null, "stage61-invalid-method", manager));
+            Assert.Throws<InvalidOperationException>(() =>
+                service.ReceiveDebtPayment(customerId, 0, "نقدی", null, "stage61-invalid-zero-payment", manager));
+            Assert.Throws<InvalidOperationException>(() =>
+                service.ReceiveDebtPayment(customerId, variant.SalePriceToman + 1, "نقدی", null, "stage61-invalid-overpayment", manager));
+            Assert.Throws<InvalidOperationException>(() =>
+                service.AddDeposit(customerId, 0, null, "stage61-invalid-zero-deposit", manager));
+            Assert.Throws<InvalidOperationException>(() =>
+                service.AddDeposit(customerId, 1, null, " ", manager));
+            Assert.Throws<InvalidOperationException>(() =>
+                service.AddDeposit(customerId, 1, new string('x', 501), "stage61-invalid-long-note", manager));
+            Assert.Throws<InvalidOperationException>(() =>
+                service.AddDeposit(customerId + 9999, 1, null, "stage61-invalid-customer", manager));
+
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM customer_operations;"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM customer_ledger WHERE customer_id=" + customerId + ";"));
+            Assert.Equal(0L, Scalar(database, "SELECT deposit_balance_toman FROM customers WHERE id=" + customerId + ";"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE entity_type='customer';"));
+        });
+    }
+
+    [Fact]
+    public void Customer_deposit_overflow_is_rejected_without_partial_ledger_or_audit_writes()
+    {
+        WithDatabase(database =>
+        {
+            var (_, customerId, _) = CreateContext(database);
+            var manager = LoadSession(database, "qa-manager");
+            Execute(database, "UPDATE customers SET deposit_balance_toman=9223372036854775807 WHERE id=" + customerId + ";");
+
+            var service = new CustomerService(database);
+            Assert.Throws<InvalidOperationException>(() =>
+                service.AddDeposit(customerId, 1, "افزایش بیش از ظرفیت", "stage61-deposit-overflow", manager));
+
+            Assert.Equal(9223372036854775807L, Scalar(database,
+                "SELECT deposit_balance_toman FROM customers WHERE id=" + customerId + ";"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM customer_operations;"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM customer_ledger;"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE entity_type='customer';"));
+        });
+    }
+
+    [Fact]
     public void Customer_debt_payment_replay_is_idempotent_and_rejects_reused_key_with_different_context()
     {
         WithDatabase(database =>
