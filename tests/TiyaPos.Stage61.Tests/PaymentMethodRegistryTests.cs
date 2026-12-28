@@ -129,7 +129,15 @@ public sealed class PaymentMethodRegistryTests
         try
         {
             Environment.SetEnvironmentVariable("TIYA_DB_PATH", path);
-            var database = new PosDatabase(); database.Initialize(); action(database);
+            var database = new PosDatabase();
+            database.Initialize();
+            using (var db = database.OpenConnection())
+            using (var manager = db.CreateCommand())
+            {
+                manager.CommandText = "INSERT INTO app_users(username,display_name,password_hash,role,is_active) VALUES('manager-test','QA Manager','qa-only','manager',1);";
+                manager.ExecuteNonQuery();
+            }
+            action(database);
         }
         finally
         {
