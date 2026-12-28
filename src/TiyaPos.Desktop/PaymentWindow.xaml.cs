@@ -41,33 +41,67 @@ public partial class PaymentWindow : Window
         amount = 0;
         if (string.IsNullOrWhiteSpace(input)) return true;
 
-        var digits = new List<char>(input.Length);
-        foreach (var source in input)
-        {
-            if (char.IsWhiteSpace(source) || source is ',' or '\u066C') continue;
+        var value = input.Trim();
+        var hasAsciiSeparator = value.Contains(',');
+        var hasArabicSeparator = value.Contains('\u066C');
+        if (hasAsciiSeparator && hasArabicSeparator) return false;
 
-            var value = source switch
+        var separator = hasAsciiSeparator ? ',' : hasArabicSeparator ? '\u066C' : '\0';
+        var groups = separator == '\0' ? new[] { value } : value.Split(separator);
+        if (groups.Length > 1 && (groups[0].Length is < 1 or > 3 ||
+            groups.Skip(1).Any(group => group.Length != 3))) return false;
+
+        var digits = new List<char>(value.Length);
+        foreach (var group in groups)
+        foreach (var source in group)
+        {
+            var digit = source switch
             {
                 >= '\u06F0' and <= '\u06F9' => (char)('0' + source - '\u06F0'),
                 >= '\u0660' and <= '\u0669' => (char)('0' + source - '\u0660'),
                 _ => source
             };
-            if (value is < '0' or > '9') return false;
-            digits.Add(value);
+            if (digit is < '0' or > '9') return false;
+            digits.Add(digit);
         }
 
         return digits.Count > 0 &&
             long.TryParse(new string(digits.ToArray()), NumberStyles.None, CultureInfo.InvariantCulture, out amount);
     }
 
+    internal static bool TrySumAmounts(IEnumerable<long> amounts, out long total)
+    {
+        total = 0;
+        try
+        {
+            foreach (var amount in amounts) total = checked(total + amount);
+            return true;
+        }
+        catch (OverflowException)
+        {
+            total = 0;
+            return false;
+        }
+    }
+
     private void UpdateAllocated()
     {
-        if (_rows.Any(x => !TryParseAmount(x.Amount.Text, out _)))
+        var amounts = new List<long>(_rows.Count);
+        foreach (var row in _rows)
         {
-            AllocatedText.Text = "مبلغ نامعتبر";
+            if (!TryParseAmount(row.Amount.Text, out var amount))
+            {
+                AllocatedText.Text = "مبلغ نامعتبر";
+                return;
+            }
+            amounts.Add(amount);
+        }
+        if (!TrySumAmounts(amounts, out var total))
+        {
+            AllocatedText.Text = "مجموع مبالغ خارج از محدوده مجاز";
             return;
         }
-        AllocatedText.Text = $"{Money(_rows.Sum(x => { TryParseAmount(x.Amount.Text, out var amount); return amount; }))} تومان";
+        AllocatedText.Text = $"{Money(total)} تومان";
     }
 
     private void Confirm_Click(object sender, RoutedEventArgs e)
@@ -84,7 +118,12 @@ public partial class PaymentWindow : Window
             }
             if (amount > 0) values.Add(new PaymentAllocation(row.Method.Title, amount, row.Method.MethodId));
         }
-        var sum = values.Sum(x => x.AmountToman);
+        if (!TrySumAmounts(values.Select(x => x.AmountToman), out var sum))
+        {
+            MessageBox.Show("مجموع مبالغ از محدوده مجاز بیشتر است.", "کنترل پرداخت",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
         if (sum != _total)
         {
             MessageBox.Show($"مجموع روش‌های پرداخت باید دقیقاً برابر مبلغ فاکتور باشد.\nاختلاف: {Money(Math.Abs(_total - sum))} تومان",

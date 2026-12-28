@@ -140,9 +140,31 @@ public sealed class PaymentMethodRegistryTests
     [InlineData("abc")]
     [InlineData("1٬2x")]
     [InlineData("٬")]
+    [InlineData("1,2")]
+    [InlineData("12,34")]
+    [InlineData("1234,567")]
+    [InlineData("1,,234")]
+    [InlineData(",123")]
+    [InlineData("1,234٬567")]
+    [InlineData("1 234")]
     public void Payment_amount_parser_rejects_invalid_or_ambiguous_values(string input)
     {
         Assert.False(PaymentWindow.TryParseAmount(input, out _));
+    }
+
+    [Fact]
+    public void Payment_amount_parser_rejects_values_outside_int64_range()
+    {
+        Assert.False(PaymentWindow.TryParseAmount("۹۲۲۳۳۷۲۰۳۶۸۵۴۷۷۵۸۰۸", out _));
+    }
+
+    [Fact]
+    public void Payment_amount_sum_detects_overflow_without_throwing()
+    {
+        Assert.False(PaymentWindow.TrySumAmounts(new[] { long.MaxValue, 1L }, out var total));
+        Assert.Equal(0L, total);
+        Assert.True(PaymentWindow.TrySumAmounts(new[] { 123L, 456L }, out total));
+        Assert.Equal(579L, total);
     }
 
     private static UserSession ManagerSession(PosDatabase database)
