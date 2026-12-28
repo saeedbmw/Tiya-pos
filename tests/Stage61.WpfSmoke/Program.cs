@@ -279,25 +279,45 @@ internal static class Program
                 var ui = WaitForWindow(automation, expectedTitle, TimeSpan.FromSeconds(20));
                 assertions(ui, automation);
                 Trace("PASS | UIA assertions completed for " + expectedTitle);
+                Trace("DIAG | UIA worker leaving automation scope for " + expectedTitle);
             }
             catch (Exception ex)
             {
                 failure = ex;
                 Console.Error.WriteLine("FAIL | MainWindow UIA worker: " + ex);
             }
-            finally { try { window.Dispatcher.BeginInvoke(new Action(window.Close), DispatcherPriority.Send); } catch { } }
+            finally
+            {
+                Trace("DIAG | UIA worker entered finally for " + expectedTitle);
+                try
+                {
+                    var closeOperation = window.Dispatcher.BeginInvoke(new Action(() =>
+                    {
+                        Trace("DIAG | MainWindow close callback entered for " + expectedTitle);
+                        window.Close();
+                        Trace("DIAG | MainWindow close callback returned for " + expectedTitle);
+                    }), DispatcherPriority.Send);
+                    Trace("DIAG | MainWindow close callback queued; dispatcher operation=" + closeOperation.Status);
+                }
+                catch (Exception closeError) { Console.Error.WriteLine("DIAG | Could not queue MainWindow close: " + closeError); }
+            }
         });
         var watchdog = new DispatcherTimer { Interval = TimeSpan.FromSeconds(60) };
         watchdog.Tick += (_, _) =>
         {
             watchdog.Stop();
+            Trace("DIAG | MainWindow watchdog fired for " + expectedTitle);
             failure ??= new TimeoutException("MainWindow watchdog closed a stalled UI automation session: " + expectedTitle);
-            try { window.Close(); } catch { }
+            try { window.Close(); } catch (Exception closeError) { Console.Error.WriteLine("DIAG | Watchdog close failed: " + closeError); }
         };
         watchdog.Start();
+        Trace("DIAG | Entering MainWindow.ShowDialog for " + expectedTitle);
         window.ShowDialog();
+        Trace("DIAG | MainWindow.ShowDialog returned for " + expectedTitle);
         watchdog.Stop();
+        Trace("DIAG | Waiting for UIA worker completion for " + expectedTitle + "; task status=" + worker.Status);
         if (!worker.Wait(TimeSpan.FromSeconds(20))) throw new TimeoutException("MainWindow UIA worker did not finish for " + expectedTitle);
+        Trace("DIAG | UIA worker completed for " + expectedTitle);
         if (failure is not null) throw new InvalidOperationException("MainWindow UI Automation failed for " + expectedTitle, failure);
     }
 
