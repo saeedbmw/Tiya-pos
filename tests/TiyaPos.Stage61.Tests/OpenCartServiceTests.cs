@@ -7,6 +7,14 @@ namespace TiyaPos.Stage61.Tests;
 
 public sealed class OpenCartServiceTests
 {
+    // PosDatabase.Initialize seeds demo rows with low IDs; keep fixture identities isolated.
+    private const long VariantIdOffset = 1_000_000;
+    private const long ProductIdOffset = 2_000_000;
+    private static long TestVariantId(long id) => VariantIdOffset + id;
+    private static long TestProductId(long id) => ProductIdOffset + id;
+    private static string CartJson(long variantId, int quantity)
+        => $"[{{\"VariantId\":{TestVariantId(variantId)},\"Quantity\":{quantity}}}]";
+
     [Fact]
     public void Save_rejects_empty_cart_without_persisting_or_auditing()
     {
@@ -55,7 +63,7 @@ public sealed class OpenCartServiceTests
             Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM open_carts WHERE id=$id", ("$id", id)));
             Assert.Equal(2L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='cart.saved' AND entity_id=$id", ("$id", id)));
             var loaded = Assert.IsType<(string Id, List<CartLine> Lines, long Discount)>(service.Load(id));
-            Assert.Equal(2, loaded.Lines.Single().Variant.Id);
+            Assert.Equal(TestVariantId(2), loaded.Lines.Single().Variant.Id);
             Assert.Equal(3, loaded.Lines.Single().Quantity);
             Assert.Equal(275, loaded.Discount);
         });
@@ -111,7 +119,7 @@ public sealed class OpenCartServiceTests
 
             Assert.Equal(id, loaded.Id);
             var line = Assert.Single(loaded.Lines);
-            Assert.Equal(1, line.Variant.Id);
+            Assert.Equal(TestVariantId(1), line.Variant.Id);
             Assert.Equal(4, line.Quantity);
             Assert.Equal(700, loaded.Discount);
         });
@@ -152,7 +160,7 @@ public sealed class OpenCartServiceTests
         WithDatabase(database =>
         {
             SeedVariant(database, 1, 101, 2);
-            InsertOpenCart(database, "cart-overstock", "[{\"VariantId\":1,\"Quantity\":7}]", 0);
+            InsertOpenCart(database, "cart-overstock", CartJson(1, 7), 0);
 
             var loaded = new OpenCartService(database).Load("cart-overstock");
 
@@ -167,8 +175,8 @@ public sealed class OpenCartServiceTests
         WithDatabase(database =>
         {
             SeedVariant(database, 1, 101, 5);
-            Execute(database, "UPDATE variants SET is_active=0 WHERE id=1");
-            InsertOpenCart(database, "cart-inactive-variant", "[{\"VariantId\":1,\"Quantity\":1}]", 0);
+            Execute(database, $"UPDATE variants SET is_active=0 WHERE id={TestVariantId(1)}");
+            InsertOpenCart(database, "cart-inactive-variant", CartJson(1, 1), 0);
 
             var loaded = new OpenCartService(database).Load("cart-inactive-variant");
 
@@ -183,8 +191,8 @@ public sealed class OpenCartServiceTests
         WithDatabase(database =>
         {
             SeedVariant(database, 1, 101, 5);
-            Execute(database, "UPDATE products SET is_active=0 WHERE id=101");
-            InsertOpenCart(database, "cart-inactive-product", "[{\"VariantId\":1,\"Quantity\":1}]", 0);
+            Execute(database, $"UPDATE products SET is_active=0 WHERE id={TestProductId(101)}");
+            InsertOpenCart(database, "cart-inactive-product", CartJson(1, 1), 0);
 
             var loaded = new OpenCartService(database).Load("cart-inactive-product");
 
@@ -199,7 +207,7 @@ public sealed class OpenCartServiceTests
         WithDatabase(database =>
         {
             SeedVariant(database, 1, 101, 0);
-            InsertOpenCart(database, "cart-no-stock", "[{\"VariantId\":1,\"Quantity\":1}]", 0);
+            InsertOpenCart(database, "cart-no-stock", CartJson(1, 1), 0);
 
             var loaded = new OpenCartService(database).Load("cart-no-stock");
 
@@ -252,12 +260,14 @@ public sealed class OpenCartServiceTests
 
     private static CartLine Line(long variantId, int stock, int quantity) => new()
     {
-        Variant = new ProductVariant(variantId, 101, $"محصول {variantId}", $"BAR-{variantId}", "M", "مشکی", 1000, stock),
+        Variant = new ProductVariant(TestVariantId(variantId), TestProductId(101), $"محصول {variantId}", $"BAR-{TestVariantId(variantId)}", "M", "مشکی", 1000, stock),
         Quantity = quantity
     };
 
     private static void SeedVariant(PosDatabase database, long variantId, long productId, int stock)
     {
+        variantId = TestVariantId(variantId);
+        productId = TestProductId(productId);
         using var db = database.OpenConnection();
         using var tx = db.BeginTransaction();
         using var product = db.CreateCommand();
