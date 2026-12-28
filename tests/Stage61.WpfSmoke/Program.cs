@@ -2,8 +2,7 @@ using System.IO;
 using System.Reflection;
 using System.Windows;
 using System.Windows.Threading;
-using System.Windows.Automation.Peers;
-using System.Windows.Automation.Provider;
+using FlaUI.Core.Input;
 using FlaUI.Core.AutomationElements;
 using FlaUI.Core.Definitions;
 using FlaUI.UIA3;
@@ -109,123 +108,106 @@ internal static class Program
     {
         Trace("INFO | Opening initial manager bootstrap dialog");
         var login = new LoginWindow(auth) { ShowBootstrap = true };
-        Exception? failure = null;
-        Task<bool>? automationTask = null;
-        var credentialsPrepared = false;
-        var submitAt = DateTime.MinValue;
-        var deadline = DateTime.UtcNow.AddSeconds(35);
+        var dialogClosed = 0;
+        Exception? automationFailure = null;
 
-        // Populate WPF-owned fields on the STA dispatcher, but perform the
-        // actual InvokePattern request from a separate UIA worker. This keeps
-        // the WPF message pump free to process the routed production Click.
-        var automationTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
-        var watchdog = new DispatcherTimer { Interval = TimeSpan.FromSeconds(45) };
-        automationTimer.Tick += (_, _) =>
+        // This is the known-good FlaUI interaction sequence from the first
+        // passing Stage61 Windows run. Keep UIA on its worker thread; WPF
+        // PasswordBox input is focused and clipboard-filled on the STA thread.
+        login.Closed += (_, _) => Interlocked.Exchange(ref dialogClosed, 1);
+
+        var automationTask = Task.Run(() =>
         {
             try
             {
-                if (DateTime.UtcNow >= deadline)
-                    throw new TimeoutException("Bootstrap UI Automation exceeded its 35-second deadline.");
+                using var automation = new UIA3Automation();
+                var window = WaitForWindow(automation, "ورود به TIYA POS", TimeSpan.FromSeconds(25));
 
-                if (!credentialsPrepared)
+                var username = RequireDescendant(window, "UsernameBox");
+                var displayName = RequireDescendant(window, "DisplayNameBox");
+                var password = RequireDescendant(window, "PasswordBox");
+                var confirm = RequireDescendant(window, "ConfirmBox");
+                var submit = RequireDescendant(window, "SubmitButton");
+
+                username.AsTextBox().Text = "stage61manager";
+                displayName.AsTextBox().Text = "Stage 61 UI Automation";
+                const string testPassword = "Stage61!Automation#2026";
+
+                foreach (var automationId in new[] { "PasswordBox", "ConfirmBox" })
                 {
-                    var username = (System.Windows.Controls.TextBox?)login.FindName("UsernameBox")
-                        ?? throw new InvalidOperationException("UsernameBox was not found in the WPF namescope.");
-                    var displayName = (System.Windows.Controls.TextBox?)login.FindName("DisplayNameBox")
-                        ?? throw new InvalidOperationException("DisplayNameBox was not found in the WPF namescope.");
-                    var password = (System.Windows.Controls.PasswordBox?)login.FindName("PasswordBox")
-                        ?? throw new InvalidOperationException("PasswordBox was not found in the WPF namescope.");
-                    var confirm = (System.Windows.Controls.PasswordBox?)login.FindName("ConfirmBox")
-                        ?? throw new InvalidOperationException("ConfirmBox was not found in the WPF namescope.");
-
-                    username.Text = "stage61manager";
-                    displayName.Text = "Stage 61 UI Automation";
-                    const string testPassword = "Stage61!Automation#2026";
-                    password.Password = testPassword;
-                    confirm.Password = testPassword;
-                    if (password.Password != testPassword || confirm.Password != testPassword)
-                        throw new InvalidOperationException("Bootstrap password fields did not retain matching test credentials.");
-
-                    credentialsPrepared = true;
-                    submitAt = DateTime.UtcNow;
-                    Trace("INFO | Bootstrap credentials populated on the WPF STA dispatcher.");
-                    automationTask = Task.Run(() =>
+                    var box = login.Dispatcher.Invoke(() =>
                     {
-                        using var automation = new UIA3Automation();
-                        var window = WaitForWindow(automation, "ورود به TIYA POS", TimeSpan.FromSeconds(15));
-                        var submit = RequireDescendant(window, "SubmitButton");
-                        if (!submit.IsEnabled || submit.IsOffscreen)
-                            throw new InvalidOperationException("Bootstrap submit control is disabled or off-screen in Windows UI Automation.");
-                        Trace("INFO | UIA worker invoking the production bootstrap button through InvokePattern.");
-                        submit.AsButton().Invoke();
-                        Trace("INFO | UIA InvokePattern returned from the production bootstrap button.");
-                        return true;
+                        var control = (System.Windows.Controls.PasswordBox?)login.FindName(automationId)
+                            ?? throw new InvalidOperationException(automationId + " was not found in the WPF namescope.");
+                        control.Focus();
+                        control.SelectAll();
+                        System.Windows.Clipboard.SetText(testPassword);
+                        return control;
                     });
-                    return;
+
+                    Keyboard.TypeSimultaneously(
+                        FlaUI.Core.WindowsAPI.VirtualKeyShort.CONTROL,
+                        FlaUI.Core.WindowsAPI.VirtualKeyShort.KEY_V);
+
+                    var inputDeadline = DateTime.UtcNow.AddSeconds(3);
+                    while (login.Dispatcher.Invoke(() => box.Password.Length) != testPassword.Length &&
+                           DateTime.UtcNow < inputDeadline)
+                        Thread.Sleep(50);
+
+                    if (login.Dispatcher.Invoke(() => box.Password) != testPassword)
+                        throw new InvalidOperationException(automationId + " did not receive the expected test credential.");
                 }
 
-                if (automationTask is { IsCompleted: true })
+                login.Dispatcher.Invoke(() => System.Windows.Clipboard.Clear());
+                Trace("INFO | Username, display name and both protected inputs populated through Windows UI Automation.");
+
+                if (!submit.IsEnabled || submit.IsOffscreen)
+                    throw new InvalidOperationException("Bootstrap submit control is disabled or off-screen.");
+
+                submit.AsButton().Invoke();
+                Trace("INFO | FlaUI InvokePattern requested the production bootstrap submit action.");
+
+                var closeDeadline = DateTime.UtcNow.AddSeconds(12);
+                while (Volatile.Read(ref dialogClosed) == 0 && DateTime.UtcNow < closeDeadline)
+                    Thread.Sleep(100);
+
+                if (Volatile.Read(ref dialogClosed) == 0)
                 {
-                    if (automationTask.IsFaulted)
-                        throw automationTask.Exception?.GetBaseException()
-                            ?? new InvalidOperationException("Windows UI Automation could not invoke the bootstrap submit control.");
-                    if (automationTask.IsCanceled)
-                        throw new OperationCanceledException("Windows UI Automation was cancelled before bootstrap submission.");
+                    // Query validation only after the close wait: never poll the
+                    // UIA tree while the modal WPF window is in its close path.
+                    var message = window.FindFirstDescendant(cf => cf.ByAutomationId("MessageText"))?.AsLabel().Text;
+                    throw new InvalidOperationException(
+                        string.IsNullOrWhiteSpace(message)
+                            ? "Bootstrap dialog remained open after InvokePattern; no validation message was exposed."
+                            : "Bootstrap dialog remained open after submit: " + message);
                 }
 
-                if (login.DialogResult == true)
-                {
-                    automationTimer.Stop();
-                    watchdog.Stop();
-                    Trace("PASS | Bootstrap dialog completed with DialogResult=true.");
-                    return;
-                }
-
-                if (DateTime.UtcNow - submitAt > TimeSpan.FromSeconds(12))
-                {
-                    var message = ((System.Windows.Controls.TextBlock?)login.FindName("MessageText"))?.Text;
-                    var state = automationTask is { IsCompleted: false }
-                        ? "UIA InvokePattern did not return."
-                        : "The production Click handler did not authenticate.";
-                    throw new TimeoutException(state + " " +
-                        (string.IsNullOrWhiteSpace(message) ? "No validation message was displayed." : message));
-                }
+                Trace("PASS | FlaUI observed the production bootstrap dialog close.");
             }
             catch (Exception ex)
             {
-                failure = ex;
-                automationTimer.Stop();
-                watchdog.Stop();
-                Trace("FAIL | Bootstrap dispatcher state machine: " + ex);
-                try { login.Close(); } catch { }
+                automationFailure = ex;
+                Trace("FAIL | Bootstrap UIA worker: " + ex);
+                try
+                {
+                    if (Volatile.Read(ref dialogClosed) == 0)
+                        login.Dispatcher.BeginInvoke(new Action(login.Close), DispatcherPriority.Send);
+                }
+                catch { }
             }
-        };
-        watchdog.Tick += (_, _) =>
-        {
-            watchdog.Stop();
-            automationTimer.Stop();
-            failure ??= new TimeoutException("Bootstrap watchdog closed a stalled UI automation session.");
-            Trace("FAIL | Bootstrap watchdog expired.");
-            try { login.Close(); } catch { }
-        };
-        login.Closed += (_, _) =>
-        {
-            automationTimer.Stop();
-            watchdog.Stop();
-        };
+        });
 
-        automationTimer.Start();
-        watchdog.Start();
         var result = login.ShowDialog();
-        automationTimer.Stop();
-        watchdog.Stop();
+        Trace("INFO | Bootstrap modal returned: " + result);
 
-        if (failure is not null)
-            throw new InvalidOperationException("Bootstrap UI Automation failed.", failure);
+        if (!automationTask.Wait(TimeSpan.FromSeconds(30)))
+            throw new TimeoutException("Bootstrap UI Automation worker did not finish after the modal dialog closed.");
+        if (automationFailure is not null)
+            throw new InvalidOperationException("Bootstrap UI Automation failed.", automationFailure);
         if (result != true || login.AuthenticatedSession is null || !login.AuthenticatedSession.IsManager)
-            throw new InvalidOperationException("Initial manager was not authenticated by the WPF bootstrap dialog.");
+            throw new InvalidOperationException("Initial manager was not created and authenticated by the WPF bootstrap dialog.");
 
-        Trace("PASS | Initial manager authenticated");
+        Trace("PASS | Initial manager authenticated through the real WPF bootstrap dialog.");
         return login.AuthenticatedSession;
     }
 
