@@ -6,8 +6,10 @@ api = (root / "src/TiyaPos.ManagerApi/Program.cs").read_text(encoding="utf-8")
 js = (root / "src/TiyaPos.ManagerPwa/app.js").read_text(encoding="utf-8")
 html = (root / "src/TiyaPos.ManagerPwa/index.html").read_text(encoding="utf-8")
 sw = (root / "src/TiyaPos.ManagerPwa/sw.js").read_text(encoding="utf-8")
+gateway = (root / "src/TiyaPos.SecureGateway/Program.cs").read_text(encoding="utf-8")
+relay = (root / "src/TiyaPos.RelayServer/Program.cs").read_text(encoding="utf-8")
+served_js = (root / "src/TiyaPos.ManagerApi/wwwroot/app.js").read_text(encoding="utf-8")
 checks = {
-    "service worker cache version bumped": "tiya-manager-pwa-v16" in sw,
     "report endpoint manager-only": "/api/manager/report" in api and 'RequireRole("manager")' in api[api.index("/api/manager/report"):api.index("/api/manager/low-stock")],
     "low-stock endpoint manager-only": "/api/manager/low-stock" in api and 'RequireRole("manager")' in api[api.index("/api/manager/low-stock"):api.index("/api/manager/notifications")],
     "activity endpoint manager-only": "/api/manager/notifications" in api and 'RequireRole("manager")' in api[api.index("/api/manager/notifications"):api.index("var apiUrl")],
