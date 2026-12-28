@@ -24,7 +24,7 @@ public partial class InventoryWindow : Window
     private sealed record InventoryDraft(string? ProductName,string? Category,string? Barcode,string? Size,string? Color,string? SalePrice,string? PurchasePrice,string? OpeningStock,string? MinimumStock,long? SelectedVariantId,string? SupplierName,string? SupplierMobile,string? SupplierNote,long? SupplierId,string? SupplierInvoice,string? PurchaseQuantity,string? PurchaseUnitCost,PurchaseDraftRow[] PurchaseLines,string? AdjustmentDelta,string? AdjustmentReason,string? CountedQuantity,string? StocktakeNote,string? DefectiveQuantity,string? DefectiveReason,string? SupplierPaymentAmount,string? SupplierPaymentMethod,string? SupplierPaymentReference,string? SupplierCheckDueDate,string? SupplierCheckImagePath,string PurchaseOperationKey,string StocktakeOperationKey);
     public InventoryWindow(PosDatabase database)
     {
-        InitializeComponent(); _service=new InventoryService(database); _recovery=new RecoveryCacheService(database); _recoveryKey=$"inventory-draft-user-{App.CurrentUser.UserId}"; PurchaseDraftGrid.ItemsSource=_purchaseLines; LoadSuppliers(); RefreshRows();
+        InitializeComponent(); _service=new InventoryService(database,App.CurrentUser); _recovery=new RecoveryCacheService(database); _recoveryKey=$"inventory-draft-user-{App.CurrentUser.UserId}"; PurchaseDraftGrid.ItemsSource=_purchaseLines; LoadSuppliers(); RefreshRows();
         foreach(var box in new[]{ProductName,Category,Barcode,Size,Color,SalePrice,PurchasePrice,OpeningStock,MinimumStock,SupplierName,SupplierMobile,SupplierNote,PurchaseQuantity,PurchaseUnitCost,SupplierInvoice,AdjustmentDelta,AdjustmentReason,CountedQuantity,StocktakeNote,DefectiveQuantity,DefectiveReason,SupplierPaymentAmount,SupplierPaymentReference,SupplierCheckDueDate,SupplierCheckImagePath}) box.TextChanged += DraftField_Changed;
         _purchaseLines.CollectionChanged += (_,_) => SaveRecovery();
         _recoveryTimer=new DispatcherTimer { Interval=_recovery.CheckpointInterval }; _recoveryTimer.Tick += (_,_)=>SaveRecovery(); _recoveryTimer.Start();
@@ -79,7 +79,7 @@ public partial class InventoryWindow : Window
         {
             if(_purchaseLines.Count==0) throw new InvalidOperationException("حداقل یک قلم به رسید خرید اضافه کنید.");
             var lines=_purchaseLines.Select(x=>new PurchaseLineInput(x.VariantId,x.Quantity,x.UnitCostToman)).ToArray();
-            var id=_service.ReceivePurchase(SupplierCombo.SelectedValue is long sid?sid:null,SupplierInvoice.Text,lines,"ثبت رسید خرید چندقلمی",_purchaseOperationKey,App.CurrentUser.Username);
+            var id=_service.ReceivePurchase(SupplierCombo.SelectedValue is long sid?sid:null,SupplierInvoice.Text,lines,"ثبت رسید خرید چندقلمی",_purchaseOperationKey);
             StatusText.Text=$"رسید خرید شماره {id} با {lines.Length} قلم ثبت شد."; _purchaseLines.Clear(); PurchaseDraftGrid.Items.Refresh(); RefreshRows(); ClearRecovery(); _purchaseOperationKey=Guid.NewGuid().ToString("N");
             if(SupplierCombo.SelectedValue is long supplierId) SupplierBalanceText.Text=$"مانده بدهی: {_service.SupplierBalance(supplierId):N0} تومان"; ClearRecovery();
         }

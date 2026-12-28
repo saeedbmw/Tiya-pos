@@ -11,11 +11,24 @@ public sealed record InventoryRow(long VariantId, long ProductId, string Product
 public sealed record SupplierRow(long Id, string Name, string? Mobile);
 public sealed record PurchaseLineInput(long VariantId, int Quantity, long UnitCostToman);
 
-public sealed class InventoryService(PosDatabase database)
+public sealed class InventoryService(PosDatabase database, UserSession actor)
 {
+    private readonly PosDatabase _database = database;
+    private readonly UserSession _actor = actor ?? throw new ArgumentNullException(nameof(actor));
+
+    private string RequireManager(SqliteConnection db, SqliteTransaction? tx = null)
+    {
+        if (!_actor.IsManager) throw new UnauthorizedAccessException("فقط مدیر فعال مجاز به دسترسی به اطلاعات و عملیات انبار است.");
+        using var cmd = db.CreateCommand(); cmd.Transaction = tx;
+        cmd.CommandText = "SELECT username FROM app_users WHERE id=$id AND username=$username COLLATE NOCASE AND role='manager' AND is_active=1";
+        cmd.Parameters.AddWithValue("$id", _actor.UserId); cmd.Parameters.AddWithValue("$username", _actor.Username);
+        var username = cmd.ExecuteScalar() as string;
+        if (string.IsNullOrWhiteSpace(username)) throw new UnauthorizedAccessException("نشست مدیر معتبر یا فعال نیست.");
+        return username;
+    }
     public IReadOnlyList<InventoryRow> Search(string query = "")
     {
-        using var db = database.OpenConnection(); using var cmd = db.CreateCommand();
+        using var db = _database.OpenConnection(); RequireManager(db); using var cmd = db.CreateCommand();
         cmd.CommandText = """
         SELECT v.id,p.id,p.name,v.barcode,v.size,v.color,v.sale_price_toman,v.purchase_price_toman,v.stock_quantity,v.min_stock_quantity,v.defective_quantity
         FROM variants v JOIN products p ON p.id=v.product_id
@@ -30,37 +43,36 @@ public sealed class InventoryService(PosDatabase database)
 
     public IReadOnlyList<SupplierRow> Suppliers()
     {
-        using var db=database.OpenConnection(); using var cmd=db.CreateCommand(); cmd.CommandText="SELECT id,name,mobile FROM suppliers WHERE is_active=1 ORDER BY name";
+        using var db=_database.OpenConnection(); RequireManager(db); using var cmd=db.CreateCommand(); cmd.CommandText="SELECT id,name,mobile FROM suppliers WHERE is_active=1 ORDER BY name";
         using var r=cmd.ExecuteReader(); var list=new List<SupplierRow>(); while(r.Read()) list.Add(new(r.GetInt64(0),r.GetString(1),r.IsDBNull(2)?null:r.GetString(2))); return list;
     }
 
     public long AddSupplier(string name,string? mobile,string? note)
     {
         if(string.IsNullOrWhiteSpace(name)) throw new InvalidOperationException("نام تأمین‌کننده الزامی است.");
-        using var db=database.OpenConnection(); using var cmd=db.CreateCommand(); cmd.CommandText="INSERT INTO suppliers(name,mobile,note) VALUES($n,$m,$note)";
-        cmd.Parameters.AddWithValue("$n",name.Trim()); cmd.Parameters.AddWithValue("$m",(object?)mobile?.Trim()??DBNull.Value); cmd.Parameters.AddWithValue("$note",(object?)note?.Trim()??DBNull.Value); cmd.CommandText += "; SELECT last_insert_rowid();"; return (long)cmd.ExecuteScalar()!;
+        using var db=_database.OpenConnection(); using var tx=db.BeginTransaction(); var actorName=RequireManager(db,tx); using var cmd=db.CreateCommand(); cmd.Transaction=tx; cmd.CommandText="INSERT INTO suppliers(name,mobile,note) VALUES($n,$m,$note)";
+        cmd.Parameters.AddWithValue("$n",name.Trim()); cmd.Parameters.AddWithValue("$m",(object?)mobile?.Trim()??DBNull.Value); cmd.Parameters.AddWithValue("$note",(object?)note?.Trim()??DBNull.Value); cmd.CommandText += "; SELECT last_insert_rowid();"; var id=(long)cmd.ExecuteScalar()!; using(var audit=db.CreateCommand()){audit.Transaction=tx;audit.CommandText="INSERT INTO audit_log(actor,action,entity_type,entity_id,details_json) VALUES($a,'supplier.created','supplier',$id,$d)";audit.Parameters.AddWithValue("$a",actorName);audit.Parameters.AddWithValue("$id",id.ToString());audit.Parameters.AddWithValue("$d",System.Text.Json.JsonSerializer.Serialize(new{name=name.Trim()}));audit.ExecuteNonQuery();} tx.Commit(); return id;
     }
 
     public long AddProduct(string name,string? category,string barcode,string? size,string? color,long salePrice,long? purchasePrice,int openingStock,int minimumStock)
     {
         if(string.IsNullOrWhiteSpace(name)||string.IsNullOrWhiteSpace(barcode)) throw new InvalidOperationException("نام کالا و بارکد الزامی است.");
         if(salePrice<0 || purchasePrice<0 || openingStock<0 || minimumStock<0) throw new InvalidOperationException("مقادیر قیمت و موجودی نمی‌توانند منفی باشند.");
-        using var db=database.OpenConnection(); using var tx=db.BeginTransaction();
+        using var db=_database.OpenConnection(); using var tx=db.BeginTransaction(); var actorName=RequireManager(db,tx);
         using var p=db.CreateCommand(); p.Transaction=tx; p.CommandText="INSERT INTO products(name,category) VALUES($n,$c)"; p.Parameters.AddWithValue("$n",name.Trim()); p.Parameters.AddWithValue("$c",(object?)category?.Trim()??DBNull.Value); p.CommandText += "; SELECT last_insert_rowid();"; var productId=(long)p.ExecuteScalar()!;
         using var v=db.CreateCommand(); v.Transaction=tx; v.CommandText="INSERT INTO variants(product_id,barcode,size,color,sale_price_toman,purchase_price_toman,stock_quantity,min_stock_quantity) VALUES($p,$b,$s,$c,$sp,$pp,$st,$min)";
         v.Parameters.AddWithValue("$p",productId); v.Parameters.AddWithValue("$b",barcode.Trim()); v.Parameters.AddWithValue("$s",(object?)size?.Trim()??DBNull.Value); v.Parameters.AddWithValue("$c",(object?)color?.Trim()??DBNull.Value); v.Parameters.AddWithValue("$sp",salePrice); v.Parameters.AddWithValue("$pp",(object?)purchasePrice??DBNull.Value); v.Parameters.AddWithValue("$st",openingStock); v.Parameters.AddWithValue("$min",minimumStock); v.CommandText += "; SELECT last_insert_rowid();"; var variantId=(long)v.ExecuteScalar()!;
         if(openingStock>0) { using var m=db.CreateCommand(); m.Transaction=tx; m.CommandText="INSERT INTO stock_movements(variant_id,movement_type,quantity_delta,reference_type,reference_id,note) VALUES($v,'opening',$q,'variant',$v,'موجودی افتتاحیه')"; m.Parameters.AddWithValue("$v",variantId); m.Parameters.AddWithValue("$q",openingStock); m.ExecuteNonQuery(); }
+        using(var audit=db.CreateCommand()){audit.Transaction=tx;audit.CommandText="INSERT INTO audit_log(actor,action,entity_type,entity_id,details_json) VALUES($a,'product.created','variant',$v,$d)";audit.Parameters.AddWithValue("$a",actorName);audit.Parameters.AddWithValue("$v",variantId.ToString());audit.Parameters.AddWithValue("$d",System.Text.Json.JsonSerializer.Serialize(new{name=name.Trim(),barcode=barcode.Trim()}));audit.ExecuteNonQuery();}
         tx.Commit(); return variantId;
     }
 
     public long ReceivePurchase(long? supplierId, string? invoiceNumber, IReadOnlyCollection<PurchaseLineInput> lines,
-        string? note, string operationKey, string actor = "local-operator")
+        string? note, string operationKey)
     {
         var normalizedOperationKey = operationKey?.Trim();
         if (string.IsNullOrWhiteSpace(normalizedOperationKey) || normalizedOperationKey.Length > 128)
             throw new InvalidOperationException("شناسه یکتای رسید خرید الزامی است و نباید بیشتر از ۱۲۸ نویسه باشد.");
-        if (string.IsNullOrWhiteSpace(actor))
-            throw new InvalidOperationException("شناسه ثبت‌کننده معتبر نیست.");
         if (lines is null || lines.Count == 0)
             throw new InvalidOperationException("رسید خرید باید حداقل یک قلم داشته باشد.");
         if (lines.Any(x => x.VariantId <= 0 || x.Quantity < 1 || x.UnitCostToman < 0))
@@ -75,8 +87,9 @@ public sealed class InventoryService(PosDatabase database)
             total = checked(total + checked((long)line.Quantity * line.UnitCostToman));
         var requestedLines = lines.OrderBy(x => x.VariantId).ToArray();
 
-        using var db = database.OpenConnection();
+        using var db = _database.OpenConnection();
         using var tx = db.BeginTransaction();
+        var actorName = RequireManager(db, tx);
 
         // An operation key is a durable idempotency key, not merely a receipt lookup.
         // Replay is allowed only when the complete business payload matches.
@@ -147,7 +160,7 @@ public sealed class InventoryService(PosDatabase database)
             head.Parameters.AddWithValue("$i", (object?)normalizedInvoice ?? DBNull.Value);
             head.Parameters.AddWithValue("$t", total);
             head.Parameters.AddWithValue("$n", (object?)normalizedNote ?? DBNull.Value);
-            head.Parameters.AddWithValue("$a", actor.Trim());
+            head.Parameters.AddWithValue("$a", actorName);
             head.CommandText += "; SELECT last_insert_rowid();";
             receiptId = (long)head.ExecuteScalar()!;
         }
@@ -160,7 +173,7 @@ public sealed class InventoryService(PosDatabase database)
             ledger.Parameters.AddWithValue("$s", supplierIdValue);
             ledger.Parameters.AddWithValue("$r", receiptId);
             ledger.Parameters.AddWithValue("$a", total);
-            ledger.Parameters.AddWithValue("$u", actor.Trim());
+            ledger.Parameters.AddWithValue("$u", actorName);
             ledger.ExecuteNonQuery();
         }
 
@@ -195,7 +208,7 @@ public sealed class InventoryService(PosDatabase database)
                 move.Parameters.AddWithValue("$v", line.VariantId);
                 move.Parameters.AddWithValue("$q", line.Quantity);
                 move.Parameters.AddWithValue("$r", receiptId);
-                move.Parameters.AddWithValue("$a", actor.Trim());
+                move.Parameters.AddWithValue("$a", actorName);
                 move.ExecuteNonQuery();
             }
         }
@@ -204,7 +217,7 @@ public sealed class InventoryService(PosDatabase database)
         {
             audit.Transaction = tx;
             audit.CommandText = "INSERT INTO audit_log(actor,action,entity_type,entity_id,details_json) VALUES($a,'purchase_received','purchase_receipt',$id,$d)";
-            audit.Parameters.AddWithValue("$a", actor.Trim());
+            audit.Parameters.AddWithValue("$a", actorName);
             audit.Parameters.AddWithValue("$id", receiptId.ToString(System.Globalization.CultureInfo.InvariantCulture));
             audit.Parameters.AddWithValue("$d", System.Text.Json.JsonSerializer.Serialize(new { total, lines = requestedLines.Length, supplierId }));
             audit.ExecuteNonQuery();
@@ -214,29 +227,29 @@ public sealed class InventoryService(PosDatabase database)
         return receiptId;
     }
 
-    public void AdjustStock(long variantId,int delta,string reason,string actor="local-operator")
+    public void AdjustStock(long variantId,int delta,string reason)
     {
         if(delta==0 || string.IsNullOrWhiteSpace(reason)) throw new InvalidOperationException("مقدار تغییر و علت آن الزامی است.");
-        using var db=database.OpenConnection();using var tx=db.BeginTransaction();
+        using var db=_database.OpenConnection();using var tx=db.BeginTransaction();var actorName=RequireManager(db,tx);
         using(var update=db.CreateCommand()){update.Transaction=tx;update.CommandText="UPDATE variants SET stock_quantity=stock_quantity+$d WHERE id=$id AND stock_quantity+$d>=0";update.Parameters.AddWithValue("$d",delta);update.Parameters.AddWithValue("$id",variantId);if(update.ExecuteNonQuery()!=1)throw new InvalidOperationException("تنوع پیدا نشد یا موجودی برای این کاهش کافی نیست.");}
-        using(var move=db.CreateCommand()){move.Transaction=tx;move.CommandText="INSERT INTO stock_movements(variant_id,movement_type,quantity_delta,reference_type,note,created_by) VALUES($id,'adjustment',$d,'manual',$n,$a)";move.Parameters.AddWithValue("$id",variantId);move.Parameters.AddWithValue("$d",delta);move.Parameters.AddWithValue("$n",reason.Trim());move.Parameters.AddWithValue("$a",actor);move.ExecuteNonQuery();}
-        using(var audit=db.CreateCommand()){audit.Transaction=tx;audit.CommandText="INSERT INTO audit_log(actor,action,entity_type,entity_id,details_json) VALUES($a,'stock_adjusted','variant',$id,$d)";audit.Parameters.AddWithValue("$a",actor);audit.Parameters.AddWithValue("$id",variantId.ToString());audit.Parameters.AddWithValue("$d",System.Text.Json.JsonSerializer.Serialize(new{delta,reason}));audit.ExecuteNonQuery();}
+        using(var move=db.CreateCommand()){move.Transaction=tx;move.CommandText="INSERT INTO stock_movements(variant_id,movement_type,quantity_delta,reference_type,note,created_by) VALUES($id,'adjustment',$d,'manual',$n,$a)";move.Parameters.AddWithValue("$id",variantId);move.Parameters.AddWithValue("$d",delta);move.Parameters.AddWithValue("$n",reason.Trim());move.Parameters.AddWithValue("$a",actorName);move.ExecuteNonQuery();}
+        using(var audit=db.CreateCommand()){audit.Transaction=tx;audit.CommandText="INSERT INTO audit_log(actor,action,entity_type,entity_id,details_json) VALUES($a,'stock_adjusted','variant',$id,$d)";audit.Parameters.AddWithValue("$a",actorName);audit.Parameters.AddWithValue("$id",variantId.ToString());audit.Parameters.AddWithValue("$d",System.Text.Json.JsonSerializer.Serialize(new{delta,reason}));audit.ExecuteNonQuery();}
         tx.Commit();
     }
 
     public long SupplierBalance(long supplierId)
     {
-        using var db=database.OpenConnection(); using var cmd=db.CreateCommand();
+        using var db=_database.OpenConnection(); RequireManager(db); using var cmd=db.CreateCommand();
         cmd.CommandText="SELECT COALESCE(SUM(CASE WHEN entry_type='purchase' THEN amount_toman ELSE -amount_toman END),0) FROM supplier_ledger WHERE supplier_id=$s";
         cmd.Parameters.AddWithValue("$s",supplierId); return Convert.ToInt64(cmd.ExecuteScalar()??0L);
     }
 
-    public long RecordSupplierPayment(long supplierId,long amount,string method,string? reference,string? checkDueDate,string? checkImagePath,string? note,string actor="local-operator")
+    public long RecordSupplierPayment(long supplierId,long amount,string method,string? reference,string? checkDueDate,string? checkImagePath,string? note)
     {
         if(amount<=0) throw new InvalidOperationException("مبلغ پرداخت باید بیشتر از صفر باشد.");
         if(method is not ("نقدی" or "کارت‌به‌کارت" or "چک")) throw new InvalidOperationException("روش پرداخت معتبر نیست.");
         if(method=="چک" && (string.IsNullOrWhiteSpace(reference)||string.IsNullOrWhiteSpace(checkDueDate))) throw new InvalidOperationException("شماره چک و تاریخ سررسید الزامی است.");
-        using var db=database.OpenConnection(); using var tx=db.BeginTransaction();
+        using var db=_database.OpenConnection(); using var tx=db.BeginTransaction(); var actorName=RequireManager(db,tx);
         using(var balance=db.CreateCommand())
         {
             balance.Transaction=tx; balance.CommandText="SELECT COALESCE(SUM(CASE WHEN entry_type='purchase' THEN amount_toman ELSE -amount_toman END),0) FROM supplier_ledger WHERE supplier_id=$s";
@@ -248,56 +261,56 @@ public sealed class InventoryService(PosDatabase database)
         pay.Parameters.AddWithValue("$s",supplierId); pay.Parameters.AddWithValue("$a",amount); pay.Parameters.AddWithValue("$m",method);
         pay.Parameters.AddWithValue("$r",(object?)reference??DBNull.Value); pay.Parameters.AddWithValue("$d",(object?)checkDueDate??DBNull.Value);
         pay.Parameters.AddWithValue("$i",(object?)checkImagePath??DBNull.Value); pay.Parameters.AddWithValue("$st",method=="چک"?"صادر_شده":"ثبت_شده");
-        pay.Parameters.AddWithValue("$n",(object?)note??DBNull.Value); pay.Parameters.AddWithValue("$u",actor); pay.CommandText += "; SELECT last_insert_rowid();"; var paymentId=(long)pay.ExecuteScalar()!;
+        pay.Parameters.AddWithValue("$n",(object?)note??DBNull.Value); pay.Parameters.AddWithValue("$u",actorName); pay.CommandText += "; SELECT last_insert_rowid();"; var paymentId=(long)pay.ExecuteScalar()!;
         using(var ledger=db.CreateCommand())
         {
             ledger.Transaction=tx; ledger.CommandText="INSERT INTO supplier_ledger(supplier_id,payment_id,entry_type,amount_toman,note,created_by) VALUES($s,$p,'payment',$a,$n,$u)";
             ledger.Parameters.AddWithValue("$s",supplierId); ledger.Parameters.AddWithValue("$p",paymentId); ledger.Parameters.AddWithValue("$a",amount);
-            ledger.Parameters.AddWithValue("$n",method=="چک"?"پرداخت با چک صادرشده":$"پرداخت {method}"); ledger.Parameters.AddWithValue("$u",actor); ledger.ExecuteNonQuery();
+            ledger.Parameters.AddWithValue("$n",method=="چک"?"پرداخت با چک صادرشده":$"پرداخت {method}"); ledger.Parameters.AddWithValue("$u",actorName); ledger.ExecuteNonQuery();
         }
         using(var audit=db.CreateCommand())
         {
             audit.Transaction=tx; audit.CommandText="INSERT INTO audit_log(actor,action,entity_type,entity_id,details_json) VALUES($u,'supplier_payment_recorded','supplier',$s,$d)";
-            audit.Parameters.AddWithValue("$u",actor); audit.Parameters.AddWithValue("$s",supplierId.ToString());
+            audit.Parameters.AddWithValue("$u",actorName); audit.Parameters.AddWithValue("$s",supplierId.ToString());
             audit.Parameters.AddWithValue("$d",System.Text.Json.JsonSerializer.Serialize(new{amount,method,paymentId})); audit.ExecuteNonQuery();
         }
         tx.Commit(); return paymentId;
     }
 
-    public long RecordStocktake(long variantId,int countedQuantity,string? note,string operationKey,string actor="local-operator")
+    public long RecordStocktake(long variantId,int countedQuantity,string? note,string operationKey)
     {
         if(countedQuantity<0) throw new InvalidOperationException("موجودی شمارش‌شده نمی‌تواند منفی باشد.");
-        using var db=database.OpenConnection(); using var tx=db.BeginTransaction();
+        using var db=_database.OpenConnection(); using var tx=db.BeginTransaction(); var actorName=RequireManager(db,tx);
         using var check=db.CreateCommand(); check.Transaction=tx; check.CommandText="SELECT stock_quantity FROM variants WHERE id=$v AND is_active=1"; check.Parameters.AddWithValue("$v",variantId);
         var scalar=check.ExecuteScalar(); if(scalar is null) throw new InvalidOperationException("تنوع کالا پیدا نشد."); var systemQty=Convert.ToInt32(scalar); var delta=countedQuantity-systemQty;
         using(var dup=db.CreateCommand()){dup.Transaction=tx;dup.CommandText="SELECT id FROM stocktake_sessions WHERE operation_key=$k";dup.Parameters.AddWithValue("$k",operationKey);var existing=dup.ExecuteScalar();if(existing is not null){tx.Rollback();return Convert.ToInt64(existing);}}
         using var head=db.CreateCommand(); head.Transaction=tx; head.CommandText="INSERT INTO stocktake_sessions(operation_key,note,created_by) VALUES($k,$n,$a)";
-        head.Parameters.AddWithValue("$k",operationKey);head.Parameters.AddWithValue("$n",(object?)note??DBNull.Value);head.Parameters.AddWithValue("$a",actor);head.CommandText += "; SELECT last_insert_rowid();";var sessionId=(long)head.ExecuteScalar()!;
+        head.Parameters.AddWithValue("$k",operationKey);head.Parameters.AddWithValue("$n",(object?)note??DBNull.Value);head.Parameters.AddWithValue("$a",actorName);head.CommandText += "; SELECT last_insert_rowid();";var sessionId=(long)head.ExecuteScalar()!;
         using(var line=db.CreateCommand()){line.Transaction=tx;line.CommandText="INSERT INTO stocktake_lines(session_id,variant_id,system_quantity,counted_quantity,difference) VALUES($s,$v,$old,$new,$d)";line.Parameters.AddWithValue("$s",sessionId);line.Parameters.AddWithValue("$v",variantId);line.Parameters.AddWithValue("$old",systemQty);line.Parameters.AddWithValue("$new",countedQuantity);line.Parameters.AddWithValue("$d",delta);line.ExecuteNonQuery();}
         using(var update=db.CreateCommand()){update.Transaction=tx;update.CommandText="UPDATE variants SET stock_quantity=$q WHERE id=$v";update.Parameters.AddWithValue("$q",countedQuantity);update.Parameters.AddWithValue("$v",variantId);update.ExecuteNonQuery();}
-        if(delta!=0) using(var move=db.CreateCommand()){move.Transaction=tx;move.CommandText="INSERT INTO stock_movements(variant_id,movement_type,quantity_delta,reference_type,reference_id,note,created_by) VALUES($v,'stocktake',$d,'stocktake',$s,$n,$a)";move.Parameters.AddWithValue("$v",variantId);move.Parameters.AddWithValue("$d",delta);move.Parameters.AddWithValue("$s",sessionId);move.Parameters.AddWithValue("$n",note??"انبارگردانی");move.Parameters.AddWithValue("$a",actor);move.ExecuteNonQuery();}
-        using(var audit=db.CreateCommand()){audit.Transaction=tx;audit.CommandText="INSERT INTO audit_log(actor,action,entity_type,entity_id,details_json) VALUES($a,'stocktake_completed','variant',$v,$d)";audit.Parameters.AddWithValue("$a",actor);audit.Parameters.AddWithValue("$v",variantId.ToString());audit.Parameters.AddWithValue("$d",System.Text.Json.JsonSerializer.Serialize(new{systemQty,countedQuantity,delta,sessionId}));audit.ExecuteNonQuery();}
+        if(delta!=0) using(var move=db.CreateCommand()){move.Transaction=tx;move.CommandText="INSERT INTO stock_movements(variant_id,movement_type,quantity_delta,reference_type,reference_id,note,created_by) VALUES($v,'stocktake',$d,'stocktake',$s,$n,$a)";move.Parameters.AddWithValue("$v",variantId);move.Parameters.AddWithValue("$d",delta);move.Parameters.AddWithValue("$s",sessionId);move.Parameters.AddWithValue("$n",note??"انبارگردانی");move.Parameters.AddWithValue("$a",actorName);move.ExecuteNonQuery();}
+        using(var audit=db.CreateCommand()){audit.Transaction=tx;audit.CommandText="INSERT INTO audit_log(actor,action,entity_type,entity_id,details_json) VALUES($a,'stocktake_completed','variant',$v,$d)";audit.Parameters.AddWithValue("$a",actorName);audit.Parameters.AddWithValue("$v",variantId.ToString());audit.Parameters.AddWithValue("$d",System.Text.Json.JsonSerializer.Serialize(new{systemQty,countedQuantity,delta,sessionId}));audit.ExecuteNonQuery();}
         tx.Commit(); return sessionId;
     }
 
-    public void MoveToDefective(long variantId,int quantity,string reason,string actor="local-operator")
+    public void MoveToDefective(long variantId,int quantity,string reason)
     {
         if(quantity<=0||string.IsNullOrWhiteSpace(reason))throw new InvalidOperationException("تعداد و علت انتقال به معیوب الزامی است.");
-        using var db=database.OpenConnection();using var tx=db.BeginTransaction();
+        using var db=_database.OpenConnection();using var tx=db.BeginTransaction();var actorName=RequireManager(db,tx);
         using(var update=db.CreateCommand()){update.Transaction=tx;update.CommandText="UPDATE variants SET stock_quantity=stock_quantity-$q,defective_quantity=defective_quantity+$q WHERE id=$v AND stock_quantity >= $q";update.Parameters.AddWithValue("$q",quantity);update.Parameters.AddWithValue("$v",variantId);if(update.ExecuteNonQuery()!=1)throw new InvalidOperationException("موجودی سالم کافی نیست.");}
-        using(var defect=db.CreateCommand()){defect.Transaction=tx;defect.CommandText="INSERT INTO defective_movements(variant_id,quantity,movement_type,note,created_by) VALUES($v,$q,'to_defective',$n,$a)";defect.Parameters.AddWithValue("$v",variantId);defect.Parameters.AddWithValue("$q",quantity);defect.Parameters.AddWithValue("$n",reason.Trim());defect.Parameters.AddWithValue("$a",actor);defect.ExecuteNonQuery();}
-        using(var move=db.CreateCommand()){move.Transaction=tx;move.CommandText="INSERT INTO stock_movements(variant_id,movement_type,quantity_delta,reference_type,note,created_by) VALUES($v,'defective_out',-$q,'defect',$n,$a)";move.Parameters.AddWithValue("$v",variantId);move.Parameters.AddWithValue("$q",quantity);move.Parameters.AddWithValue("$n",reason.Trim());move.Parameters.AddWithValue("$a",actor);move.ExecuteNonQuery();}
-        using(var audit=db.CreateCommand()){audit.Transaction=tx;audit.CommandText="INSERT INTO audit_log(actor,action,entity_type,entity_id,details_json) VALUES($a,'stock_moved_to_defective','variant',$v,$d)";audit.Parameters.AddWithValue("$a",actor);audit.Parameters.AddWithValue("$v",variantId.ToString());audit.Parameters.AddWithValue("$d",System.Text.Json.JsonSerializer.Serialize(new{quantity,reason}));audit.ExecuteNonQuery();}
+        using(var defect=db.CreateCommand()){defect.Transaction=tx;defect.CommandText="INSERT INTO defective_movements(variant_id,quantity,movement_type,note,created_by) VALUES($v,$q,'to_defective',$n,$a)";defect.Parameters.AddWithValue("$v",variantId);defect.Parameters.AddWithValue("$q",quantity);defect.Parameters.AddWithValue("$n",reason.Trim());defect.Parameters.AddWithValue("$a",actorName);defect.ExecuteNonQuery();}
+        using(var move=db.CreateCommand()){move.Transaction=tx;move.CommandText="INSERT INTO stock_movements(variant_id,movement_type,quantity_delta,reference_type,note,created_by) VALUES($v,'defective_out',-$q,'defect',$n,$a)";move.Parameters.AddWithValue("$v",variantId);move.Parameters.AddWithValue("$q",quantity);move.Parameters.AddWithValue("$n",reason.Trim());move.Parameters.AddWithValue("$a",actorName);move.ExecuteNonQuery();}
+        using(var audit=db.CreateCommand()){audit.Transaction=tx;audit.CommandText="INSERT INTO audit_log(actor,action,entity_type,entity_id,details_json) VALUES($a,'stock_moved_to_defective','variant',$v,$d)";audit.Parameters.AddWithValue("$a",actorName);audit.Parameters.AddWithValue("$v",variantId.ToString());audit.Parameters.AddWithValue("$d",System.Text.Json.JsonSerializer.Serialize(new{quantity,reason}));audit.ExecuteNonQuery();}
         tx.Commit();
     }
 
-    public void DisposeDefective(long variantId,int quantity,string reason,string actor="local-operator")
+    public void DisposeDefective(long variantId,int quantity,string reason)
     {
         if(quantity<=0||string.IsNullOrWhiteSpace(reason))throw new InvalidOperationException("تعداد و علت خروج کالای معیوب الزامی است.");
-        using var db=database.OpenConnection();using var tx=db.BeginTransaction();
+        using var db=_database.OpenConnection();using var tx=db.BeginTransaction();var actorName=RequireManager(db,tx);
         using(var update=db.CreateCommand()){update.Transaction=tx;update.CommandText="UPDATE variants SET defective_quantity=defective_quantity-$q WHERE id=$v AND defective_quantity >= $q";update.Parameters.AddWithValue("$q",quantity);update.Parameters.AddWithValue("$v",variantId);if(update.ExecuteNonQuery()!=1)throw new InvalidOperationException("موجودی معیوب کافی نیست.");}
-        using(var record=db.CreateCommand()){record.Transaction=tx;record.CommandText="INSERT INTO defective_movements(variant_id,quantity,movement_type,note,created_by) VALUES($v,$q,'disposed',$n,$a)";record.Parameters.AddWithValue("$v",variantId);record.Parameters.AddWithValue("$q",quantity);record.Parameters.AddWithValue("$n",reason.Trim());record.Parameters.AddWithValue("$a",actor);record.ExecuteNonQuery();}
-        using(var audit=db.CreateCommand()){audit.Transaction=tx;audit.CommandText="INSERT INTO audit_log(actor,action,entity_type,entity_id,details_json) VALUES($a,'defective_disposed','variant',$v,$d)";audit.Parameters.AddWithValue("$a",actor);audit.Parameters.AddWithValue("$v",variantId.ToString());audit.Parameters.AddWithValue("$d",System.Text.Json.JsonSerializer.Serialize(new{quantity,reason}));audit.ExecuteNonQuery();}
+        using(var record=db.CreateCommand()){record.Transaction=tx;record.CommandText="INSERT INTO defective_movements(variant_id,quantity,movement_type,note,created_by) VALUES($v,$q,'disposed',$n,$a)";record.Parameters.AddWithValue("$v",variantId);record.Parameters.AddWithValue("$q",quantity);record.Parameters.AddWithValue("$n",reason.Trim());record.Parameters.AddWithValue("$a",actorName);record.ExecuteNonQuery();}
+        using(var audit=db.CreateCommand()){audit.Transaction=tx;audit.CommandText="INSERT INTO audit_log(actor,action,entity_type,entity_id,details_json) VALUES($a,'defective_disposed','variant',$v,$d)";audit.Parameters.AddWithValue("$a",actorName);audit.Parameters.AddWithValue("$v",variantId.ToString());audit.Parameters.AddWithValue("$d",System.Text.Json.JsonSerializer.Serialize(new{quantity,reason}));audit.ExecuteNonQuery();}
         tx.Commit();
     }
 
