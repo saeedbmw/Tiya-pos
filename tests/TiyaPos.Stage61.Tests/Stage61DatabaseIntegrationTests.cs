@@ -244,7 +244,7 @@ public sealed class Stage61DatabaseIntegrationTests
             {
                 legacy.Open();
                 using var cmd = legacy.CreateCommand();
-                cmd.CommandText = """
+                cmd.CommandText = """"
                     CREATE TABLE sales_returns(id INTEGER PRIMARY KEY);
                     CREATE TABLE "archive ""notes""" (id INTEGER PRIMARY KEY);
                     CREATE TABLE sales_return_lines(id INTEGER PRIMARY KEY, return_id INTEGER NOT NULL REFERENCES sales_returns(id));
@@ -254,7 +254,7 @@ public sealed class Stage61DatabaseIntegrationTests
                     INSERT INTO sales_return_lines(id,return_id) VALUES(1,1);
                     INSERT INTO sales_exchange_lines(id,return_line_id) VALUES(1,1);
                     INSERT INTO return_settlements(id,return_id) VALUES(1,1);
-                    """;
+                    """";
                 cmd.ExecuteNonQuery();
             }
 
