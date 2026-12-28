@@ -1317,6 +1317,67 @@ public sealed class Stage61DatabaseIntegrationTests
         });
     }
 
+
+    [Fact]
+    public void Concurrent_customer_deposit_applications_with_same_operation_key_reduce_debt_once()
+    {
+        WithDatabase(database =>
+        {
+            var (_, customerId, shiftId) = CreateContext(database);
+            var manager = LoadSession(database, "qa-manager");
+            var variant = LoadVariant(database, 1);
+            Assert.True(variant.SalePriceToman > 1);
+
+            new SalesService(database).CommitSale(
+                [new CartLine { Variant = variant }], 0,
+                [new PaymentAllocation("نسیه", variant.SalePriceToman, "store_credit")],
+                "stage61-concurrent-deposit-apply-sale", customerId, shiftId, "qa-stage61");
+
+            var service = new CustomerService(database);
+            const long depositAmount = 1000;
+            const long applyAmount = 400;
+            const string operationKey = "stage61-concurrent-deposit-apply-001";
+            service.AddDeposit(customerId, depositAmount, "بیعانه برای اعمال هم‌زمان",
+                "stage61-concurrent-deposit-apply-fund", manager);
+
+            using var start = new ManualResetEventSlim(false);
+            Task<Exception?> ApplyConcurrently() => Task.Run(() =>
+            {
+                start.Wait();
+                try
+                {
+                    service.ApplyDepositToDebt(customerId, applyAmount, operationKey, manager);
+                    return null;
+                }
+                catch (Exception error)
+                {
+                    return error;
+                }
+            });
+
+            var first = ApplyConcurrently();
+            var second = ApplyConcurrently();
+            start.Set();
+            var errors = Task.WhenAll(first, second).GetAwaiter().GetResult();
+
+            Assert.All(errors, Assert.Null);
+            Assert.Equal(depositAmount - applyAmount, Scalar(database,
+                "SELECT deposit_balance_toman FROM customers WHERE id=" + customerId + ";"));
+            Assert.Equal(variant.SalePriceToman - applyAmount, Scalar(database,
+                "SELECT SUM(CASE WHEN entry_type='debt' THEN amount_toman WHEN entry_type='payment' THEN -amount_toman ELSE 0 END) FROM customer_ledger WHERE customer_id=" + customerId + ";"));
+            Assert.Equal(1L, Scalar(database,
+                "SELECT COUNT(*) FROM customer_operations WHERE operation_key='stage61-concurrent-deposit-apply-001';"));
+            Assert.Equal(1L, Scalar(database,
+                "SELECT COUNT(*) FROM customer_ledger WHERE customer_id=" + customerId + " AND entry_type='deposit_used';"));
+            Assert.Equal(1L, Scalar(database,
+                "SELECT COUNT(*) FROM customer_ledger WHERE customer_id=" + customerId + " AND entry_type='payment';"));
+            Assert.Equal(1L, Scalar(database,
+                "SELECT COUNT(*) FROM audit_log WHERE entity_type='customer' AND action='customer.deposit_apply';"));
+            Assert.Equal(2L, Scalar(database,
+                "SELECT COUNT(*) FROM customer_operations WHERE customer_id=" + customerId + ";"));
+        });
+    }
+
     private static (long UserId, long CustomerId, long ShiftId) CreateContext(PosDatabase database)
     {
         using var db = database.OpenConnection();
