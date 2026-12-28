@@ -1319,6 +1319,60 @@ public sealed class Stage61DatabaseIntegrationTests
 
 
     [Fact]
+    public void Concurrent_customer_debt_payment_retries_with_same_operation_key_commit_once()
+    {
+        WithDatabase(database =>
+        {
+            var (_, customerId, shiftId) = CreateContext(database);
+            var manager = LoadSession(database, "qa-manager");
+            var variant = LoadVariant(database, 1);
+            Assert.True(variant.SalePriceToman > 1);
+
+            new SalesService(database).CommitSale(
+                [new CartLine { Variant = variant }], 0,
+                [new PaymentAllocation("نسیه", variant.SalePriceToman, "store_credit")],
+                "stage61-concurrent-debt-payment-sale", customerId, shiftId, "qa-stage61");
+
+            var service = new CustomerService(database);
+            var paymentAmount = variant.SalePriceToman / 2;
+            const string operationKey = "stage61-concurrent-debt-payment-001";
+            using var start = new ManualResetEventSlim(false);
+
+            Task<Exception?> ReceivePaymentConcurrently() => Task.Run(() =>
+            {
+                start.Wait();
+                try
+                {
+                    service.ReceiveDebtPayment(customerId, paymentAmount, "نقدی",
+                        "دریافت هم‌زمان", operationKey, manager);
+                    return null;
+                }
+                catch (Exception error)
+                {
+                    return error;
+                }
+            });
+
+            var first = ReceivePaymentConcurrently();
+            var second = ReceivePaymentConcurrently();
+            start.Set();
+            var errors = Task.WhenAll(first, second).GetAwaiter().GetResult();
+
+            Assert.All(errors, Assert.Null);
+            Assert.Equal(variant.SalePriceToman - paymentAmount, Scalar(database,
+                "SELECT SUM(CASE WHEN entry_type='debt' THEN amount_toman WHEN entry_type='payment' THEN -amount_toman ELSE 0 END) FROM customer_ledger WHERE customer_id=" + customerId + ";"));
+            Assert.Equal(0L, Scalar(database,
+                "SELECT deposit_balance_toman FROM customers WHERE id=" + customerId + ";"));
+            Assert.Equal(1L, Scalar(database,
+                "SELECT COUNT(*) FROM customer_operations WHERE operation_key='stage61-concurrent-debt-payment-001' AND operation_type='payment';"));
+            Assert.Equal(1L, Scalar(database,
+                "SELECT COUNT(*) FROM customer_ledger WHERE customer_id=" + customerId + " AND entry_type='payment';"));
+            Assert.Equal(1L, Scalar(database,
+                "SELECT COUNT(*) FROM audit_log WHERE entity_type='customer' AND action='customer.payment';"));
+        });
+    }
+
+    [Fact]
     public void Concurrent_customer_deposit_applications_with_same_operation_key_reduce_debt_once()
     {
         WithDatabase(database =>
