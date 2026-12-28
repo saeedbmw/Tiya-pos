@@ -202,8 +202,13 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
         catch (Exception ex) { Status = ex.Message; MessageBox.Show(ex.Message, "ثبت فروش ناموفق", MessageBoxButton.OK, MessageBoxImage.Warning); }
     }
 
-    private sealed record RecoveryLine(long VariantId, int Quantity);
-    private sealed record SalesRecoveryPayload(List<RecoveryLine> Lines, long DiscountToman);
+    internal sealed record RecoveryLine(long VariantId, int Quantity);
+    internal sealed record SalesRecoveryPayload(List<RecoveryLine> Lines, long DiscountToman, string? OperationKey = null);
+
+    internal static string ResolveRecoveryOperationKey(string? operationKey) =>
+        !string.IsNullOrWhiteSpace(operationKey) && operationKey.Length <= 128
+            ? operationKey
+            : Guid.NewGuid().ToString("N");
 
     private void SaveRecoverySnapshot()
     {
@@ -211,7 +216,7 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
         try
         {
             if (Cart.Count == 0) { _recovery.Clear(_recoveryKey); return; }
-            var payload = new SalesRecoveryPayload(Cart.Select(x => new RecoveryLine(x.Variant.Id, x.Quantity)).ToList(), Discount);
+            var payload = new SalesRecoveryPayload(Cart.Select(x => new RecoveryLine(x.Variant.Id, x.Quantity)).ToList(), Discount, _operationKey);
             _recovery.Save(_recoveryKey, "sales-cart", payload);
         }
         catch (Exception ex) { Status = "ذخیره موقت عملیات ناموفق بود: " + ex.Message; }
@@ -224,9 +229,10 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
         try
         {
             var payload = _recovery.Deserialize<SalesRecoveryPayload>(snapshot);
-            if (payload is null || payload.Lines.Count == 0) { _recovery.Clear(_recoveryKey); return; }
+            if (payload is null || payload.Lines.Count == 0) { _recovery.Clear(_recoveryKey); _operationKey = ResolveRecoveryOperationKey(null); return; }
             var answer = MessageBox.Show("یک سبد فروش نیمه‌تمام از اجرای قبلی پیدا شد. آیا بازیابی شود؟", "بازیابی عملیات نیمه‌تمام", MessageBoxButton.YesNo, MessageBoxImage.Question);
-            if (answer != MessageBoxResult.Yes) { _recovery.Clear(_recoveryKey); return; }
+            if (answer != MessageBoxResult.Yes) { _recovery.Clear(_recoveryKey); _operationKey = ResolveRecoveryOperationKey(null); return; }
+            _operationKey = ResolveRecoveryOperationKey(payload.OperationKey);
             _restoringRecovery = true;
             using var db = _database.OpenConnection();
             foreach (var line in payload.Lines)
@@ -240,7 +246,7 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
             }
             Discount = Math.Min(payload.DiscountToman, Subtotal);
             _restoringRecovery = false;
-            if (Cart.Count == 0) { _recovery.Clear(_recoveryKey); Status = "سبد قبلی قابل بازیابی نبود؛ کالاها ممکن است غیرفعال یا ناموجود شده باشند."; }
+            if (Cart.Count == 0) { _recovery.Clear(_recoveryKey); _operationKey = ResolveRecoveryOperationKey(null); Status = "سبد قبلی قابل بازیابی نبود؛ کالاها ممکن است غیرفعال یا ناموجود شده باشند."; }
             else { Status = $"سبد نیمه‌تمام بازیابی شد ({Cart.Count} ردیف)."; SaveRecoverySnapshot(); }
         }
         catch (Exception ex) { _restoringRecovery = false; Status = "بازیابی سبد نیمه‌تمام ناموفق بود: " + ex.Message; }

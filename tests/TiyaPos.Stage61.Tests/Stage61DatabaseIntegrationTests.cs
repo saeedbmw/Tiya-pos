@@ -9,6 +9,28 @@ namespace TiyaPos.Stage61.Tests;
 public sealed class Stage61DatabaseIntegrationTests
 {
     [Fact]
+    public void Sales_recovery_payload_preserves_operation_key_and_legacy_payload_gets_a_fresh_key()
+    {
+        const string operationKey = "stage61-recovery-operation-key-001";
+        var payload = new TiyaPos.ViewModels.SalesViewModel.SalesRecoveryPayload(
+            [new TiyaPos.ViewModels.SalesViewModel.RecoveryLine(42, 2)], 150, operationKey);
+        var json = System.Text.Json.JsonSerializer.Serialize(payload);
+        var restored = System.Text.Json.JsonSerializer.Deserialize<TiyaPos.ViewModels.SalesViewModel.SalesRecoveryPayload>(json);
+
+        Assert.NotNull(restored);
+        Assert.Equal(operationKey, restored.OperationKey);
+        Assert.Equal(operationKey, TiyaPos.ViewModels.SalesViewModel.ResolveRecoveryOperationKey(restored.OperationKey));
+
+        var legacy = System.Text.Json.JsonSerializer.Deserialize<TiyaPos.ViewModels.SalesViewModel.SalesRecoveryPayload>(
+            "{\\\"Lines\\\":[{\\\"VariantId\\\":42,\\\"Quantity\\\":2}],\\\"DiscountToman\\\":150}");
+        Assert.NotNull(legacy);
+        Assert.Null(legacy.OperationKey);
+        var generated = TiyaPos.ViewModels.SalesViewModel.ResolveRecoveryOperationKey(legacy.OperationKey);
+        Assert.Equal(32, generated.Length);
+        Assert.NotEqual(operationKey, generated);
+    }
+
+    [Fact]
     public void Database_initialization_is_repeatable_healthy_and_has_no_return_feature_schema()
     {
         WithDatabase(database =>
