@@ -1799,6 +1799,141 @@ public sealed class Stage61DatabaseIntegrationTests
     }
 
 
+
+    [Fact]
+    public void Customer_financial_operation_key_cannot_be_reused_for_another_customer()
+    {
+        WithDatabase(database =>
+        {
+            var (_, customerId, _) = CreateContext(database);
+            var manager = LoadSession(database, "qa-manager");
+            var service = new CustomerService(database);
+            var secondCustomerId = service.Save("09000000062", "QA Stage61 Customer 2");
+            const string operationKey = "stage61-cross-customer-operation-key";
+            service.AddDeposit(customerId, 1200, "بیعانه", operationKey, manager);
+
+            Assert.Throws<InvalidOperationException>(() =>
+                service.AddDeposit(secondCustomerId, 1200, "بیعانه", operationKey, manager));
+
+            Assert.Equal(1200L, Scalar(database,
+                "SELECT deposit_balance_toman FROM customers WHERE id=" + customerId + ";"));
+            Assert.Equal(0L, Scalar(database,
+                "SELECT deposit_balance_toman FROM customers WHERE id=" + secondCustomerId + ";"));
+            Assert.Equal(1L, Scalar(database,
+                "SELECT COUNT(*) FROM customer_operations WHERE operation_key='" + operationKey + "';"));
+            Assert.Equal(1L, Scalar(database,
+                "SELECT COUNT(*) FROM customer_ledger WHERE entry_type='deposit';"));
+            Assert.Equal(1L, Scalar(database,
+                "SELECT COUNT(*) FROM audit_log WHERE entity_type='customer' AND action='customer.deposit';"));
+        });
+    }
+
+    [Fact]
+    public void Customer_financial_operations_reject_inactive_customer_without_side_effects()
+    {
+        WithDatabase(database =>
+        {
+            var (_, customerId, shiftId) = CreateContext(database);
+            var manager = LoadSession(database, "qa-manager");
+            var variant = LoadVariant(database, 1);
+            new SalesService(database).CommitSale(
+                [new CartLine { Variant = variant }], 0,
+                [new PaymentAllocation("نسیه", variant.SalePriceToman, "store_credit")],
+                "stage61-inactive-customer-sale", customerId, shiftId, "qa-stage61");
+            Execute(database, "UPDATE customers SET is_active=0 WHERE id=" + customerId + ";");
+
+            var service = new CustomerService(database);
+            Assert.Throws<InvalidOperationException>(() =>
+                service.AddDeposit(customerId, 100, "مشتری غیرفعال", "stage61-inactive-customer-deposit", manager));
+            Assert.Throws<InvalidOperationException>(() =>
+                service.ReceiveDebtPayment(customerId, 100, "نقدی", "مشتری غیرفعال", "stage61-inactive-customer-payment", manager));
+
+            Assert.Equal(0L, Scalar(database,
+                "SELECT COUNT(*) FROM customer_operations WHERE customer_id=" + customerId + ";"));
+            Assert.Equal(0L, Scalar(database,
+                "SELECT deposit_balance_toman FROM customers WHERE id=" + customerId + ";"));
+            Assert.Equal(1L, Scalar(database,
+                "SELECT COUNT(*) FROM customer_ledger WHERE customer_id=" + customerId + " AND entry_type='debt';"));
+            Assert.Equal(0L, Scalar(database,
+                "SELECT COUNT(*) FROM audit_log WHERE entity_type='customer' AND action IN ('customer.deposit','customer.payment');"));
+        });
+    }
+
+    [Fact]
+    public void Customer_financial_operation_key_accepts_128_characters_and_rejects_129_without_side_effects()
+    {
+        WithDatabase(database =>
+        {
+            var (_, customerId, _) = CreateContext(database);
+            var manager = LoadSession(database, "qa-manager");
+            var service = new CustomerService(database);
+            var validKey = new string('k', 128);
+            var invalidKey = new string('x', 129);
+
+            service.AddDeposit(customerId, 250, "مرز طول شناسه", validKey, manager);
+            Assert.Throws<InvalidOperationException>(() =>
+                service.AddDeposit(customerId, 250, "شناسه بیش از حد", invalidKey, manager));
+
+            Assert.Equal(250L, Scalar(database,
+                "SELECT deposit_balance_toman FROM customers WHERE id=" + customerId + ";"));
+            Assert.Equal(1L, Scalar(database,
+                "SELECT COUNT(*) FROM customer_operations WHERE customer_id=" + customerId + ";"));
+            Assert.Equal(1L, Scalar(database,
+                "SELECT COUNT(*) FROM customer_ledger WHERE customer_id=" + customerId + " AND entry_type='deposit';"));
+            Assert.Equal(1L, Scalar(database,
+                "SELECT COUNT(*) FROM audit_log WHERE entity_type='customer' AND action='customer.deposit';"));
+        });
+    }
+
+    [Fact]
+    public void Customer_deposit_replay_normalizes_operation_key_and_note_whitespace()
+    {
+        WithDatabase(database =>
+        {
+            var (_, customerId, _) = CreateContext(database);
+            var manager = LoadSession(database, "qa-manager");
+            var service = new CustomerService(database);
+
+            service.AddDeposit(customerId, 375, "  توضیح ثابت  ", "  stage61-normalized-replay-key  ", manager);
+            service.AddDeposit(customerId, 375, "توضیح ثابت", "stage61-normalized-replay-key", manager);
+
+            Assert.Equal(375L, Scalar(database,
+                "SELECT deposit_balance_toman FROM customers WHERE id=" + customerId + ";"));
+            Assert.Equal(1L, Scalar(database,
+                "SELECT COUNT(*) FROM customer_operations WHERE operation_key='stage61-normalized-replay-key';"));
+            Assert.Equal(1L, Scalar(database,
+                "SELECT COUNT(*) FROM customer_ledger WHERE customer_id=" + customerId + " AND entry_type='deposit';"));
+            Assert.Equal(1L, Scalar(database,
+                "SELECT COUNT(*) FROM audit_log WHERE entity_type='customer' AND action='customer.deposit';"));
+        });
+    }
+
+    [Fact]
+    public void Customer_financial_operation_replay_is_rejected_after_manager_revocation()
+    {
+        WithDatabase(database =>
+        {
+            var (_, customerId, _) = CreateContext(database);
+            var manager = LoadSession(database, "qa-manager");
+            var service = new CustomerService(database);
+            const string operationKey = "stage61-manager-revoked-replay";
+            service.AddDeposit(customerId, 640, "ثبت اولیه", operationKey, manager);
+            Execute(database, "UPDATE app_users SET is_active=0 WHERE username='qa-manager';");
+
+            Assert.Throws<UnauthorizedAccessException>(() =>
+                service.AddDeposit(customerId, 640, "ثبت اولیه", operationKey, manager));
+
+            Assert.Equal(640L, Scalar(database,
+                "SELECT deposit_balance_toman FROM customers WHERE id=" + customerId + ";"));
+            Assert.Equal(1L, Scalar(database,
+                "SELECT COUNT(*) FROM customer_operations WHERE operation_key='" + operationKey + "';"));
+            Assert.Equal(1L, Scalar(database,
+                "SELECT COUNT(*) FROM customer_ledger WHERE customer_id=" + customerId + " AND entry_type='deposit';"));
+            Assert.Equal(1L, Scalar(database,
+                "SELECT COUNT(*) FROM audit_log WHERE entity_type='customer' AND action='customer.deposit';"));
+        });
+    }
+
     private static long Scalar(PosDatabase database, string sql)
     {
         using var db = database.OpenConnection();
