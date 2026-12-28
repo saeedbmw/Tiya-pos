@@ -199,14 +199,14 @@ internal static class Program
                             if (!submit.IsEnabled || submit.IsOffscreen)
                                 throw new InvalidOperationException("Bootstrap submit control is disabled or off-screen in Windows UI Automation.");
 
-                            var handle = new WindowInteropHelper(login).Handle;
-                            login.Dispatcher.Invoke(() =>
+                            var handle = login.Dispatcher.Invoke(() =>
                             {
                                 login.Activate();
                                 var button = (System.Windows.Controls.Button?)login.FindName("SubmitButton")
                                     ?? throw new InvalidOperationException("SubmitButton was not found in the WPF namescope.");
                                 if (!button.IsEnabled || !button.Focus())
                                     throw new InvalidOperationException("The production bootstrap submit button could not receive keyboard focus.");
+                                return new WindowInteropHelper(login).Handle;
                             });
 
                             if (!SetForegroundWindow(handle))
