@@ -2508,6 +2508,138 @@ public sealed class Stage61DatabaseIntegrationTests
         });
     }
 
+
+    [Fact]
+    public void Sales_replay_rejects_changed_discount_without_duplicate_writes()
+    {
+        WithDatabase(database =>
+        {
+            var (_, _, shiftId) = CreateContext(database);
+            var variant = LoadVariant(database, 1);
+            var sales = new SalesService(database);
+            const string operationKey = "stage61-replay-discount-change";
+            var invoice = sales.CommitSale([new CartLine { Variant = variant }], 0,
+                [new PaymentAllocation("نقدی", variant.SalePriceToman, "cash")],
+                operationKey, null, shiftId, "qa-stage61");
+
+            Assert.Throws<InvalidOperationException>(() => sales.CommitSale(
+                [new CartLine { Variant = variant }], 1,
+                [new PaymentAllocation("نقدی", variant.SalePriceToman - 1, "cash")],
+                operationKey, null, shiftId, "qa-stage61"));
+
+            Assert.Equal(invoice, ScalarText(database, "SELECT invoice_number FROM sales WHERE operation_key='stage61-replay-discount-change';"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM sales WHERE operation_key='stage61-replay-discount-change';"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM sale_payments WHERE sale_id=(SELECT id FROM sales WHERE operation_key='stage61-replay-discount-change');"));
+            Assert.Equal(variant.StockQuantity - 1L, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1;"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='sale.created' AND entity_id=(SELECT id FROM sales WHERE operation_key='stage61-replay-discount-change');"));
+        });
+    }
+
+    [Fact]
+    public void Sales_replay_rejects_changed_line_quantity_without_duplicate_writes()
+    {
+        WithDatabase(database =>
+        {
+            var (_, _, shiftId) = CreateContext(database);
+            var variant = LoadVariant(database, 1);
+            var sales = new SalesService(database);
+            const string operationKey = "stage61-replay-quantity-change";
+            var invoice = sales.CommitSale([new CartLine { Variant = variant, Quantity = 1 }], 0,
+                [new PaymentAllocation("نقدی", variant.SalePriceToman, "cash")],
+                operationKey, null, shiftId, "qa-stage61");
+
+            Assert.Throws<InvalidOperationException>(() => sales.CommitSale(
+                [new CartLine { Variant = variant, Quantity = 2 }], 0,
+                [new PaymentAllocation("نقدی", variant.SalePriceToman * 2, "cash")],
+                operationKey, null, shiftId, "qa-stage61"));
+
+            Assert.Equal(invoice, ScalarText(database, "SELECT invoice_number FROM sales WHERE operation_key='stage61-replay-quantity-change';"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM sales WHERE operation_key='stage61-replay-quantity-change';"));
+            Assert.Equal(1L, Scalar(database, "SELECT SUM(quantity) FROM sale_lines WHERE sale_id=(SELECT id FROM sales WHERE operation_key='stage61-replay-quantity-change');"));
+            Assert.Equal(variant.StockQuantity - 1L, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1;"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE reference_type='sale' AND reference_id=(SELECT id FROM sales WHERE operation_key='stage61-replay-quantity-change');"));
+        });
+    }
+
+    [Fact]
+    public void Sales_replay_rejects_changed_unit_price_without_duplicate_writes()
+    {
+        WithDatabase(database =>
+        {
+            var (_, _, shiftId) = CreateContext(database);
+            var variant = LoadVariant(database, 1);
+            var sales = new SalesService(database);
+            const string operationKey = "stage61-replay-price-change";
+            var invoice = sales.CommitSale([new CartLine { Variant = variant }], 0,
+                [new PaymentAllocation("نقدی", variant.SalePriceToman, "cash")],
+                operationKey, null, shiftId, "qa-stage61");
+            var changedPrice = variant.SalePriceToman + 1;
+
+            Assert.Throws<InvalidOperationException>(() => sales.CommitSale(
+                [new CartLine { Variant = variant, UnitPrice = changedPrice }], 0,
+                [new PaymentAllocation("نقدی", changedPrice, "cash")],
+                operationKey, null, shiftId, "qa-stage61"));
+
+            Assert.Equal(invoice, ScalarText(database, "SELECT invoice_number FROM sales WHERE operation_key='stage61-replay-price-change';"));
+            Assert.Equal(variant.SalePriceToman, Scalar(database, "SELECT unit_price_toman FROM sale_lines WHERE sale_id=(SELECT id FROM sales WHERE operation_key='stage61-replay-price-change');"));
+            Assert.Equal(variant.StockQuantity - 1L, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1;"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='sale.created' AND entity_id=(SELECT id FROM sales WHERE operation_key='stage61-replay-price-change');"));
+        });
+    }
+
+    [Fact]
+    public void Sales_replay_accepts_reordered_cart_lines_without_duplicate_stock_movements()
+    {
+        WithDatabase(database =>
+        {
+            var (_, _, shiftId) = CreateContext(database);
+            var first = LoadVariant(database, 1);
+            var second = LoadVariant(database, 2);
+            var lines = new[] { new CartLine { Variant = first }, new CartLine { Variant = second } };
+            var total = checked(first.SalePriceToman + second.SalePriceToman);
+            var sales = new SalesService(database);
+            const string operationKey = "stage61-replay-line-order";
+            var invoice = sales.CommitSale(lines, 0,
+                [new PaymentAllocation("نقدی", total, "cash")],
+                operationKey, null, shiftId, "qa-stage61");
+
+            var replay = sales.CommitSale(lines.Reverse().ToArray(), 0,
+                [new PaymentAllocation("نقدی", total, "cash")],
+                operationKey, null, shiftId, "qa-stage61");
+
+            Assert.Equal(invoice, replay);
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM sales WHERE operation_key='stage61-replay-line-order';"));
+            Assert.Equal(2L, Scalar(database, "SELECT COUNT(*) FROM sale_lines WHERE sale_id=(SELECT id FROM sales WHERE operation_key='stage61-replay-line-order');"));
+            Assert.Equal(2L, Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE reference_type='sale' AND reference_id=(SELECT id FROM sales WHERE operation_key='stage61-replay-line-order');"));
+            Assert.Equal(first.StockQuantity - 1L, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1;"));
+            Assert.Equal(second.StockQuantity - 1L, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=2;"));
+        });
+    }
+
+    [Fact]
+    public void Sales_commit_uses_canonical_payment_title_when_stable_method_id_is_supplied()
+    {
+        WithDatabase(database =>
+        {
+            var (_, _, shiftId) = CreateContext(database);
+            var manager = LoadSession(database, "qa-manager");
+            var provider = new PaymentMethodService(database).AddProviderCreditMethod("عنوان رسمی ارائه‌دهنده", manager);
+            var variant = LoadVariant(database, 1);
+            var invoice = new SalesService(database).CommitSale(
+                [new CartLine { Variant = variant }], 0,
+                [new PaymentAllocation("عنوان قدیمی یا محلی", variant.SalePriceToman, provider.MethodId)],
+                "stage61-stable-id-canonical-title", null, shiftId, "qa-stage61");
+
+            Assert.Equal("عنوان رسمی ارائه‌دهنده", ScalarText(database,
+                "SELECT method FROM sale_payments WHERE sale_id=(SELECT id FROM sales WHERE invoice_number='" + invoice + "');"));
+            Assert.Equal(provider.MethodId, ScalarText(database,
+                "SELECT method_id FROM sale_payments WHERE sale_id=(SELECT id FROM sales WHERE invoice_number='" + invoice + "');"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM sales WHERE operation_key='stage61-stable-id-canonical-title';"));
+            Assert.Equal(variant.StockQuantity - 1L, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1;"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='sale.created' AND entity_id=(SELECT id FROM sales WHERE operation_key='stage61-stable-id-canonical-title');"));
+        });
+    }
+
     private static long Scalar(PosDatabase database, string sql)
     {
         using var db = database.OpenConnection();
