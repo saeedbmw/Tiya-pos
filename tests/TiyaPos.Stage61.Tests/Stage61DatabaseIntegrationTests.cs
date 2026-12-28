@@ -381,6 +381,48 @@ public sealed class Stage61DatabaseIntegrationTests
     }
 
     [Fact]
+    public void Mid_sale_stock_failure_rolls_back_prior_stock_decrement_and_all_financial_records()
+    {
+        WithDatabase(database =>
+        {
+            var (_, customerId, shiftId) = CreateContext(database);
+            var firstVariant = LoadVariant(database, 1);
+            var secondVariant = LoadVariant(database, 2);
+            Assert.True(firstVariant.StockQuantity > 0);
+            Assert.True(firstVariant.SalePriceToman + secondVariant.SalePriceToman > 1);
+
+            Execute(database, "UPDATE variants SET stock_quantity=0 WHERE id=2;");
+            var firstStockBefore = Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1;");
+            var total = checked(firstVariant.SalePriceToman + secondVariant.SalePriceToman);
+            var storeCredit = 1L;
+            var sales = new SalesService(database);
+
+            Assert.Throws<InvalidOperationException>(() => sales.CommitSale(
+                [
+                    new CartLine { Variant = firstVariant },
+                    new CartLine { Variant = secondVariant }
+                ],
+                0,
+                [
+                    new PaymentAllocation("نقدی", total - storeCredit, "cash"),
+                    new PaymentAllocation("نسیه", storeCredit, "store_credit")
+                ],
+                "stage61-mid-sale-rollback-001",
+                customerId,
+                shiftId,
+                "qa-stage61"));
+
+            Assert.Equal(firstStockBefore, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1;"));
+            Assert.Equal(0L, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=2;"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM sales WHERE operation_key='stage61-mid-sale-rollback-001';"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM sale_payments WHERE sale_id IN (SELECT id FROM sales WHERE operation_key='stage61-mid-sale-rollback-001');"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM customer_ledger WHERE customer_id=" + customerId + " AND entry_type='debt';"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE movement_type='sale' AND variant_id IN (1,2);"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='sale.created' AND actor='qa-stage61';"));
+        });
+    }
+
+    [Fact]
     public void Disabled_provider_method_is_rejected_for_new_sales_without_persistence()
     {
         WithDatabase(database =>
