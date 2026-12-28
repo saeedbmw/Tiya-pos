@@ -1,0 +1,120 @@
+using System.IO;
+using System.Windows;
+using FlaUI.Core;
+using FlaUI.Core.AutomationElements;
+using FlaUI.Core.Input;
+using FlaUI.UIA3;
+using TiyaPos;
+using TiyaPos.Services;
+
+internal static class Program
+{
+    [STAThread]
+    private static int Main()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "tiya-wpf-uia-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        Environment.SetEnvironmentVariable("TIYA_DB_PATH", Path.Combine(root, "smoke.db"));
+        Exception? automationFailure = null;
+
+        try
+        {
+            var application = new System.Windows.Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+            var database = new PosDatabase();
+            database.Initialize();
+
+            var login = new LoginWindow(new AuthService(database)) { ShowBootstrap = true };
+            // Do not call Application.Shutdown from Window.Closed here: this harness
+            // drives ShowDialog directly without Application.Run, and explicit shutdown
+            // can keep the modal dispatcher alive after DialogResult has been set.
+
+            // FlaUI drives the actual WPF controls through Windows UI Automation while
+            // ShowDialog pumps the STA dispatcher on this Windows runner.
+            var automationTask = Task.Run(() =>
+            {
+                try
+                {
+                    using var automation = new UIA3Automation();
+                    var desktop = automation.GetDesktop();
+                    var deadline = DateTime.UtcNow.AddSeconds(25);
+                    FlaUI.Core.AutomationElements.AutomationElement? window = null;
+                    while (window is null && DateTime.UtcNow < deadline)
+                    {
+                        window = desktop.FindFirstChild(cf => cf.ByName("ورود به TIYA POS"));
+                        if (window is null) Thread.Sleep(250);
+                    }
+                    if (window is null) throw new TimeoutException("WPF LoginWindow did not appear in the Windows UI Automation tree.");
+
+                    var username = window.FindFirstDescendant(cf => cf.ByAutomationId("UsernameBox"))
+                        ?? throw new InvalidOperationException("UsernameBox was not exposed to UI Automation.");
+                    var displayName = window.FindFirstDescendant(cf => cf.ByAutomationId("DisplayNameBox"))
+                        ?? throw new InvalidOperationException("DisplayNameBox was not exposed to UI Automation.");
+                    var password = window.FindFirstDescendant(cf => cf.ByAutomationId("PasswordBox"))
+                        ?? throw new InvalidOperationException("PasswordBox was not exposed to UI Automation.");
+                    var confirm = window.FindFirstDescendant(cf => cf.ByAutomationId("ConfirmBox"))
+                        ?? throw new InvalidOperationException("ConfirmBox was not exposed to UI Automation.");
+                    var submit = window.FindFirstDescendant(cf => cf.ByAutomationId("SubmitButton"))
+                        ?? throw new InvalidOperationException("SubmitButton was not exposed to UI Automation.");
+
+                    username.AsTextBox().Text = "stage60manager";
+                    displayName.AsTextBox().Text = "Stage 60 UI Automation";
+                    password.Focus();
+                    Keyboard.Type("Stage60!Automation#2026");
+                    confirm.Focus();
+                    Keyboard.Type("Stage60!Automation#2026");
+                    submit.AsButton().Invoke();
+
+                    // A click is not proof of successful bootstrap. Require the modal
+                    // login window to disappear; otherwise report the UI validation text
+                    // and let the catch block close the window instead of hanging CI.
+                    var closeDeadline = DateTime.UtcNow.AddSeconds(12);
+                    FlaUI.Core.AutomationElements.AutomationElement? remainingWindow;
+                    do
+                    {
+                        remainingWindow = desktop.FindFirstChild(cf => cf.ByName("ورود به TIYA POS"));
+                        if (remainingWindow is null) break;
+                        Thread.Sleep(200);
+                    } while (DateTime.UtcNow < closeDeadline);
+
+                    if (remainingWindow is not null)
+                    {
+                        var message = remainingWindow.FindFirstDescendant(cf => cf.ByAutomationId("MessageText"))?.AsLabel().Text;
+                        throw new InvalidOperationException(
+                            string.IsNullOrWhiteSpace(message)
+                                ? "The bootstrap dialog remained open after submit; no validation message was exposed."
+                                : "The bootstrap dialog remained open after submit: " + message);
+                    }
+
+                    Console.WriteLine("PASS | FlaUI submitted the initial-manager form and verified that the WPF dialog closed.");
+                }
+                catch (Exception ex)
+                {
+                    automationFailure = ex;
+                    try { login.Dispatcher.Invoke(() => login.Close()); } catch { }
+                }
+            });
+
+            var dialogResult = login.ShowDialog();
+            if (!automationTask.Wait(TimeSpan.FromSeconds(5)))
+                throw new TimeoutException("UI Automation worker did not finish after the login dialog closed.");
+            if (automationFailure is not null)
+                throw new InvalidOperationException("Windows UI Automation failed.", automationFailure);
+            if (dialogResult != true || login.AuthenticatedSession is null || !login.AuthenticatedSession.IsManager)
+                throw new InvalidOperationException("UI Automation did not complete initial manager creation and authentication.");
+
+            Console.WriteLine("PASS | WPF bootstrap flow created and authenticated the initial manager through real UI Automation.");
+            Console.WriteLine("SCOPE | Windows UI Automation of username, display name, password, confirmation, and submit controls. No physical payment terminal or printer was connected.");
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine("FAIL | WPF interactive UI Automation smoke: " + ex);
+            return 1;
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch { }
+            Environment.SetEnvironmentVariable("TIYA_DB_PATH", null);
+        }
+    }
+}
