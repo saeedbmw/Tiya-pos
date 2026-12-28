@@ -58,6 +58,9 @@ public sealed class StoreSettingsService(PosDatabase database)
             throw new ArgumentException("شناسه روش‌های اعتباری باید یکتا باشد.");
         if (methods.Select(x => x.Name.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).Count() != methods.Length)
             throw new ArgumentException("نام روش‌های اعتباری نباید تکراری باشد.");
+        var reservedNames = new HashSet<string>(["نقدی", "کارتخوان", "نسیه"], StringComparer.OrdinalIgnoreCase);
+        if (methods.Any(x => reservedNames.Contains(x.Name.Trim())))
+            throw new ArgumentException("نام روش اعتباری نباید با روش‌های سیستمی نقدی، کارتخوان یا نسیه یکسان باشد.");
         if (!settings.CashEnabled && !settings.CardEnabled && !settings.DebtEnabled && !methods.Any(x => x.Enabled))
             throw new ArgumentException("حداقل یک روش پرداخت باید فعال باشد.");
 
