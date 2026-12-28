@@ -48,9 +48,7 @@ public sealed class SalesService(PosDatabase database)
         // Only a genuinely new operation is checked against current shift/settings state.
         // A retry of an already committed sale must remain replayable after the shift closes.
         if (shiftId is null) throw new InvalidOperationException("برای ثبت فروش باید شیفت خود را باز کنید.");
-        foreach (var item in resolvedPayments)
-            if (!item.Definition.IsActive)
-                throw new InvalidOperationException($"روش پرداخت «{item.Definition.Title}» توسط مدیر غیرفعال شده است.");
+        EnsurePaymentMethodsActive(db, tx, resolvedPayments);
         using (var shiftCheck = db.CreateCommand())
         {
             shiftCheck.Transaction = tx;
@@ -109,6 +107,30 @@ public sealed class SalesService(PosDatabase database)
             audit.Transaction = tx; audit.CommandText = "INSERT INTO audit_log(actor,action,entity_type,entity_id,details_json) VALUES($actor,'sale.created','sale',$id,$details)"; audit.Parameters.AddWithValue("$actor", createdBy); audit.Parameters.AddWithValue("$id", saleId.ToString()); audit.Parameters.AddWithValue("$details", System.Text.Json.JsonSerializer.Serialize(new { invoice, totalToman = total, payments = resolvedPayments.Select(x => new { x.Definition.MethodId, x.Definition.Title, x.Definition.MethodGroup, AmountToman = x.Payment.AmountToman }) })); audit.ExecuteNonQuery();
         }
         tx.Commit(); return invoice;
+    }
+
+    internal static void EnsurePaymentMethodsActive(
+        SqliteConnection db,
+        SqliteTransaction tx,
+        IReadOnlyList<(TiyaPos.PaymentAllocation Payment, PaymentMethod Definition)> resolvedPayments)
+    {
+        foreach (var item in resolvedPayments)
+        {
+            using var check = db.CreateCommand();
+            check.Transaction = tx;
+            check.CommandText = "SELECT is_active,method_group FROM payment_methods WHERE method_id=$id";
+            check.Parameters.AddWithValue("$id", item.Definition.MethodId);
+            using var reader = check.ExecuteReader();
+            if (!reader.Read())
+                throw new InvalidOperationException($"روش پرداخت «{item.Definition.Title}» دیگر در فهرست روش‌ها وجود ندارد.");
+            var isActive = reader.GetInt32(0) == 1;
+            var methodGroup = reader.GetString(1);
+            reader.Close();
+            if (!string.Equals(methodGroup, item.Definition.MethodGroup, StringComparison.Ordinal))
+                throw new InvalidOperationException($"گروه روش پرداخت «{item.Definition.Title}» تغییر کرده است؛ فروش را دوباره بررسی کنید.");
+            if (!isActive)
+                throw new InvalidOperationException($"روش پرداخت «{item.Definition.Title}» توسط مدیر غیرفعال شده است.");
+        }
     }
 
     private static bool ExistingLinesMatch(SqliteConnection db, SqliteTransaction tx, long saleId, IReadOnlyCollection<CartLine> lines)

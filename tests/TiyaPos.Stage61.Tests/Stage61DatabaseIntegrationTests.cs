@@ -283,7 +283,21 @@ public sealed class Stage61DatabaseIntegrationTests
             var managerSession = LoadSession(database, "qa-manager");
             var registry = new PaymentMethodService(database);
             var provider = registry.AddProviderCreditMethod("اسنپ‌پی آزمون", managerSession);
+            var staleResolvedPayment = new List<(PaymentAllocation Payment, PaymentMethod Definition)>
+            {
+                (new PaymentAllocation(provider.Title, 1, provider.MethodId), provider)
+            };
             registry.SetActive(provider.MethodId, false, managerSession);
+
+            // Simulate a method resolved as active before the manager deactivated it.
+            using (var db = database.OpenConnection())
+            using (var tx = db.BeginTransaction())
+            {
+                Assert.Throws<InvalidOperationException>(() =>
+                    SalesService.EnsurePaymentMethodsActive(db, tx, staleResolvedPayment));
+                tx.Rollback();
+            }
+
             var variant = LoadVariant(database, 3);
 
             Assert.Throws<InvalidOperationException>(() => new SalesService(database).CommitSale(
