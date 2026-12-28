@@ -1572,6 +1572,115 @@ public sealed class Stage61DatabaseIntegrationTests
         });
     }
 
+
+    [Fact]
+    public void Customer_save_normalizes_mobile_and_updates_existing_customer_without_duplicates()
+    {
+        WithDatabase(database =>
+        {
+            var service = new CustomerService(database);
+            var firstId = service.Save(" 090-0000-0063 ", "  مشتری اول  ", "یادداشت اول");
+            var secondId = service.Save("09000000063", "مشتری به‌روزشده", "یادداشت جدید");
+
+            Assert.Equal(firstId, secondId);
+            Assert.Equal(2L, Scalar(database, "SELECT COUNT(*) FROM customers;"));
+            Assert.Equal("09000000063", ScalarText(database,
+                "SELECT mobile FROM customers WHERE id=" + firstId + ";"));
+            Assert.Equal("مشتری به‌روزشده", ScalarText(database,
+                "SELECT full_name FROM customers WHERE id=" + firstId + ";"));
+            Assert.Equal("یادداشت جدید", ScalarText(database,
+                "SELECT note FROM customers WHERE id=" + firstId + ";"));
+        });
+    }
+
+    [Fact]
+    public void Customer_save_rejects_invalid_mobile_and_blank_name_without_persistence()
+    {
+        WithDatabase(database =>
+        {
+            var service = new CustomerService(database);
+            Assert.Throws<InvalidOperationException>(() => service.Save("090123", "نام معتبر"));
+            Assert.Throws<InvalidOperationException>(() => service.Save("mobile-invalid", "نام معتبر"));
+            Assert.Throws<InvalidOperationException>(() => service.Save("09000000064", "   "));
+
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM customers;"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM customers WHERE mobile='09000000064';"));
+        });
+    }
+
+    [Fact]
+    public void Customer_search_matches_mobile_and_name_but_excludes_inactive_customers()
+    {
+        WithDatabase(database =>
+        {
+            var (_, defaultCustomerId, _) = CreateContext(database);
+            var service = new CustomerService(database);
+            var visibleId = service.Save("09000000064", "Visible QA Customer");
+            var inactiveId = service.Save("09000000065", "Inactive QA Customer");
+            Execute(database, "UPDATE customers SET is_active=0 WHERE id=" + inactiveId + ";");
+
+            Assert.Contains(service.Search("Visible QA"), x => x.Id == visibleId);
+            Assert.Contains(service.Search("00000064"), x => x.Id == visibleId);
+            Assert.DoesNotContain(service.Search("Inactive QA"), x => x.Id == inactiveId);
+            Assert.DoesNotContain(service.Search(), x => x.Id == inactiveId);
+            Assert.Contains(service.Search(), x => x.Id == defaultCustomerId);
+        });
+    }
+
+    [Fact]
+    public void Customer_statement_returns_newest_entries_first_and_preserves_sale_invoice_link()
+    {
+        WithDatabase(database =>
+        {
+            var (_, customerId, shiftId) = CreateContext(database);
+            var manager = LoadSession(database, "qa-manager");
+            var variant = LoadVariant(database, 1);
+            var invoice = new SalesService(database).CommitSale(
+                [new CartLine { Variant = variant }], 0,
+                [new PaymentAllocation("نسیه", variant.SalePriceToman, "store_credit")],
+                "stage61-customer-statement-sale", customerId, shiftId, "qa-stage61");
+            var service = new CustomerService(database);
+            service.AddDeposit(customerId, 500, "واریز برای صورت‌حساب", "stage61-statement-deposit", manager);
+            service.ReceiveDebtPayment(customerId, 1, "نقدی", "پرداخت جزئی", "stage61-statement-payment", manager);
+
+            var statement = service.GetStatement(customerId);
+            Assert.Equal(3, statement.Count);
+            Assert.Equal(new[] { "payment", "deposit", "debt" }, statement.Select(x => x.EntryType).ToArray());
+            Assert.Equal(1L, statement[0].AmountToman);
+            Assert.Equal(500L, statement[1].AmountToman);
+            Assert.Equal(variant.SalePriceToman, statement[2].AmountToman);
+            Assert.Equal(invoice, statement[2].InvoiceNumber);
+            Assert.Null(statement[0].InvoiceNumber);
+            Assert.Null(statement[1].InvoiceNumber);
+            Assert.Single(service.GetStatement(customerId, 2));
+            Assert.Equal(2, service.GetStatement(customerId, 2).Count);
+        });
+    }
+
+    [Fact]
+    public void Customer_statement_clamps_limit_to_one_through_two_thousand()
+    {
+        WithDatabase(database =>
+        {
+            var (_, customerId, _) = CreateContext(database);
+            using (var db = database.OpenConnection())
+            using (var tx = db.BeginTransaction())
+            using (var cmd = db.CreateCommand())
+            {
+                cmd.Transaction = tx;
+                cmd.CommandText = "INSERT INTO customer_ledger(customer_id,sale_id,entry_type,amount_toman,note) VALUES($customer,NULL,'deposit',1,'statement-limit-qa');";
+                cmd.Parameters.AddWithValue("$customer", customerId);
+                for (var i = 0; i < 2001; i++) cmd.ExecuteNonQuery();
+                tx.Commit();
+            }
+
+            var service = new CustomerService(database);
+            Assert.Single(service.GetStatement(customerId, 0));
+            Assert.Single(service.GetStatement(customerId, -25));
+            Assert.Equal(2000, service.GetStatement(customerId, 5000).Count);
+        });
+    }
+
     private static (long UserId, long CustomerId, long ShiftId) CreateContext(PosDatabase database)
     {
         using var db = database.OpenConnection();
