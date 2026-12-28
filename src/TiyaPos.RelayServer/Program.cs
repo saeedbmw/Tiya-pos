@@ -44,6 +44,18 @@ var passkeySyncSecretText = Environment.GetEnvironmentVariable("TIYA_RELAY_PASSK
 byte[] passkeySyncSecret = Array.Empty<byte>();
 if (identityEnabled) { try { passkeySyncSecret = Convert.FromHexString(passkeySyncSecretText); } catch (FormatException) { throw new InvalidOperationException("TIYA_RELAY_PASSKEY_SYNC_SECRET must be 64 hexadecimal characters."); } if (passkeySyncSecret.Length != 32) throw new InvalidOperationException("TIYA_RELAY_PASSKEY_SYNC_SECRET must be exactly 256 bits."); }
 var managerAgentAllowlist = (Environment.GetEnvironmentVariable("TIYA_MANAGER_RELAY_AGENT_IDS") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Where(SafeId).ToHashSet(StringComparer.Ordinal);
+var managerOriginValues = (Environment.GetEnvironmentVariable("TIYA_MANAGER_PWA_ORIGINS") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+var managerOrigins = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+foreach (var value in managerOriginValues)
+{
+    if (!Uri.TryCreate(value, UriKind.Absolute, out var origin) || origin.Scheme != "https" ||
+        !string.IsNullOrEmpty(origin.UserInfo) || !string.IsNullOrEmpty(origin.Query) ||
+        !string.IsNullOrEmpty(origin.Fragment) || origin.AbsolutePath != "/" ||
+        origin.GetLeftPart(UriPartial.Authority) != value.TrimEnd('/'))
+        throw new InvalidOperationException("TIYA_MANAGER_PWA_ORIGINS must contain exact HTTPS origins only.");
+    managerOrigins.Add(origin.GetLeftPart(UriPartial.Authority));
+}
+
 var controlSecrets = LoadAgentSecrets("TIYA_RELAY_CONTROL_SECRETS");
 var powerSecrets = LoadAgentSecrets("TIYA_RELAY_POWER_SECRETS");
 app.Use(async (ctx, next) =>
@@ -202,6 +214,10 @@ app.Map("/ws/manager/{agentId}", async (HttpContext ctx, string agentId, RelayRe
     var requestedProtocols = ctx.Request.Headers["Sec-WebSocket-Protocol"].ToString().Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
     if (!ctx.WebSockets.IsWebSocketRequest) { ctx.Response.StatusCode = 400; return; }
     if (!SafeId(agentId) || !requestedProtocols.Contains("tiya-relay.v1")) { ctx.Response.StatusCode = 400; return; }
+    var requestOrigin = ctx.Request.Headers.Origin.ToString();
+    if (!Uri.TryCreate(requestOrigin, UriKind.Absolute, out var parsedOrigin) ||
+        parsedOrigin.Scheme != "https" || !managerOrigins.Contains(parsedOrigin.GetLeftPart(UriPartial.Authority)))
+    { ctx.Response.StatusCode = 403; return; }
     var ticketProtocol = requestedProtocols.FirstOrDefault(x => x.StartsWith("tiya-ticket.", StringComparison.Ordinal));
     if (ticketProtocol is null || !TryValidateTicket(ticketProtocol[12..], agentId, ticketSecret, out var ticket) ||
         !await deviceStore.IsActiveAsync(ticket.DeviceId, ticket.ManagerId, ctx.RequestAborted) ||

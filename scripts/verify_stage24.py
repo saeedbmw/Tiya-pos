@@ -31,6 +31,7 @@ checks.update({
     "pairing sync requires both Relay origin and device-sync secret": "var relayConfigured = !string.IsNullOrWhiteSpace(relayOriginText) && relayDeviceSyncSecret is not null;" in api,
     "remote ticket endpoint requires manager role": 'app.MapPost("/api/manager/relay/ticket"' in api and 'RequireRole("manager")' in api[api.index('app.MapPost("/api/manager/relay/ticket"'):api.index('app.MapGet("/api/manager/summary"')],
     "gateway proxies HTTPS HTTP only, not WebSocket": "WEBSOCKET_NOT_SUPPORTED_ON_MANAGER_GATEWAY" in gateway and "if (!context.Request.IsHttps)" in gateway,
+    "relay requires explicit HTTPS manager WebSocket origins": "TIYA_MANAGER_PWA_ORIGINS" in relay and 'parsedOrigin.Scheme != "https"' in relay and "managerOrigins.Contains(parsedOrigin.GetLeftPart(UriPartial.Authority))" in relay,
     "relay validates device-bound one-time tickets": "TryValidateTicket(ticketProtocol[12..], agentId, ticketSecret" in relay and "replayStore.TryConsumeAsync" in relay,
     "PWA opens direct WSS relay with issued ticket": "new WebSocket(issued.websocketUrl,[issued.subprotocol,'tiya-ticket.'+issued.ticket])" in js,
 })
