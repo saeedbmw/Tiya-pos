@@ -18,3 +18,10 @@ The release verification and smoke steps passed and uploaded evidence. The logs 
 - Card terminal connection remains deferred; fail-closed negative coverage passed, not physical terminal acceptance.
 - Physical printer acceptance was not established by the WPF run.
 - This record documents the runs above; it is not an independent rerun or a formal production deployment approval.
+
+## Documentation commit regression check
+- Tested branch head: `1219ae5e9f6d4cc84733b600bd88b240f3079fe9` (README status alignment).
+- Integration #19: https://github.com/saeedbmw/Tiya-pos/actions/runs/52260749752 — success; release verification, smoke tests and evidence upload passed.
+- WPF #22: https://github.com/saeedbmw/Tiya-pos/actions/runs/52260749754 — success; interactive bootstrap automation step passed.
+- Integration artifact: https://github.com/saeedbmw/Tiya-pos/actions/runs/52260749752/artifacts/18036221398 — 440560 bytes, expires 2027-03-28, SHA-256 `32231daf3b6da30038e0aff0bfcdbcdbfec2260d88a21d98fbbf69f0cb172822`.
+- No WPF artifact was returned for this run; WPF result is recorded via the completed workflow steps. This regression check does not establish physical hardware acceptance or deployment approval.
