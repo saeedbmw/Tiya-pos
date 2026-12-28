@@ -313,7 +313,7 @@ internal static class Program
 
         Trace("INFO | Opening manager dialog through UIA: " + dialogTitle);
         button.AsButton().Invoke();
-        var dialog = WaitForWindow(automation, dialogTitle, TimeSpan.FromSeconds(15));
+        var dialog = WaitForWindow(automation, dialogTitle, TimeSpan.FromSeconds(15), mainWindow);
         var control = RequireDescendant(dialog, requiredControlId);
         if (control.IsOffscreen)
             throw new InvalidOperationException("Required manager dialog control is off-screen: " + requiredControlId);
@@ -323,17 +323,24 @@ internal static class Program
         Trace("PASS | Opened, verified and closed manager dialog: " + dialogTitle);
     }
 
-    private static AutomationElement WaitForWindow(UIA3Automation automation, string title, TimeSpan timeout)
+    private static AutomationElement WaitForWindow(
+        UIA3Automation automation,
+        string title,
+        TimeSpan timeout,
+        AutomationElement? owner = null)
     {
         var desktop = automation.GetDesktop();
         var deadline = DateTime.UtcNow + timeout;
         while (DateTime.UtcNow < deadline)
         {
-            var window = desktop.FindFirstChild(cf => cf.ByName(title));
+            // WPF ShowDialog windows with an Owner can be exposed beneath the
+            // owner in the UIA tree instead of as direct desktop children.
+            var window = owner?.FindFirstDescendant(cf => cf.ByName(title))
+                ?? desktop.FindFirstChild(cf => cf.ByName(title));
             if (window is not null) return window;
             Thread.Sleep(200);
         }
-        throw new TimeoutException("WPF window did not appear in UI Automation: " + title);
+        throw new TimeoutException("WPF window did not appear in UI Automation under its owner or desktop: " + title);
     }
 
     private static AutomationElement RequireDescendant(AutomationElement window, string automationId) =>
