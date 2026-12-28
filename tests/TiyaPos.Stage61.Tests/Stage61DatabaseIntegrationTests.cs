@@ -2576,7 +2576,7 @@ public sealed class Stage61DatabaseIntegrationTests
             var changedPrice = variant.SalePriceToman + 1;
 
             Assert.Throws<InvalidOperationException>(() => sales.CommitSale(
-                [new CartLine { Variant = variant, UnitPrice = changedPrice }], 0,
+                [new CartLine { Variant = variant with { SalePriceToman = changedPrice } }], 0,
                 [new PaymentAllocation("نقدی", changedPrice, "cash")],
                 operationKey, null, shiftId, "qa-stage61"));
 
