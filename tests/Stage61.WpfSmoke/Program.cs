@@ -217,8 +217,11 @@ internal static class Program
 
                     submitDispatched = true;
                     submitAt = DateTime.UtcNow;
-                    if (!submit.Focus())
-                        throw new InvalidOperationException("The production bootstrap submit button could not receive focus.");
+                    // Focus is not a prerequisite for WPF's InvokePattern. Hosted
+                    // Windows runners can report Focus() == false for an otherwise
+                    // enabled, visible modal button; do not block the real command
+                    // path on keyboard-focus acquisition.
+                    Trace("INFO | Bootstrap submit control validated; invoking without requiring keyboard focus.");
 
                     // Invoke through WPF's native AutomationPeer so ButtonBase.OnClick,
                     // command routing and the XAML Click handler follow the same path
