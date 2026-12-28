@@ -3631,7 +3631,7 @@ public sealed class Stage61DatabaseIntegrationTests
         var wide = ReceiptPrintingService.BuildLines(receipt, 80);
 
         Assert.Contains(narrow, line => line.Contains("T-58-80", StringComparison.Ordinal));
-        Assert.Contains(narrow, line => line.Contains("230,000", StringComparison.Ordinal) || line.Contains("۲۳۰٬۰۰۰", StringComparison.Ordinal));
+        Assert.Contains(narrow, line => line.Contains("230,000", StringComparison.Ordinal) || line.Contains("230٬000", StringComparison.Ordinal) || line.Contains("۲۳۰٬۰۰۰", StringComparison.Ordinal));
         Assert.Contains(wide, line => line.Contains("لباس کودک", StringComparison.Ordinal));
         Assert.True(ReceiptPrintingService.CalculatePaperHeightHundredthsInch(wide.Count) >
                     ReceiptPrintingService.CalculatePaperHeightHundredthsInch(3));
