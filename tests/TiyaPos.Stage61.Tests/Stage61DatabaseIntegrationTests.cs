@@ -407,6 +407,62 @@ public sealed class Stage61DatabaseIntegrationTests
     }
 
     [Fact]
+    public void Customer_financial_operations_reject_revoked_or_forged_manager_sessions_without_side_effects()
+    {
+        WithDatabase(database =>
+        {
+            var (_, customerId, _) = CreateContext(database);
+            var service = new CustomerService(database);
+            var manager = LoadSession(database, "qa-manager");
+            var seller = LoadSession(database, "qa-stage61");
+            Assert.Throws<UnauthorizedAccessException>(() =>
+                service.AddDeposit(customerId, 1000, "unauthorized", "customer-auth-seller-001", seller));
+            Assert.Throws<UnauthorizedAccessException>(() =>
+                service.AddDeposit(customerId, 1000, "forged", "customer-auth-forged-001", seller with { Role = "manager" }));
+
+            Execute(database, "UPDATE app_users SET role='seller' WHERE username='qa-manager';");
+            Assert.Throws<UnauthorizedAccessException>(() =>
+                service.AddDeposit(customerId, 1000, "revoked", "customer-auth-revoked-001", manager));
+
+            Assert.Equal(0L, Scalar(database, "SELECT deposit_balance_toman FROM customers WHERE id=" + customerId + ";"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM customer_operations;"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM customer_ledger;"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE entity_type='customer';"));
+        });
+    }
+
+    [Fact]
+    public void Customer_debt_payment_replay_is_idempotent_and_rejects_reused_key_with_different_context()
+    {
+        WithDatabase(database =>
+        {
+            var (_, customerId, shiftId) = CreateContext(database);
+            var manager = LoadSession(database, "qa-manager");
+            var variant = LoadVariant(database, 1);
+            var sales = new SalesService(database);
+            var invoice = sales.CommitSale(
+                [new CartLine { Variant = variant }], 0,
+                [new PaymentAllocation("نسیه", variant.SalePriceToman, "store_credit")],
+                "stage61-customer-ledger-replay-sale", customerId, shiftId, "qa-stage61");
+            var service = new CustomerService(database);
+            const string operationKey = "stage61-customer-ledger-payment-001";
+
+            service.ReceiveDebtPayment(customerId, variant.SalePriceToman / 2, "نقدی", "پرداخت اول", operationKey, manager);
+            service.ReceiveDebtPayment(customerId, variant.SalePriceToman / 2, "نقدی", "پرداخت اول", operationKey, manager);
+
+            Assert.Throws<InvalidOperationException>(() =>
+                service.ReceiveDebtPayment(customerId, variant.SalePriceToman / 2, "کارتخوان", "پرداخت متفاوت", operationKey, manager));
+
+            var remaining = variant.SalePriceToman - variant.SalePriceToman / 2;
+            Assert.Equal(remaining, Scalar(database, "SELECT SUM(CASE WHEN entry_type='debt' THEN amount_toman WHEN entry_type='payment' THEN -amount_toman ELSE 0 END) FROM customer_ledger WHERE customer_id=" + customerId + ";"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM customer_operations WHERE operation_key='" + operationKey + "';"));
+            Assert.Equal(2L, Scalar(database, "SELECT COUNT(*) FROM customer_ledger WHERE customer_id=" + customerId + ";"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='customer.payment';"));
+            Assert.Equal(invoice, ScalarText(database, "SELECT invoice_number FROM sales WHERE operation_key='stage61-customer-ledger-replay-sale';"));
+        });
+    }
+
+    [Fact]
     public void Store_credit_sales_without_an_active_customer_roll_back_every_persisted_change()
     {
         WithDatabase(database =>

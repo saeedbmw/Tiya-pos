@@ -52,6 +52,15 @@ public sealed class CustomerService(PosDatabase database)
         operationKey = operationKey.Trim(); note = (note ?? "").Trim();
         if (note.Length > 500) throw new InvalidOperationException("توضیح بیش از حد طولانی است.");
         using var db = database.OpenConnection(); using var tx = db.BeginTransaction();
+        using (var managerCheck = db.CreateCommand())
+        {
+            managerCheck.Transaction = tx;
+            managerCheck.CommandText = "SELECT COUNT(*) FROM app_users WHERE id=$id AND username=$username COLLATE NOCASE AND role='manager' AND is_active=1";
+            managerCheck.Parameters.AddWithValue("$id", actor.UserId);
+            managerCheck.Parameters.AddWithValue("$username", actor.Username);
+            if (actor.UserId <= 0 || (long)managerCheck.ExecuteScalar()! != 1)
+                throw new UnauthorizedAccessException("نشست مدیر معتبر یا فعال نیست.");
+        }
         using (var prior = db.CreateCommand())
         {
             prior.Transaction = tx;
