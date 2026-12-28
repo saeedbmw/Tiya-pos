@@ -702,6 +702,93 @@ public sealed class InventoryServiceAuthorizationTests
         });
     }
 
+
+    [Fact]
+    public void Purchase_receipt_rejects_empty_lines_without_writes()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+            Assert.Throws<InvalidOperationException>(() =>
+                service.ReceivePurchase(null, null, Array.Empty<PurchaseLineInput>(), null, "purchase-empty-lines"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM purchase_receipts"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM purchase_receipt_lines"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE reference_type='purchase'"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='purchase_received'"));
+        });
+    }
+
+    [Fact]
+    public void Purchase_receipt_rejects_duplicate_variant_lines_without_writes()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+            var before = Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1");
+            Assert.Throws<InvalidOperationException>(() =>
+                service.ReceivePurchase(null, null,
+                    [new PurchaseLineInput(1, 1, 1000), new PurchaseLineInput(1, 2, 1200)],
+                    null, "purchase-duplicate-variant"));
+            Assert.Equal(before, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM purchase_receipts"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM purchase_receipt_lines"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE reference_type='purchase'"));
+        });
+    }
+
+    [Fact]
+    public void Purchase_receipt_rejects_zero_quantity_without_writes()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+            var before = Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1");
+            Assert.Throws<InvalidOperationException>(() =>
+                service.ReceivePurchase(null, null, [new PurchaseLineInput(1, 0, 1000)],
+                    null, "purchase-zero-quantity"));
+            Assert.Equal(before, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM purchase_receipts"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM purchase_receipt_lines"));
+        });
+    }
+
+    [Fact]
+    public void Purchase_receipt_rejects_negative_unit_cost_without_writes()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+            var before = Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1");
+            var priceBefore = Scalar(database, "SELECT purchase_price_toman FROM variants WHERE id=1");
+            Assert.Throws<InvalidOperationException>(() =>
+                service.ReceivePurchase(null, null, [new PurchaseLineInput(1, 1, -1)],
+                    null, "purchase-negative-unit-cost"));
+            Assert.Equal(before, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1"));
+            Assert.Equal(priceBefore, Scalar(database, "SELECT purchase_price_toman FROM variants WHERE id=1"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM purchase_receipts"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM purchase_receipt_lines"));
+        });
+    }
+
+    [Fact]
+    public void Purchase_receipt_rolls_back_all_records_when_stock_would_overflow_int32()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+            Execute(database, "UPDATE variants SET stock_quantity=2147483647,purchase_price_toman=321 WHERE id=1");
+            Assert.Throws<InvalidOperationException>(() =>
+                service.ReceivePurchase(null, "INV-OVERFLOW-001",
+                    [new PurchaseLineInput(1, 1, 1500)], "نباید ثبت شود", "purchase-stock-overflow"));
+            Assert.Equal(2147483647L, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1"));
+            Assert.Equal(321L, Scalar(database, "SELECT purchase_price_toman FROM variants WHERE id=1"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM purchase_receipts WHERE operation_key='purchase-stock-overflow'"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM purchase_receipt_lines"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE reference_type='purchase'"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='purchase_received'"));
+        });
+    }
+
     private static void WithDatabase(Action<PosDatabase, UserSession, UserSession> action)
     {
         var path = Path.Combine(Path.GetTempPath(), $"tiya-stage61-inventory-auth-{Guid.NewGuid():N}.db");
