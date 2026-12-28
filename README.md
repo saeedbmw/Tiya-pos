@@ -1,6 +1,6 @@
 # TIYA POS
 
-Private development repository.
+Development repository.
 
 ## Source transfer baseline
 - Archive: TIYA_POS_Source_Stage60_WIP4.zip
@@ -8,9 +8,11 @@ Private development repository.
 - ZIP integrity: passed (all entries CRC checked)
 - Archive entries: 182
 - Source root: work/src/stage48_work/tiya_29_work/
-- Status: source import in progress. Stage60 WIP4 is not a completed or production-approved release.
+- The archive identifies the historical import baseline, not the current QA status.
 
-## Verification
+## Stage 60 verification
+Software QA passed for application/test commit `b02cd880a387ed0ac62d0a59933e7914cea66ded`. See [QA evidence](docs/stage60-qa-evidence.md) for exact CI runs, artifact and limitations. Physical card-terminal and printer acceptance are not established; production deployment is not approved by these records.
+
 Windows + .NET 10 SDK required for the desktop Release build. Run `scripts/verify_stage60_release.ps1` from the project root. The verifier does not launch WPF or test SQLite integration. Use test data only.
 
 ## Transfer policy
