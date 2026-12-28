@@ -40,7 +40,7 @@ public sealed class FeatureProfile
             throw new InvalidDataException("نسخه ساختار پروفایل پشتیبانی نمی‌شود.");
 
         string[] requiredCore = [
-            "sales", "returnsAndExchanges", "productsAndVariants", "barcodes",
+            "sales", "productsAndVariants", "barcodes",
             "purchasesAndBasicSupplier", "singleWarehouseInventory", "basicCustomersAndDebt",
             "basicFinancialReports", "backupAndRestore", "recoveryCache", "auditLog",
             "roleSeparation", "woocommerceCoreSync", "offlineSales"
