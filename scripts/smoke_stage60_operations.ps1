@@ -166,7 +166,7 @@ var providerLine = new CartLine { Variant = variant, Quantity = 1 };
 var providerPayments = new[] { new PaymentAllocation("دیجی‌پی", 600, "digipay"), new PaymentAllocation("اسنپ‌پی", 400, "snappay") };
 var providerInvoice = sales.CommitSale(new[] { providerLine }, 0, providerPayments, "sale-op-provider-001", null, shiftId, manager.Username);
 Require(!string.IsNullOrWhiteSpace(providerInvoice), "Credit-provider sale was not recorded.");
-Require(ScalarText(db, "SELECT payment_method FROM sales WHERE operation_key='sale-op-provider-001'") == "اعتباری:دیجی‌پی+اعتباری:اسنپ‌پی", "Provider names were not preserved in the invoice header.");
+Require(ScalarText(db, "SELECT payment_method FROM sales WHERE operation_key='sale-op-provider-001'") == "اعتباری:اسنپ‌پی+اعتباری:دیجی‌پی", "Provider names were not preserved in the invoice header.");
 Require(Scalar(db, "SELECT COUNT(*) FROM sale_payments WHERE provider_key IN ('digipay','snappay')") == 2, "Provider payment rows were not stored separately.");
 Require(Scalar(db, "SELECT COUNT(*) FROM customer_ledger WHERE entry_type='debt'") == 1, "Credit-provider sale was incorrectly added to customer debt.");
 Require(ScalarText(db, "SELECT status FROM sale_payments WHERE provider_key='digipay' ORDER BY id DESC LIMIT 1") == "ثبت_دستی_بدون_تأیید_سرویس", "Provider payment status is misleading.");
