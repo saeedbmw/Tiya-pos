@@ -426,6 +426,108 @@ public sealed class InventoryServiceAuthorizationTests
         });
     }
 
+    [Fact]
+    public void Stocktake_replay_with_identical_payload_does_not_duplicate_inventory_effects()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+            const string operationKey = "stocktake-identical-replay-stage61";
+            var before = Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1");
+            var first = service.RecordStocktake(1, checked((int)before + 3), "شمارش پایان روز", operationKey);
+            var replay = service.RecordStocktake(1, checked((int)before + 3), "شمارش پایان روز", operationKey);
+
+            Assert.Equal(first, replay);
+            Assert.Equal(before + 3, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1"));
+            Assert.Equal(1L, Scalar(database, $"SELECT COUNT(*) FROM stocktake_sessions WHERE id={first}"));
+            Assert.Equal(1L, Scalar(database, $"SELECT COUNT(*) FROM stocktake_lines WHERE session_id={first}"));
+            Assert.Equal(1L, Scalar(database, $"SELECT COUNT(*) FROM stock_movements WHERE reference_type='stocktake' AND reference_id={first}"));
+            Assert.Equal(1L, Scalar(database, $"SELECT COUNT(*) FROM audit_log WHERE action='stocktake_completed' AND entity_id='1'"));
+        });
+    }
+
+    [Fact]
+    public void Stocktake_rejects_reused_operation_key_with_changed_count_without_side_effects()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+            const string operationKey = "stocktake-changed-count-stage61";
+            var before = Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1");
+            service.RecordStocktake(1, checked((int)before + 2), "شمارش", operationKey);
+            var after = Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1");
+
+            Assert.Throws<InvalidOperationException>(() =>
+                service.RecordStocktake(1, checked((int)before + 4), "شمارش", operationKey));
+
+            Assert.Equal(after, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1"));
+            Assert.Equal(1L, Scalar(database, $"SELECT COUNT(*) FROM stocktake_sessions WHERE operation_key='{operationKey}'"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM stocktake_lines"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE reference_type='stocktake'"));
+        });
+    }
+
+    [Fact]
+    public void Stocktake_rejects_reused_operation_key_with_changed_variant_without_side_effects()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+            service.AddProduct("کالای دوم انبارگردانی", null, "STOCKTAKE-SECOND-001", null, null, 2000, 1000, 2, 1);
+            const string operationKey = "stocktake-changed-variant-stage61";
+            var firstBefore = Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1");
+            service.RecordStocktake(1, checked((int)firstBefore + 1), "شمارش", operationKey);
+            var firstAfter = Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1");
+            var secondBefore = Scalar(database, "SELECT stock_quantity FROM variants WHERE barcode='STOCKTAKE-SECOND-001'");
+
+            Assert.Throws<InvalidOperationException>(() =>
+                service.RecordStocktake(2, checked((int)secondBefore + 1), "شمارش", operationKey));
+
+            Assert.Equal(firstAfter, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1"));
+            Assert.Equal(secondBefore, Scalar(database, "SELECT stock_quantity FROM variants WHERE barcode='STOCKTAKE-SECOND-001'"));
+            Assert.Equal(1L, Scalar(database, $"SELECT COUNT(*) FROM stocktake_sessions WHERE operation_key='{operationKey}'"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM stocktake_lines"));
+        });
+    }
+
+    [Fact]
+    public void Stocktake_rejects_reused_operation_key_with_changed_note_without_side_effects()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+            const string operationKey = "stocktake-changed-note-stage61";
+            var before = Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1");
+            service.RecordStocktake(1, checked((int)before + 1), "یادداشت اول", operationKey);
+            var after = Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1");
+
+            Assert.Throws<InvalidOperationException>(() =>
+                service.RecordStocktake(1, checked((int)before + 1), "یادداشت متفاوت", operationKey));
+
+            Assert.Equal(after, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1"));
+            Assert.Equal(1L, Scalar(database, $"SELECT COUNT(*) FROM stocktake_sessions WHERE operation_key='{operationKey}'"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM stocktake_lines"));
+        });
+    }
+
+    [Fact]
+    public void Stocktake_rejects_blank_operation_key_before_writing_any_records()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+            var before = Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1");
+
+            Assert.Throws<InvalidOperationException>(() =>
+                service.RecordStocktake(1, checked((int)before + 1), "شمارش بدون کلید", "  "));
+
+            Assert.Equal(before, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM stocktake_sessions"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM stocktake_lines"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE reference_type='stocktake'"));
+        });
+    }
+
     private static void WithDatabase(Action<PosDatabase, UserSession, UserSession> action)
     {
         var path = Path.Combine(Path.GetTempPath(), $"tiya-stage61-inventory-auth-{Guid.NewGuid():N}.db");

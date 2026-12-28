@@ -280,15 +280,38 @@ public sealed class InventoryService(PosDatabase database, UserSession actor)
     public long RecordStocktake(long variantId,int countedQuantity,string? note,string operationKey)
     {
         if(countedQuantity<0) throw new InvalidOperationException("موجودی شمارش‌شده نمی‌تواند منفی باشد.");
+        if(string.IsNullOrWhiteSpace(operationKey)) throw new InvalidOperationException("شناسه عملیات انبارگردانی الزامی است.");
+        var normalizedOperationKey=operationKey.Trim();
+        var normalizedNote=string.IsNullOrWhiteSpace(note)?null:note.Trim();
         using var db=_database.OpenConnection(); using var tx=db.BeginTransaction(); var actorName=RequireManager(db,tx);
+
+        using(var duplicate=db.CreateCommand())
+        {
+            duplicate.Transaction=tx;
+            duplicate.CommandText="SELECT s.id,s.note,l.variant_id,l.counted_quantity FROM stocktake_sessions s LEFT JOIN stocktake_lines l ON l.session_id=s.id WHERE s.operation_key=$k";
+            duplicate.Parameters.AddWithValue("$k",normalizedOperationKey);
+            using var reader=duplicate.ExecuteReader();
+            if(reader.Read())
+            {
+                var priorId=reader.GetInt64(0);
+                var priorNote=reader.IsDBNull(1)?null:reader.GetString(1);
+                var priorVariant=reader.IsDBNull(2)?(long?)null:reader.GetInt64(2);
+                var priorCount=reader.IsDBNull(3)?(int?)null:reader.GetInt32(3);
+                if(priorVariant!=variantId || priorCount!=countedQuantity || priorNote!=normalizedNote || reader.Read())
+                    throw new InvalidOperationException("این شناسه عملیات قبلاً برای انبارگردانی با اطلاعات متفاوت استفاده شده است.");
+                tx.Commit();
+                return priorId;
+            }
+        }
+
         using var check=db.CreateCommand(); check.Transaction=tx; check.CommandText="SELECT stock_quantity FROM variants WHERE id=$v AND is_active=1"; check.Parameters.AddWithValue("$v",variantId);
         var scalar=check.ExecuteScalar(); if(scalar is null) throw new InvalidOperationException("تنوع کالا پیدا نشد."); var systemQty=Convert.ToInt32(scalar); var delta=countedQuantity-systemQty;
-        using(var dup=db.CreateCommand()){dup.Transaction=tx;dup.CommandText="SELECT id FROM stocktake_sessions WHERE operation_key=$k";dup.Parameters.AddWithValue("$k",operationKey);var existing=dup.ExecuteScalar();if(existing is not null){tx.Rollback();return Convert.ToInt64(existing);}}
+
         using var head=db.CreateCommand(); head.Transaction=tx; head.CommandText="INSERT INTO stocktake_sessions(operation_key,note,created_by) VALUES($k,$n,$a)";
-        head.Parameters.AddWithValue("$k",operationKey);head.Parameters.AddWithValue("$n",(object?)note??DBNull.Value);head.Parameters.AddWithValue("$a",actorName);head.CommandText += "; SELECT last_insert_rowid();";var sessionId=(long)head.ExecuteScalar()!;
+        head.Parameters.AddWithValue("$k",normalizedOperationKey);head.Parameters.AddWithValue("$n",(object?)normalizedNote??DBNull.Value);head.Parameters.AddWithValue("$a",actorName);head.CommandText += "; SELECT last_insert_rowid();";var sessionId=(long)head.ExecuteScalar()!;
         using(var line=db.CreateCommand()){line.Transaction=tx;line.CommandText="INSERT INTO stocktake_lines(session_id,variant_id,system_quantity,counted_quantity,difference) VALUES($s,$v,$old,$new,$d)";line.Parameters.AddWithValue("$s",sessionId);line.Parameters.AddWithValue("$v",variantId);line.Parameters.AddWithValue("$old",systemQty);line.Parameters.AddWithValue("$new",countedQuantity);line.Parameters.AddWithValue("$d",delta);line.ExecuteNonQuery();}
-        using(var update=db.CreateCommand()){update.Transaction=tx;update.CommandText="UPDATE variants SET stock_quantity=$q WHERE id=$v";update.Parameters.AddWithValue("$q",countedQuantity);update.Parameters.AddWithValue("$v",variantId);update.ExecuteNonQuery();}
-        if(delta!=0) using(var move=db.CreateCommand()){move.Transaction=tx;move.CommandText="INSERT INTO stock_movements(variant_id,movement_type,quantity_delta,reference_type,reference_id,note,created_by) VALUES($v,'stocktake',$d,'stocktake',$s,$n,$a)";move.Parameters.AddWithValue("$v",variantId);move.Parameters.AddWithValue("$d",delta);move.Parameters.AddWithValue("$s",sessionId);move.Parameters.AddWithValue("$n",note??"انبارگردانی");move.Parameters.AddWithValue("$a",actorName);move.ExecuteNonQuery();}
+        using(var update=db.CreateCommand()){update.Transaction=tx;update.CommandText="UPDATE variants SET stock_quantity=$q WHERE id=$v AND is_active=1";update.Parameters.AddWithValue("$q",countedQuantity);update.Parameters.AddWithValue("$v",variantId);if(update.ExecuteNonQuery()!=1)throw new InvalidOperationException("به‌روزرسانی موجودی انبارگردانی انجام نشد.");}
+        if(delta!=0) using(var move=db.CreateCommand()){move.Transaction=tx;move.CommandText="INSERT INTO stock_movements(variant_id,movement_type,quantity_delta,reference_type,reference_id,note,created_by) VALUES($v,'stocktake',$d,'stocktake',$s,$n,$a)";move.Parameters.AddWithValue("$v",variantId);move.Parameters.AddWithValue("$d",delta);move.Parameters.AddWithValue("$s",sessionId);move.Parameters.AddWithValue("$n",normalizedNote??"انبارگردانی");move.Parameters.AddWithValue("$a",actorName);move.ExecuteNonQuery();}
         using(var audit=db.CreateCommand()){audit.Transaction=tx;audit.CommandText="INSERT INTO audit_log(actor,action,entity_type,entity_id,details_json) VALUES($a,'stocktake_completed','variant',$v,$d)";audit.Parameters.AddWithValue("$a",actorName);audit.Parameters.AddWithValue("$v",variantId.ToString());audit.Parameters.AddWithValue("$d",System.Text.Json.JsonSerializer.Serialize(new{systemQty,countedQuantity,delta,sessionId}));audit.ExecuteNonQuery();}
         tx.Commit(); return sessionId;
     }
