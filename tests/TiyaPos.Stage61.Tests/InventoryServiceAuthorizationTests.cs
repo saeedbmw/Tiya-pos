@@ -1651,11 +1651,11 @@ public sealed class InventoryServiceAuthorizationTests
     private static void WithDatabase(Action<PosDatabase, UserSession, UserSession> action)
     {
         var path = Path.Combine(Path.GetTempPath(), $"tiya-stage61-inventory-auth-{Guid.NewGuid():N}.db");
-        var previous = Environment.GetEnvironmentVariable("TIYA_DB_PATH");
         try
         {
-            Environment.SetEnvironmentVariable("TIYA_DB_PATH", path);
-            var database = new PosDatabase();
+            // Pass the isolated path directly: TIYA_DB_PATH is process-global and
+            // concurrent test classes can otherwise redirect each other's databases.
+            var database = new PosDatabase(path);
             database.Initialize();
             Execute(database, "INSERT INTO app_users(username,display_name,password_hash,role,is_active) VALUES('qa-stage61','QA Seller','qa-only','seller',1)");
             Execute(database, "INSERT INTO app_users(username,display_name,password_hash,role,is_active) VALUES('qa-manager','QA Manager','qa-only','manager',1)");
@@ -1663,7 +1663,6 @@ public sealed class InventoryServiceAuthorizationTests
         }
         finally
         {
-            Environment.SetEnvironmentVariable("TIYA_DB_PATH", previous);
             var cs = new SqliteConnectionStringBuilder { DataSource = path, ForeignKeys = true, Mode = SqliteOpenMode.ReadWriteCreate }.ToString();
             using (var pool = new SqliteConnection(cs)) SqliteConnection.ClearPool(pool);
             foreach (var suffix in new[] { "", "-wal", "-shm" })
