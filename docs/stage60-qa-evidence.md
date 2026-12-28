@@ -31,3 +31,9 @@ The release verification and smoke steps passed and uploaded evidence. The logs 
 - Integration #20: https://github.com/saeedbmw/Tiya-pos/actions/runs/52261051357 — success; all 10 job steps passed, including release verification and evidence upload.
 - WPF #23: https://github.com/saeedbmw/Tiya-pos/actions/runs/52261051413 — success; all 9 job steps passed, including Windows UI Automation bootstrap login.
 - Verified from GitHub workflow job step results. This record does not independently revalidate the artifact hash or physical hardware, and is not production deployment approval.
+
+## Final evidence-documentation commit regression check
+- Tested commit: `1f3663c49bd0f266c7bdfdd6c0c11d3f43433365`.
+- Integration #21: https://github.com/saeedbmw/Tiya-pos/actions/runs/52262530818 — success; all job steps passed, including release verification, smoke tests, and evidence upload.
+- WPF Windows Smoke #24: https://github.com/saeedbmw/Tiya-pos/actions/runs/52262530802 — success; all job steps passed, including Windows UI Automation bootstrap login.
+- Both workflow conclusions and all job-step conclusions were fetched from GitHub Actions. Hardware acceptance and production deployment approval remain outside this evidence.
