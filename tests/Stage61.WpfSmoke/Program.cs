@@ -128,7 +128,7 @@ internal static class Program
                         throw new InvalidOperationException(name + " did not accept the test credential.");
                 }
                 Trace("INFO | Bootstrap fields populated; invoking submit through Windows UI Automation");
-                submit.AsButton().Invoke();
+                submit.AsButton().Click();
 
                 var closeDeadline = DateTime.UtcNow.AddSeconds(12);
                 while (Volatile.Read(ref closed) == 0 && DateTime.UtcNow < closeDeadline) Thread.Sleep(100);
