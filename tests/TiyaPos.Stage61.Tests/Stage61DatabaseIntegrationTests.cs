@@ -185,6 +185,72 @@ public sealed class Stage61DatabaseIntegrationTests
         });
     }
 
+    [Theory]
+    [InlineData("payment")]
+    [InlineData("customer")]
+    [InlineData("shift")]
+    [InlineData("actor")]
+    public void Reusing_operation_key_with_changed_sale_context_is_rejected_without_side_effects(string changedField)
+    {
+        WithDatabase(database =>
+        {
+            var (_, customerId, shiftId) = CreateContext(database);
+            var variant = LoadVariant(database, 1);
+            var sales = new SalesService(database);
+            const string operationKey = "stage61-idempotency-context-001";
+            var originalInvoice = sales.CommitSale(
+                [new CartLine { Variant = variant }],
+                0,
+                [new PaymentAllocation("نقدی", variant.SalePriceToman, "cash")],
+                operationKey,
+                customerId,
+                shiftId,
+                "qa-stage61");
+
+            var replayCustomerId = customerId;
+            var replayShiftId = shiftId;
+            var replayActor = "qa-stage61";
+            IReadOnlyList<PaymentAllocation> replayPayments =
+                [new PaymentAllocation("نقدی", variant.SalePriceToman, "cash")];
+
+            if (changedField == "payment")
+                replayPayments = [new PaymentAllocation("کارتخوان", variant.SalePriceToman, "card")];
+            else if (changedField == "customer")
+            {
+                using var db = database.OpenConnection();
+                using var cmd = db.CreateCommand();
+                cmd.CommandText = "INSERT INTO customers(mobile,full_name) VALUES('09000000062','مشتری دوم آزمون'); SELECT last_insert_rowid();";
+                replayCustomerId = Convert.ToInt64(cmd.ExecuteScalar());
+            }
+            else if (changedField == "shift")
+            {
+                using var db = database.OpenConnection();
+                using var cmd = db.CreateCommand();
+                cmd.CommandText = "INSERT INTO shift_sessions(user_id,opened_by,opening_cash_toman) SELECT user_id,'qa-stage61',0 FROM shift_sessions WHERE id=$shift; SELECT last_insert_rowid();";
+                cmd.Parameters.AddWithValue("$shift", shiftId);
+                replayShiftId = Convert.ToInt64(cmd.ExecuteScalar());
+            }
+            else if (changedField == "actor")
+                replayActor = "different-seller";
+
+            var error = Assert.Throws<InvalidOperationException>(() => sales.CommitSale(
+                [new CartLine { Variant = variant }],
+                0,
+                replayPayments,
+                operationKey,
+                replayCustomerId,
+                replayShiftId,
+                replayActor));
+            Assert.Contains("اطلاعات متفاوت", error.Message, StringComparison.Ordinal);
+
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM sales WHERE operation_key='stage61-idempotency-context-001';"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM sale_payments WHERE sale_id=(SELECT id FROM sales WHERE operation_key='stage61-idempotency-context-001');"));
+            Assert.Equal(variant.StockQuantity - 1L, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1;"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='sale.created' AND entity_id=(SELECT id FROM sales WHERE operation_key='stage61-idempotency-context-001');"));
+            Assert.Equal(originalInvoice, Convert.ToString(ScalarText(database, "SELECT invoice_number FROM sales WHERE operation_key='stage61-idempotency-context-001';")));
+        });
+    }
+
     [Fact]
     public void Mixed_cash_card_store_credit_and_multiple_provider_methods_keep_payment_groups_separate()
     {

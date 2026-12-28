@@ -43,7 +43,7 @@ public sealed class SalesService(PosDatabase database)
         using (var prior = db.CreateCommand())
         {
             prior.Transaction = tx;
-            prior.CommandText = "SELECT id,invoice_number,subtotal_toman,discount_toman,total_toman,payment_method,received_toman,customer_id FROM sales WHERE operation_key=$key";
+            prior.CommandText = "SELECT id,invoice_number,subtotal_toman,discount_toman,total_toman,payment_method,received_toman,customer_id,shift_id,created_by FROM sales WHERE operation_key=$key";
             prior.Parameters.AddWithValue("$key", operationKey);
             using var reader = prior.ExecuteReader();
             if (reader.Read())
@@ -51,7 +51,9 @@ public sealed class SalesService(PosDatabase database)
                 var priorId = reader.GetInt64(0); var priorInvoice = reader.GetString(1);
                 var sameHeader = reader.GetInt64(2) == subtotal && reader.GetInt64(3) == discountToman &&
                     reader.GetInt64(4) == total && reader.GetInt64(6) == receivedAmount &&
-                    (reader.IsDBNull(7) ? customerId is null : customerId == reader.GetInt64(7));
+                    (reader.IsDBNull(7) ? customerId is null : customerId == reader.GetInt64(7)) &&
+                    (reader.IsDBNull(8) ? shiftId is null : shiftId == reader.GetInt64(8)) &&
+                    string.Equals(reader.GetString(9), createdBy, StringComparison.OrdinalIgnoreCase);
                 reader.Close();
                 if (!sameHeader || !ExistingLinesMatch(db, tx, priorId, lines) || !ExistingPaymentsMatch(db, tx, priorId, resolvedPayments))
                     throw new InvalidOperationException("شناسه عملیات فروش قبلاً با اطلاعات متفاوت استفاده شده است؛ ثبت مجدد متوقف شد.");
