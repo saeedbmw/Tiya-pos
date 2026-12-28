@@ -98,68 +98,90 @@ internal static class Program
     {
         Trace("INFO | Opening initial manager bootstrap dialog");
         var login = new LoginWindow(auth) { ShowBootstrap = true };
-        var closed = 0;
-        login.Closed += (_, _) => Interlocked.Exchange(ref closed, 1);
         Exception? failure = null;
-        var worker = Task.Run(() =>
+        var deadline = DateTime.UtcNow.AddSeconds(25);
+        using var automation = new UIA3Automation();
+
+        // Run UI Automation and WPF control access on the same STA dispatcher.
+        // This avoids racing PasswordBox state across a worker thread and the modal UI.
+        var automationTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+        var watchdog = new DispatcherTimer { Interval = TimeSpan.FromSeconds(60) };
+        automationTimer.Tick += (_, _) =>
         {
             try
             {
-                using var automation = new UIA3Automation();
-                var window = WaitForWindow(automation, "ورود به TIYA POS", TimeSpan.FromSeconds(20));
+                var window = automation.GetDesktop().FindFirstChild(cf => cf.ByName("ورود به TIYA POS"));
+                if (window is null)
+                {
+                    if (DateTime.UtcNow >= deadline)
+                        throw new TimeoutException("WPF bootstrap dialog did not appear in Windows UI Automation.");
+                    return;
+                }
+
+                automationTimer.Stop();
                 var username = RequireDescendant(window, "UsernameBox");
                 var displayName = RequireDescendant(window, "DisplayNameBox");
                 var submit = RequireDescendant(window, "SubmitButton");
-                if (!submit.IsEnabled) throw new InvalidOperationException("Bootstrap submit button is disabled.");
+                if (!submit.IsEnabled)
+                    throw new InvalidOperationException("Bootstrap submit button is disabled.");
+
                 username.AsTextBox().Text = "stage61manager";
                 displayName.AsTextBox().Text = "Stage 61 UI Automation";
                 const string testPassword = "Stage61!Automation#2026";
-                foreach (var name in new[] { "PasswordBox", "ConfirmBox" })
-                {
-                    // WPF PasswordBox intentionally omits UIA ValuePattern. Seed the
-                    // secret through the control's owning dispatcher; UIA still locates
-                    // the real controls and invokes the production submit button.
-                    RequireDescendant(window, name);
-                    login.Dispatcher.Invoke(() =>
-                        ((System.Windows.Controls.PasswordBox)login.FindName(name)).Password = testPassword);
-                    var enteredLength = login.Dispatcher.Invoke(() =>
-                        ((System.Windows.Controls.PasswordBox)login.FindName(name)).Password.Length);
-                    if (enteredLength != testPassword.Length)
-                        throw new InvalidOperationException(name + " did not accept the test credential.");
-                }
-                Trace("INFO | Bootstrap fields populated; invoking submit through Windows UI Automation");
-                submit.AsButton().Click();
+                var password = (System.Windows.Controls.PasswordBox?)login.FindName("PasswordBox")
+                    ?? throw new InvalidOperationException("PasswordBox was not found in the WPF namescope.");
+                var confirm = (System.Windows.Controls.PasswordBox?)login.FindName("ConfirmBox")
+                    ?? throw new InvalidOperationException("ConfirmBox was not found in the WPF namescope.");
+                password.Password = testPassword;
+                confirm.Password = testPassword;
+                if (password.Password.Length != testPassword.Length ||
+                    confirm.Password.Length != testPassword.Length ||
+                    password.Password != confirm.Password)
+                    throw new InvalidOperationException("Bootstrap password fields did not retain matching test credentials.");
 
-                var closeDeadline = DateTime.UtcNow.AddSeconds(12);
-                while (Volatile.Read(ref closed) == 0 && DateTime.UtcNow < closeDeadline) Thread.Sleep(100);
-                if (Volatile.Read(ref closed) == 0)
+                Trace("INFO | Bootstrap fields populated on the WPF STA dispatcher; invoking production submit control through Windows UI Automation.");
+                submit.AsButton().Invoke();
+
+                if (login.DialogResult != true)
                 {
-                    var message = window.FindFirstDescendant(cf => cf.ByAutomationId("MessageText"))?.AsLabel().Text;
-                    throw new InvalidOperationException("Bootstrap dialog remained open: " + (message ?? "no validation message"));
+                    var message = ((System.Windows.Controls.TextBlock?)login.FindName("MessageText"))?.Text;
+                    throw new InvalidOperationException(
+                        "Bootstrap submit did not authenticate the initial manager: " +
+                        (string.IsNullOrWhiteSpace(message) ? "no validation message" : message));
                 }
             }
             catch (Exception ex)
             {
                 failure = ex;
-                Console.Error.WriteLine("FAIL | Bootstrap UIA worker: " + ex);
-                try { if (Volatile.Read(ref closed) == 0) login.Dispatcher.BeginInvoke(new Action(login.Close), DispatcherPriority.Send); } catch { }
+                automationTimer.Stop();
+                Trace("FAIL | Bootstrap UIA dispatcher: " + ex);
+                try { login.Close(); } catch { }
             }
-        });
-
-        var watchdog = new DispatcherTimer { Interval = TimeSpan.FromSeconds(60) };
+        };
         watchdog.Tick += (_, _) =>
         {
             watchdog.Stop();
+            automationTimer.Stop();
             failure ??= new TimeoutException("Bootstrap dialog watchdog closed a stalled UI automation session.");
             try { login.Close(); } catch { }
         };
+        login.Closed += (_, _) =>
+        {
+            automationTimer.Stop();
+            watchdog.Stop();
+        };
+
+        automationTimer.Start();
         watchdog.Start();
         var result = login.ShowDialog();
+        automationTimer.Stop();
         watchdog.Stop();
-        if (!worker.Wait(TimeSpan.FromSeconds(20))) throw new TimeoutException("Bootstrap UIA worker did not finish.");
-        if (failure is not null) throw new InvalidOperationException("Bootstrap UI Automation failed.", failure);
+
+        if (failure is not null)
+            throw new InvalidOperationException("Bootstrap UI Automation failed.", failure);
         if (result != true || login.AuthenticatedSession is null || !login.AuthenticatedSession.IsManager)
             throw new InvalidOperationException("Initial manager was not authenticated by the WPF bootstrap dialog.");
+
         Trace("PASS | Initial manager authenticated");
         return login.AuthenticatedSession;
     }
