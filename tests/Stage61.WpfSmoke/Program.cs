@@ -118,15 +118,18 @@ internal static class Program
                 const string password = "Stage61!Automation#2026";
                 foreach (var name in new[] { "PasswordBox", "ConfirmBox" })
                 {
-                    var protectedInput = RequireDescendant(window, name);
-                    protectedInput.Click();
-                    FlaUI.Core.Input.Keyboard.Type(password);
+                    RequireDescendant(window, name);
+                    // WPF PasswordBox intentionally does not expose a UIA ValuePattern.
+                    // Populate the protected control on its owning dispatcher; all
+                    // non-secret fields and the submit action remain UIA-driven.
+                    login.Dispatcher.Invoke(() =>
+                        ((System.Windows.Controls.PasswordBox)login.FindName(name)).Password = password);
                     var enteredLength = login.Dispatcher.Invoke(() =>
                         ((System.Windows.Controls.PasswordBox)login.FindName(name)).Password.Length);
                     if (enteredLength != password.Length)
                         throw new InvalidOperationException(name + " did not receive the expected password length.");
                 }
-                Trace("INFO | Bootstrap fields populated through direct keyboard input; submitting");
+                Trace("INFO | Secure PasswordBox controls populated on their WPF dispatcher; UIA submitting");
                 submit.AsButton().Invoke();
                 var closeDeadline = DateTime.UtcNow.AddSeconds(12);
                 while (Volatile.Read(ref closed) == 0 && DateTime.UtcNow < closeDeadline) Thread.Sleep(100);
