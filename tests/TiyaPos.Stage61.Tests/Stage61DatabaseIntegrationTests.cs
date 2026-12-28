@@ -2698,7 +2698,7 @@ public sealed class Stage61DatabaseIntegrationTests
         WithDatabase(database =>
         {
             var (userId, customerId, shiftId) = CreateContext(database);
-            Execute(database, $"INSERT INTO shift_sessions(user_id,opened_by,opening_cash_toman) VALUES({userId},'qa-stage61',0);");
+            Execute(database, $"INSERT INTO shift_sessions(user_id,opened_by,opening_cash_toman,status,closed_by,closed_at) VALUES({userId},'qa-stage61',0,'closed','qa-stage61',CURRENT_TIMESTAMP);");
             var alternateShiftId = Scalar(database, "SELECT MAX(id) FROM shift_sessions;");
             var variant = LoadVariant(database, 1);
             var sales = new SalesService(database);
