@@ -444,7 +444,7 @@ Require(mixedInvoiceDocument.TotalToman == 1900 && mixedInvoiceDocument.Discount
 var providerInvoiceDocument = invoicePdf.LoadInvoice(providerInvoice);
 Require(providerInvoiceDocument.Payments.Any(x => x.Method == "دیجی‌پی" && x.AmountToman == 600) &&
         providerInvoiceDocument.Payments.Any(x => x.Method == "اسنپ‌پی" && x.AmountToman == 400),
-    "Dynamic credit provider names or payment amounts were lost from the invoice.");
+    "Dynamic credit provider names or payment amounts were lost from the invoice. Actual payments: " + string.Join("; ", providerInvoiceDocument.Payments.Select(x => x.Method + "=" + x.AmountToman)) + "; raw rows: " + ScalarText(db, "SELECT group_concat(COALESCE(provider_name,'NULL') || '=' || amount_toman, ';') FROM sale_payments WHERE sale_id=(SELECT id FROM sales WHERE invoice_number='" + providerInvoice.Replace("'", "''") + "')"));
 var pdfPath = Path.Combine(Path.GetDirectoryName(db.DatabasePath)!, "invoice-acceptance.pdf");
 var generatedPdf = invoicePdf.GeneratePdf(mixedInvoice, pdfPath);
 Require(File.Exists(generatedPdf) && new FileInfo(generatedPdf).Length > 1000,
