@@ -176,10 +176,7 @@ public sealed class InvoicePdfService(PosDatabase database)
                         });
                     column.Item().PaddingTop(12).AlignCenter().Text("از خرید شما سپاسگزاریم").FontSize(11).FontColor("#8C596B").Bold();
                 });
-                page.Footer().AlignCenter().Text(text =>
-                {
-                    text.Span("TIYA POS  •  "); text.CurrentPageNumber(); text.Span(" / "); text.TotalPages();
-                }).FontSize(8).FontColor(Colors.Grey.Darken1);
+                page.Footer().AlignCenter().Text("TIYA POS").FontSize(8).FontColor(Colors.Grey.Darken1);
             });
         }).GeneratePdf(outputPath);
 
