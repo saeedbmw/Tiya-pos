@@ -7,6 +7,7 @@
         <TextBlock Text="مشخصات فروشگاه" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,12"/>
         <TextBlock Text="نام فروشگاه"/><TextBox x:Name="StoreNameBox" Height="38" Margin="0,5,0,12" Padding="8"/>
         <TextBlock Text="عنوان چاپ‌شونده روی فاکتور"/><TextBox x:Name="ReceiptTitleBox" Height="38" Margin="0,5,0,12" Padding="8"/>
+        <TextBlock Text="اندازه کاغذ فاکتور"/><ComboBox x:Name="InvoicePaperSizeCombo" Height="38" Margin="0,5,0,12" Padding="8" SelectedValuePath="Content"><ComboBoxItem Content="A4"/><ComboBoxItem Content="A5"/></ComboBox>
         <TextBlock Text="واحد نمایش مبلغ: تومان" Foreground="#827A75"/>
       </StackPanel></Border>
       <Border Background="White" BorderBrush="#E6E0DC" BorderThickness="1" CornerRadius="12" Padding="18" Margin="0,0,0,12"><StackPanel>

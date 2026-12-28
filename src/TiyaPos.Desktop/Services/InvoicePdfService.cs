@@ -11,7 +11,7 @@ public sealed record InvoicePaymentDocument(string Method, long AmountToman);
 public sealed record InvoiceDocument(string StoreName, string ReceiptTitle, string InvoiceNumber,
     DateTime CreatedAt, string CustomerName, string CustomerMobile, long SubtotalToman,
     long DiscountToman, long TotalToman, IReadOnlyList<InvoiceLineDocument> Lines,
-    IReadOnlyList<InvoicePaymentDocument> Payments);
+    IReadOnlyList<InvoicePaymentDocument> Payments, string PaperSize);
 
 /// <summary>Customer-facing Persian invoice PDF. Purchase prices and margins are excluded by design.</summary>
 public sealed class InvoicePdfService(PosDatabase database)
@@ -97,7 +97,7 @@ public sealed class InvoicePdfService(PosDatabase database)
             DateTimeStyles.AssumeLocal, out var parsed) ? parsed : DateTime.Now;
         var settings = new StoreSettingsService(_database).Load();
         return new InvoiceDocument(settings.StoreName, settings.ReceiptTitle, number, created,
-            customerName, customerMobile, subtotal, discount, total, lines, payments);
+            customerName, customerMobile, subtotal, discount, total, lines, payments, settings.InvoicePaperSize);
     }
 
     public string GeneratePdf(string invoiceNumber, string? outputPath = null)
@@ -119,7 +119,7 @@ public sealed class InvoicePdfService(PosDatabase database)
         {
             document.Page(page =>
             {
-                page.Size(PageSizes.A4);
+                page.Size(invoice.PaperSize == "A5" ? PageSizes.A5 : PageSizes.A4);
                 page.Margin(34);
                 page.PageColor(Colors.White);
                 page.ContentFromRightToLeft();

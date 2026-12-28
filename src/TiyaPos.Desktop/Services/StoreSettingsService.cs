@@ -17,6 +17,7 @@ public sealed record StoreSettings(
     long Revision = 0)
 {
     public IReadOnlyList<CreditPaymentMethod> CreditPaymentMethods { get; init; } = Array.Empty<CreditPaymentMethod>();
+    public string InvoicePaperSize { get; init; } = "A4";
 }
 
 /// <summary>Versioned, additive settings storage. Secrets are deliberately excluded.</summary>
@@ -46,6 +47,7 @@ public sealed class StoreSettingsService(PosDatabase database)
         if (string.IsNullOrWhiteSpace(settings.ReceiptTitle) || settings.ReceiptTitle.Trim().Length > 120)
             throw new ArgumentException("عنوان فاکتور باید بین ۱ تا ۱۲۰ نویسه باشد.");
         if (settings.CurrencyDisplay != "تومان") throw new ArgumentException("واحد نمایش نسخه اول فقط تومان است.");
+        if (settings.InvoicePaperSize is not ("A4" or "A5")) throw new ArgumentException("اندازه کاغذ فاکتور فقط می‌تواند A4 یا A5 باشد.", nameof(settings.InvoicePaperSize));
         if (settings.LowStockThreshold is < 0 or > 100000) throw new ArgumentOutOfRangeException(nameof(settings.LowStockThreshold));
 
         var methods = (settings.CreditPaymentMethods ?? Array.Empty<CreditPaymentMethod>()).ToArray();
@@ -106,7 +108,7 @@ public sealed class StoreSettingsService(PosDatabase database)
             audit.Parameters.AddWithValue("$actor", actor);
             audit.Parameters.AddWithValue("$details", JsonSerializer.Serialize(new
             {
-                revision, normalized.StoreName, normalized.ReceiptTitle, normalized.CurrencyDisplay,
+                revision, normalized.StoreName, normalized.ReceiptTitle, normalized.CurrencyDisplay, normalized.InvoicePaperSize,
                 normalized.LowStockThreshold, normalized.CashEnabled, normalized.CardEnabled,
                 normalized.DebtEnabled, creditPaymentMethods = normalized.CreditPaymentMethods
             }));

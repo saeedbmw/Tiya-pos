@@ -23,6 +23,7 @@ public partial class StoreSettingsWindow : Window
         var s = _service.Load();
         _loadedRevision = s.Revision;
         StoreNameBox.Text = s.StoreName; ReceiptTitleBox.Text = s.ReceiptTitle;
+        InvoicePaperSizeCombo.SelectedValue = s.InvoicePaperSize;
         LowStockBox.Text = s.LowStockThreshold.ToString(System.Globalization.CultureInfo.InvariantCulture);
         CashCheck.IsChecked = s.CashEnabled; CardCheck.IsChecked = s.CardEnabled; DebtCheck.IsChecked = s.DebtEnabled;
         _creditMethods.Clear();
@@ -104,7 +105,7 @@ public partial class StoreSettingsWindow : Window
         {
             var settings = new StoreSettings(StoreNameBox.Text, ReceiptTitleBox.Text, "تومان", threshold,
                 CashCheck.IsChecked == true, CardCheck.IsChecked == true, DebtCheck.IsChecked == true)
-            { CreditPaymentMethods = _creditMethods.ToArray() };
+            { CreditPaymentMethods = _creditMethods.ToArray(), InvoicePaperSize = InvoicePaperSizeCombo.SelectedValue?.ToString() ?? "A4" };
             _service.Save(settings, _user.Username, _loadedRevision);
             StatusText.Text = "تنظیمات با موفقیت ذخیره شد.";
             LoadSettings();

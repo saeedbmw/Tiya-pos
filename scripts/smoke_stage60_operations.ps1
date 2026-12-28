@@ -79,6 +79,15 @@ settingsService.Save(initialSettings with
     }
 }, manager.Username, initialSettings.Revision);
 Require(settingsService.Load().CreditPaymentMethods.Count == 2, "Dynamic credit methods were not saved.");
+var paperSettings = settingsService.Load();
+Require(paperSettings.InvoicePaperSize == "A4", "Legacy/default invoice paper size is not A4.");
+settingsService.Save(paperSettings with { InvoicePaperSize = "A5" }, manager.Username, paperSettings.Revision);
+Require(settingsService.Load().InvoicePaperSize == "A5", "A5 invoice paper setting did not persist.");
+var invalidPaperSettings = settingsService.Load();
+Expect<ArgumentException>(() => settingsService.Save(invalidPaperSettings with { InvoicePaperSize = "Letter" }, manager.Username, invalidPaperSettings.Revision),
+    "Unsupported invoice paper size was accepted.");
+var resetPaperSettings = settingsService.Load();
+settingsService.Save(resetPaperSettings with { InvoicePaperSize = "A4" }, manager.Username, resetPaperSettings.Revision);
 
 var inventory = new InventoryService(db);
 var supplierId = inventory.AddSupplier("تأمین‌کننده تست", "09120000001", "smoke");
@@ -301,6 +310,7 @@ using (var legacySettings = db.OpenConnection())
     cmd.ExecuteNonQuery();
 }
 Require(settingsService.Load().CreditPaymentMethods.Count == 0, "Legacy settings without credit providers did not load with safe defaults.");
+Require(settingsService.Load().InvoicePaperSize == "A4", "Legacy settings without paper size did not default safely to A4.");
 Require(ScalarText(db, "PRAGMA integrity_check") == "ok", "SQLite integrity_check failed after schema migration.");
 
 var previousDbPath = Environment.GetEnvironmentVariable("TIYA_DB_PATH");
@@ -442,7 +452,7 @@ Require(ScalarText(db, "PRAGMA integrity_check") == "ok", "Live database integri
 
 var invoicePdf = new InvoicePdfService(db);
 var mixedInvoiceDocument = invoicePdf.LoadInvoice(mixedInvoice);
-Require(mixedInvoiceDocument.InvoiceNumber == mixedInvoice && mixedInvoiceDocument.Lines.Count == 1,
+Require(mixedInvoiceDocument.InvoiceNumber == mixedInvoice && mixedInvoiceDocument.Lines.Count == 1 && mixedInvoiceDocument.PaperSize == "A4",
     "Invoice document did not load the saved invoice and its line items.");
 Require(mixedInvoiceDocument.CustomerName == "مشتری آزمون" && mixedInvoiceDocument.CustomerMobile == "09120000002",
     "Invoice PDF customer snapshot was not loaded correctly.");
@@ -466,6 +476,15 @@ Require(System.Text.Encoding.ASCII.GetString(pdfBytes).Contains("/Type /Page"),
 var reprintedPdf = invoicePdf.GeneratePdf(mixedInvoice, Path.Combine(Path.GetDirectoryName(db.DatabasePath)!, "invoice-reprint.pdf"));
 Require(File.Exists(reprintedPdf) && new FileInfo(reprintedPdf).Length > 1000,
     "Reprinting an existing invoice did not produce a PDF.");
+var paperSizeBeforeA5 = settingsService.Load();
+settingsService.Save(paperSizeBeforeA5 with { InvoicePaperSize = "A5" }, manager.Username, paperSizeBeforeA5.Revision);
+var a5Document = invoicePdf.LoadInvoice(mixedInvoice);
+Require(a5Document.PaperSize == "A5", "Invoice document did not use the configured A5 paper size.");
+var a5Pdf = invoicePdf.GeneratePdf(mixedInvoice, Path.Combine(Path.GetDirectoryName(db.DatabasePath)!, "invoice-a5.pdf"));
+Require(File.Exists(a5Pdf) && new FileInfo(a5Pdf).Length > 1000, "A5 invoice PDF was not generated.");
+var paperSizeAfterA5 = settingsService.Load();
+settingsService.Save(paperSizeAfterA5 with { InvoicePaperSize = "A4" }, manager.Username, paperSizeAfterA5.Revision);
+Require(invoicePdf.LoadInvoice(mixedInvoice).PaperSize == "A4", "A4 invoice paper setting did not restore after A5 test.");
 Expect<KeyNotFoundException>(() => invoicePdf.GeneratePdf("T000000000000000"),
     "PDF service generated an invoice for an unknown invoice number.");
 Console.WriteLine("INVOICE PDF INTEGRATION PASSED: Persian RTL PDF file, invoice/customer/line/payment data, dynamic provider labels, totals, page structure and reprint.");
