@@ -2252,6 +2252,115 @@ public sealed class Stage61DatabaseIntegrationTests
         });
     }
 
+
+    [Fact]
+    public void Sales_rejects_disabled_provider_payment_method_without_sale_or_stock_side_effects()
+    {
+        WithDatabase(database =>
+        {
+            var (_, _, shiftId) = CreateContext(database);
+            var manager = LoadSession(database, "qa-manager");
+            var registry = new PaymentMethodService(database);
+            var provider = registry.AddProviderCreditMethod("روش اعتباری غیرفعال برای فروش", manager);
+            registry.SetActive(provider.MethodId, false, manager);
+            var variant = LoadVariant(database, 1);
+            var stockBefore = variant.StockQuantity;
+            var salesBefore = Scalar(database, "SELECT COUNT(*) FROM sales;");
+            var movementsBefore = Scalar(database, "SELECT COUNT(*) FROM stock_movements;");
+
+            var error = Assert.Throws<InvalidOperationException>(() =>
+                new SalesService(database).CommitSale(
+                    [new CartLine { Variant = variant }], 0,
+                    [new PaymentAllocation(provider.Title, variant.SalePriceToman, provider.MethodId)],
+                    "stage61-disabled-provider-sale", null, shiftId, "qa-stage61"));
+
+            Assert.Contains("غیرفعال", error.Message, StringComparison.Ordinal);
+            Assert.Equal(salesBefore, Scalar(database, "SELECT COUNT(*) FROM sales;"));
+            Assert.Equal(stockBefore, Scalar(database,
+                "SELECT stock_quantity FROM variants WHERE id=" + variant.Id + ";"));
+            Assert.Equal(movementsBefore, Scalar(database, "SELECT COUNT(*) FROM stock_movements;"));
+            Assert.Equal(0L, Scalar(database,
+                "SELECT COUNT(*) FROM sale_payments WHERE method_id='" + provider.MethodId + "';"));
+        });
+    }
+
+    [Fact]
+    public void Payment_method_resolve_by_id_returns_current_inactive_definition_for_sale_layer_validation()
+    {
+        WithDatabase(database =>
+        {
+            CreateContext(database);
+            var manager = LoadSession(database, "qa-manager");
+            var registry = new PaymentMethodService(database);
+            var provider = registry.AddProviderCreditMethod("روش اعتباری غیرفعال برای Resolve", manager);
+            registry.SetActive(provider.MethodId, false, manager);
+
+            var resolved = registry.Resolve(new PaymentAllocation(
+                "عنوان قدیمی", 100, provider.MethodId));
+
+            Assert.Equal(provider.MethodId, resolved.MethodId);
+            Assert.Equal(provider.Title, resolved.Title);
+            Assert.False(resolved.IsActive);
+            Assert.Equal("provider_credit", resolved.MethodGroup);
+        });
+    }
+
+    [Fact]
+    public void Payment_method_resolve_rejects_unknown_stable_id()
+    {
+        WithDatabase(database =>
+        {
+            CreateContext(database);
+            var registry = new PaymentMethodService(database);
+
+            var error = Assert.Throws<InvalidOperationException>(() =>
+                registry.Resolve(new PaymentAllocation("روش حذف‌شده", 100, "provider-credit:missing")));
+
+            Assert.Contains("تعریف نشده", error.Message, StringComparison.Ordinal);
+        });
+    }
+
+    [Fact]
+    public void Payment_method_resolve_rejects_unknown_title_without_creating_a_method()
+    {
+        WithDatabase(database =>
+        {
+            CreateContext(database);
+            var registry = new PaymentMethodService(database);
+            var before = registry.GetAll().Select(x => x.MethodId).ToArray();
+
+            Assert.Throws<InvalidOperationException>(() =>
+                registry.Resolve(new PaymentAllocation("روش ناشناخته", 100, null)));
+
+            Assert.Equal(before, registry.GetAll().Select(x => x.MethodId).ToArray());
+            Assert.Equal(0L, Scalar(database,
+                "SELECT COUNT(*) FROM audit_log WHERE entity_type='payment_method';"));
+        });
+    }
+
+    [Fact]
+    public void Payment_method_move_at_list_boundaries_preserves_order_and_records_audit()
+    {
+        WithDatabase(database =>
+        {
+            CreateContext(database);
+            var manager = LoadSession(database, "qa-manager");
+            var registry = new PaymentMethodService(database);
+            registry.AddProviderCreditMethod("روش مرزی اولویت", manager);
+            var before = registry.GetAll().Select(x => x.MethodId).ToArray();
+            Assert.True(before.Length >= 2);
+            var auditBefore = Scalar(database,
+                "SELECT COUNT(*) FROM audit_log WHERE entity_type='payment_method';");
+
+            registry.Move(before[0], -1, manager);
+            registry.Move(before[^1], 1, manager);
+
+            Assert.Equal(before, registry.GetAll().Select(x => x.MethodId).ToArray());
+            Assert.Equal(auditBefore + 2, Scalar(database,
+                "SELECT COUNT(*) FROM audit_log WHERE entity_type='payment_method';"));
+        });
+    }
+
     private static long Scalar(PosDatabase database, string sql)
     {
         using var db = database.OpenConnection();
