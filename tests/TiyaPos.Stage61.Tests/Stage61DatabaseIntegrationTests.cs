@@ -1578,6 +1578,47 @@ public sealed class Stage61DatabaseIntegrationTests
         return Convert.ToString(cmd.ExecuteScalar());
     }
 
+
+    [Fact]
+    public void Customer_financial_operation_key_cannot_be_reused_across_operation_types()
+    {
+        WithDatabase(database =>
+        {
+            var (_, customerId, shiftId) = CreateContext(database);
+            var manager = LoadSession(database, "qa-manager");
+            var variant = LoadVariant(database, 1);
+            new SalesService(database).CommitSale(
+                [new CartLine { Variant = variant }], 0,
+                [new PaymentAllocation("نسیه", variant.SalePriceToman, "store_credit")],
+                "stage61-cross-type-operation-key-sale", customerId, shiftId, "qa-stage61");
+
+            var service = new CustomerService(database);
+            const string operationKey = "stage61-cross-type-operation-key-001";
+            service.AddDeposit(customerId, 1000, "بیعانه اولیه", operationKey, manager);
+
+            Assert.Throws<InvalidOperationException>(() =>
+                service.ReceiveDebtPayment(customerId, 500, "نقدی", "تلاش با شناسه تکراری", operationKey, manager));
+            Assert.Throws<InvalidOperationException>(() =>
+                service.ApplyDepositToDebt(customerId, 500, operationKey, manager));
+
+            Assert.Equal(1000L, Scalar(database,
+                "SELECT deposit_balance_toman FROM customers WHERE id=" + customerId + ";"));
+            Assert.Equal(variant.SalePriceToman, Scalar(database,
+                "SELECT SUM(CASE WHEN entry_type='debt' THEN amount_toman WHEN entry_type='payment' THEN -amount_toman ELSE 0 END) FROM customer_ledger WHERE customer_id=" + customerId + ";"));
+            Assert.Equal(1L, Scalar(database,
+                "SELECT COUNT(*) FROM customer_operations WHERE operation_key='" + operationKey + "';"));
+            Assert.Equal(1L, Scalar(database,
+                "SELECT COUNT(*) FROM customer_ledger WHERE customer_id=" + customerId + " AND entry_type='deposit';"));
+            Assert.Equal(0L, Scalar(database,
+                "SELECT COUNT(*) FROM customer_ledger WHERE customer_id=" + customerId + " AND entry_type IN ('payment','deposit_used');"));
+            Assert.Equal(1L, Scalar(database,
+                "SELECT COUNT(*) FROM audit_log WHERE entity_type='customer' AND action='customer.deposit';"));
+            Assert.Equal(0L, Scalar(database,
+                "SELECT COUNT(*) FROM audit_log WHERE entity_type='customer' AND action IN ('customer.payment','customer.deposit_apply');"));
+        });
+    }
+
+
     private static long Scalar(PosDatabase database, string sql)
     {
         using var db = database.OpenConnection();
