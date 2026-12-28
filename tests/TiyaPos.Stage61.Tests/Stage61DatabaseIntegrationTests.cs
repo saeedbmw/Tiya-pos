@@ -141,6 +141,69 @@ public sealed class Stage61DatabaseIntegrationTests
     }
 
     [Fact]
+    public void Mixed_cash_card_store_credit_and_multiple_provider_methods_keep_payment_groups_separate()
+    {
+        WithDatabase(database =>
+        {
+            var (_, customerId, shiftId) = CreateContext(database);
+            var registry = new PaymentMethodService(database);
+            var firstProvider = registry.AddProviderCreditMethod("دیجی‌پی ترکیبی", "qa-manager");
+            var secondProvider = registry.AddProviderCreditMethod("اسنپ‌پی ترکیبی", "qa-manager");
+            var variant = LoadVariant(database, 1);
+            Assert.True(variant.SalePriceToman > 10);
+
+            const long storeCredit = 3;
+            const long firstProviderAmount = 1;
+            const long secondProviderAmount = 2;
+            const long cardAmount = 4;
+            var cashAmount = variant.SalePriceToman - storeCredit - firstProviderAmount
+                - secondProviderAmount - cardAmount;
+            var payments = new[]
+            {
+                new PaymentAllocation("نقدی", cashAmount, "cash"),
+                new PaymentAllocation("کارت", cardAmount, "card"),
+                new PaymentAllocation("نسیه", storeCredit, "store_credit"),
+                new PaymentAllocation(firstProvider.Title, firstProviderAmount, firstProvider.MethodId),
+                new PaymentAllocation(secondProvider.Title, secondProviderAmount, secondProvider.MethodId)
+            };
+
+            var invoice = new SalesService(database).CommitSale(
+                [new CartLine { Variant = variant }], 0, payments,
+                "stage61-all-payment-groups-001", customerId, shiftId, "qa-stage61");
+
+            using var db = database.OpenConnection();
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = "SELECT COUNT(*) FROM sale_payments WHERE sale_id=(SELECT id FROM sales WHERE invoice_number=$invoice);";
+            cmd.Parameters.AddWithValue("$invoice", invoice);
+            Assert.Equal(5L, Convert.ToInt64(cmd.ExecuteScalar()));
+
+            cmd.Parameters.Clear();
+            cmd.CommandText = "SELECT amount_toman FROM customer_ledger WHERE customer_id=$customer AND entry_type='debt';";
+            cmd.Parameters.AddWithValue("$customer", customerId);
+            Assert.Equal(storeCredit, Convert.ToInt64(cmd.ExecuteScalar()));
+
+            cmd.Parameters.Clear();
+            cmd.CommandText = "SELECT received_toman FROM sales WHERE invoice_number=$invoice;";
+            cmd.Parameters.AddWithValue("$invoice", invoice);
+            Assert.Equal(variant.SalePriceToman - storeCredit, Convert.ToInt64(cmd.ExecuteScalar()));
+
+            cmd.Parameters.Clear();
+            cmd.CommandText = "SELECT status FROM sale_payments WHERE sale_id=(SELECT id FROM sales WHERE invoice_number=$invoice) AND method_id=$method;";
+            cmd.Parameters.AddWithValue("$invoice", invoice);
+            cmd.Parameters.AddWithValue("$method", "card");
+            Assert.Equal("ثبت_دستی_بدون_تأیید_دستگاه", Convert.ToString(cmd.ExecuteScalar()));
+
+            foreach (var provider in new[] { firstProvider, secondProvider })
+            {
+                cmd.Parameters.Clear();
+                cmd.Parameters.AddWithValue("$invoice", invoice);
+                cmd.Parameters.AddWithValue("$method", provider.MethodId);
+                Assert.Equal("ثبت_دستی_در_انتظار_تأیید_ارائه‌دهنده", Convert.ToString(cmd.ExecuteScalar()));
+            }
+        });
+    }
+
+    [Fact]
     public void Insufficient_stock_rolls_back_sale_payment_stock_movement_and_audit()
     {
         WithDatabase(database =>
