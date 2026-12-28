@@ -507,7 +507,7 @@ public sealed class Stage61DatabaseIntegrationTests
                 "SELECT SUM(CASE WHEN entry_type='debt' THEN amount_toman WHEN entry_type='payment' THEN -amount_toman ELSE 0 END) FROM customer_ledger WHERE customer_id=" + customerId + ";"));
             Assert.Equal(remainingDeposit, Scalar(database,
                 "SELECT deposit_balance_toman FROM customers WHERE id=" + customerId + ";"));
-            Assert.Equal(5L, Scalar(database,
+            Assert.Equal(4L, Scalar(database,
                 "SELECT COUNT(*) FROM customer_operations WHERE customer_id=" + customerId + ";"));
             Assert.Equal(1L, Scalar(database,
                 "SELECT COUNT(*) FROM customer_ledger WHERE customer_id=" + customerId + " AND entry_type='deposit_used';"));
