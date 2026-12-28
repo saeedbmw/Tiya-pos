@@ -18,3 +18,13 @@ jobs:
         run: dotnet restore src/TiyaPos.Desktop/TiyaPos.Desktop.csproj
       - name: Build desktop
         run: dotnet build src/TiyaPos.Desktop/TiyaPos.Desktop.csproj --configuration Release --no-restore
+      - name: Run release verification and smoke tests
+        shell: pwsh
+        run: ./scripts/verify_stage60_release.ps1
+      - name: Upload verification evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: stage60-integration-verification
+          path: artifacts/stage60-wip4/
+          if-no-files-found: warn
