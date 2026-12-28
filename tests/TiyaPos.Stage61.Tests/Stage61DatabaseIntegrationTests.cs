@@ -1275,6 +1275,48 @@ public sealed class Stage61DatabaseIntegrationTests
         }
     }
 
+    [Fact]
+    public void Concurrent_customer_deposit_retries_with_same_operation_key_commit_once()
+    {
+        WithDatabase(database =>
+        {
+            var (_, customerId, _) = CreateContext(database);
+            var manager = LoadSession(database, "qa-manager");
+            var service = new CustomerService(database);
+            const string operationKey = "stage61-concurrent-customer-deposit-001";
+            using var start = new ManualResetEventSlim(false);
+
+            Task<Exception?> AddDepositConcurrently() => Task.Run(() =>
+            {
+                start.Wait();
+                try
+                {
+                    service.AddDeposit(customerId, 750, "پرداخت هم‌زمان", operationKey, manager);
+                    return null;
+                }
+                catch (Exception error)
+                {
+                    return error;
+                }
+            });
+
+            var first = AddDepositConcurrently();
+            var second = AddDepositConcurrently();
+            start.Set();
+            var errors = Task.WhenAll(first, second).GetAwaiter().GetResult();
+
+            Assert.All(errors, Assert.Null);
+            Assert.Equal(750L, Scalar(database,
+                "SELECT deposit_balance_toman FROM customers WHERE id=" + customerId + ";"));
+            Assert.Equal(1L, Scalar(database,
+                "SELECT COUNT(*) FROM customer_operations WHERE operation_key='stage61-concurrent-customer-deposit-001';"));
+            Assert.Equal(1L, Scalar(database,
+                "SELECT COUNT(*) FROM customer_ledger WHERE customer_id=" + customerId + " AND entry_type='deposit';"));
+            Assert.Equal(1L, Scalar(database,
+                "SELECT COUNT(*) FROM audit_log WHERE entity_type='customer' AND action='customer.deposit';"));
+        });
+    }
+
     private static (long UserId, long CustomerId, long ShiftId) CreateContext(PosDatabase database)
     {
         using var db = database.OpenConnection();
