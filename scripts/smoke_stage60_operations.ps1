@@ -31,7 +31,7 @@ static void RequirePdfPageSize(string path, double expectedWidth, double expecte
 {
     var pdfText = System.Text.Encoding.Latin1.GetString(File.ReadAllBytes(path));
     var match = System.Text.RegularExpressions.Regex.Match(pdfText,
-        @"/MediaBox\\s*\\[\\s*([0-9.]+)\\s+([0-9.]+)\\s+([0-9.]+)\\s+([0-9.]+)\\s*\\]");
+        @"/MediaBox\s*\[\s*([0-9.]+)\s+([0-9.]+)\s+([0-9.]+)\s+([0-9.]+)\s*\]");
     Require(match.Success, label + " PDF does not expose a readable MediaBox.");
     var x0 = double.Parse(match.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
     var y0 = double.Parse(match.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture);
