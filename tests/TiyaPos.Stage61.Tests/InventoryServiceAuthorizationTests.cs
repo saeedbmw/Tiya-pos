@@ -1346,6 +1346,188 @@ public sealed class InventoryServiceAuthorizationTests
         });
     }
 
+
+    [Fact]
+    public void AdjustStock_rejects_int32_overflow_without_writes()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            Execute(database, "UPDATE variants SET stock_quantity=2147483647 WHERE id=1");
+            var service = new InventoryService(database, manager);
+            Assert.Throws<InvalidOperationException>(() => service.AdjustStock(1, 1, "افزایش بیش از حد"));
+            Assert.Equal(2147483647L, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE movement_type='adjustment'"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='stock_adjusted'"));
+        });
+    }
+
+    [Fact]
+    public void AdjustStock_rejects_reduction_below_zero_without_writes()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+            Assert.Throws<InvalidOperationException>(() => service.AdjustStock(1, -100, "کاهش بیش از موجودی"));
+            Assert.Equal(6L, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE movement_type='adjustment'"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='stock_adjusted'"));
+        });
+    }
+
+    [Fact]
+    public void AdjustStock_rejects_zero_delta_without_writes()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+            Assert.Throws<InvalidOperationException>(() => service.AdjustStock(1, 0, "بدون تغییر"));
+            Assert.Equal(6L, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE movement_type='adjustment'"));
+        });
+    }
+
+    [Fact]
+    public void AdjustStock_rejects_blank_reason_without_writes()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+            Assert.Throws<InvalidOperationException>(() => service.AdjustStock(1, 1, "  "));
+            Assert.Equal(6L, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE movement_type='adjustment'"));
+        });
+    }
+
+    [Fact]
+    public void AdjustStock_rejects_unknown_variant_without_writes()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+            Assert.Throws<InvalidOperationException>(() => service.AdjustStock(999999, 1, "تنظیم نامعتبر"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE movement_type='adjustment'"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='stock_adjusted'"));
+        });
+    }
+
+    [Fact]
+    public void MoveToDefective_rejects_defective_stock_int32_overflow_without_writes()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            Execute(database, "UPDATE variants SET defective_quantity=2147483647 WHERE id=1");
+            var service = new InventoryService(database, manager);
+            Assert.Throws<InvalidOperationException>(() => service.MoveToDefective(1, 1, "انتقال با سرریز"));
+            Assert.Equal(6L, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1"));
+            Assert.Equal(2147483647L, Scalar(database, "SELECT defective_quantity FROM variants WHERE id=1"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM defective_movements"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE movement_type='defective_out'"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='stock_moved_to_defective'"));
+        });
+    }
+
+    [Fact]
+    public void MoveToDefective_rejects_insufficient_healthy_stock_without_writes()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            Execute(database, "UPDATE variants SET stock_quantity=0 WHERE id=1");
+            var service = new InventoryService(database, manager);
+            Assert.Throws<InvalidOperationException>(() => service.MoveToDefective(1, 1, "موجودی ناکافی"));
+            Assert.Equal(0L, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM defective_movements"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='stock_moved_to_defective'"));
+        });
+    }
+
+    [Fact]
+    public void MoveToDefective_rejects_unknown_variant_without_writes()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+            Assert.Throws<InvalidOperationException>(() => service.MoveToDefective(999999, 1, "تنوع ناموجود"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM defective_movements"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE movement_type='defective_out'"));
+        });
+    }
+
+    [Fact]
+    public void MoveToDefective_rejects_nonpositive_quantity_without_writes()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+            Assert.Throws<InvalidOperationException>(() => service.MoveToDefective(1, 0, "تعداد صفر"));
+            Assert.Throws<InvalidOperationException>(() => service.MoveToDefective(1, -1, "تعداد منفی"));
+            Assert.Equal(6L, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM defective_movements"));
+        });
+    }
+
+    [Fact]
+    public void MoveToDefective_rejects_blank_reason_without_writes()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+            Assert.Throws<InvalidOperationException>(() => service.MoveToDefective(1, 1, "  "));
+            Assert.Equal(6L, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM defective_movements"));
+        });
+    }
+
+    [Fact]
+    public void DisposeDefective_rejects_quantity_above_defective_stock_without_writes()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            Execute(database, "UPDATE variants SET defective_quantity=1 WHERE id=1");
+            var service = new InventoryService(database, manager);
+            Assert.Throws<InvalidOperationException>(() => service.DisposeDefective(1, 2, "خروج بیش از موجودی معیوب"));
+            Assert.Equal(1L, Scalar(database, "SELECT defective_quantity FROM variants WHERE id=1"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM defective_movements"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='defective_disposed'"));
+        });
+    }
+
+    [Fact]
+    public void DisposeDefective_rejects_unknown_variant_without_writes()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+            Assert.Throws<InvalidOperationException>(() => service.DisposeDefective(999999, 1, "تنوع ناموجود"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM defective_movements"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='defective_disposed'"));
+        });
+    }
+
+    [Fact]
+    public void DisposeDefective_rejects_nonpositive_quantity_without_writes()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+            Assert.Throws<InvalidOperationException>(() => service.DisposeDefective(1, 0, "تعداد صفر"));
+            Assert.Throws<InvalidOperationException>(() => service.DisposeDefective(1, -1, "تعداد منفی"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM defective_movements"));
+        });
+    }
+
+    [Fact]
+    public void DisposeDefective_rejects_blank_reason_without_writes()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            Execute(database, "UPDATE variants SET defective_quantity=1 WHERE id=1");
+            var service = new InventoryService(database, manager);
+            Assert.Throws<InvalidOperationException>(() => service.DisposeDefective(1, 1, "  "));
+            Assert.Equal(1L, Scalar(database, "SELECT defective_quantity FROM variants WHERE id=1"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM defective_movements"));
+        });
+    }
+
     private static void WithDatabase(Action<PosDatabase, UserSession, UserSession> action)
     {
         var path = Path.Combine(Path.GetTempPath(), $"tiya-stage61-inventory-auth-{Guid.NewGuid():N}.db");
