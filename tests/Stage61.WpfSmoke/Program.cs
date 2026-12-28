@@ -1,10 +1,11 @@
 using System.IO;
 using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Windows.Interop;
 using System.Windows;
 using System.Windows.Threading;
 using FlaUI.Core.AutomationElements;
 using FlaUI.Core.Definitions;
-using FlaUI.Core.Input;
 using FlaUI.UIA3;
 using TiyaPos;
 using TiyaPos.Configuration;
@@ -12,6 +13,54 @@ using TiyaPos.Services;
 
 internal static class Program
 {
+    private const uint InputKeyboard = 1;
+    private const uint KeyUp = 0x0002;
+    private const ushort VirtualKeySpace = 0x20;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MouseInput
+    {
+        public int Dx, Dy;
+        public uint MouseData, Flags, Time;
+        public IntPtr ExtraInfo;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct KeyboardInput
+    {
+        public ushort VirtualKey, ScanCode;
+        public uint Flags, Time;
+        public IntPtr ExtraInfo;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct HardwareInput
+    {
+        public uint Message;
+        public ushort ParameterLow, ParameterHigh;
+    }
+
+    [StructLayout(LayoutKind.Explicit)]
+    private struct InputUnion
+    {
+        [FieldOffset(0)] public MouseInput Mouse;
+        [FieldOffset(0)] public KeyboardInput Keyboard;
+        [FieldOffset(0)] public HardwareInput Hardware;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeInput
+    {
+        public uint Type;
+        public InputUnion Data;
+    }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern uint SendInput(uint inputCount, NativeInput[] inputs, int inputSize);
+
+    [DllImport("user32.dll")]
+    private static extern bool SetForegroundWindow(IntPtr windowHandle);
+
     [STAThread]
     private static int Main()
     {
@@ -102,7 +151,6 @@ internal static class Program
         var deadline = DateTime.UtcNow.AddSeconds(35);
         var credentialsPrepared = false;
         var automationStarted = false;
-        using var automationReady = new ManualResetEventSlim(false);
 
         // WPF-owned controls are populated only on the STA dispatcher.
         // UI Automation runs on a separate worker so Invoke can marshal back
@@ -141,7 +189,6 @@ internal static class Program
                 if (!automationStarted)
                 {
                     automationStarted = true;
-                    automationReady.Set();
                     _ = Task.Run(() =>
                     {
                         try
@@ -149,15 +196,44 @@ internal static class Program
                             using var automation = new UIA3Automation();
                             var window = WaitForWindow(automation, "ورود به TIYA POS", TimeSpan.FromSeconds(15));
                             var submit = RequireDescendant(window, "SubmitButton");
-                            if (!submit.IsEnabled)
-                                throw new InvalidOperationException("Bootstrap submit button is disabled in Windows UI Automation.");
-                            Trace("INFO | Invoking production submit control from a separate UIA worker while WPF dispatcher remains pumping.");
-                            submit.AsButton().Invoke();
+                            if (!submit.IsEnabled || submit.IsOffscreen)
+                                throw new InvalidOperationException("Bootstrap submit control is disabled or off-screen in Windows UI Automation.");
+
+                            var handle = new WindowInteropHelper(login).Handle;
+                            login.Dispatcher.Invoke(() =>
+                            {
+                                login.Activate();
+                                var button = (System.Windows.Controls.Button?)login.FindName("SubmitButton")
+                                    ?? throw new InvalidOperationException("SubmitButton was not found in the WPF namescope.");
+                                if (!button.IsEnabled || !button.Focus())
+                                    throw new InvalidOperationException("The production bootstrap submit button could not receive keyboard focus.");
+                            });
+
+                            if (!SetForegroundWindow(handle))
+                                Trace("WARN | Windows did not confirm foreground activation; continuing with native keyboard input.");
+                            Thread.Sleep(200);
+                            SendSpaceKey();
+                            Trace("INFO | Sent native Space key input to the focused production WPF submit button.");
+
+                            var submitDeadline = DateTime.UtcNow.AddSeconds(10);
+                            while (DateTime.UtcNow < submitDeadline)
+                            {
+                                var result = login.Dispatcher.Invoke(() => login.DialogResult);
+                                if (result == true) return;
+                                if (result == false) break;
+                                Thread.Sleep(100);
+                            }
+
+                            var message = login.Dispatcher.Invoke(() =>
+                                ((System.Windows.Controls.TextBlock?)login.FindName("MessageText"))?.Text);
+                            throw new InvalidOperationException(
+                                "Native keyboard activation did not complete bootstrap authentication: " +
+                                (string.IsNullOrWhiteSpace(message) ? "no validation message" : message));
                         }
                         catch (Exception ex)
                         {
                             failure = ex;
-                            Trace("FAIL | Bootstrap UIA worker: " + ex);
+                            Trace("FAIL | Bootstrap UIA/native-input worker: " + ex);
                             login.Dispatcher.BeginInvoke(new Action(() =>
                             {
                                 try { login.Close(); } catch { }
@@ -239,6 +315,34 @@ internal static class Program
         watchdog.Stop();
         if (!worker.Wait(TimeSpan.FromSeconds(20))) throw new TimeoutException("MainWindow UIA worker did not finish for " + expectedTitle);
         if (failure is not null) throw new InvalidOperationException("MainWindow UI Automation failed for " + expectedTitle, failure);
+    }
+
+    private static void SendSpaceKey()
+    {
+        var inputs = new[]
+        {
+            new NativeInput
+            {
+                Type = InputKeyboard,
+                Data = new InputUnion
+                {
+                    Keyboard = new KeyboardInput { VirtualKey = VirtualKeySpace }
+                }
+            },
+            new NativeInput
+            {
+                Type = InputKeyboard,
+                Data = new InputUnion
+                {
+                    Keyboard = new KeyboardInput { VirtualKey = VirtualKeySpace, Flags = KeyUp }
+                }
+            }
+        };
+
+        var sent = SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<NativeInput>());
+        if (sent != inputs.Length)
+            throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error(),
+                "Windows SendInput did not deliver the complete Space key press.");
     }
 
     private static AutomationElement WaitForWindow(UIA3Automation automation, string title, TimeSpan timeout)
