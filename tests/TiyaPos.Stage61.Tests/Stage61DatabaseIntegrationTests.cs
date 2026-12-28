@@ -1634,6 +1634,44 @@ public sealed class Stage61DatabaseIntegrationTests
 
 
     [Fact]
+    public void Customer_debt_payment_operation_key_reuse_with_different_amount_is_rejected_without_side_effects()
+    {
+        WithDatabase(database =>
+        {
+            var (_, customerId, shiftId) = CreateContext(database);
+            var manager = LoadSession(database, "qa-manager");
+            var variant = LoadVariant(database, 1);
+            Assert.True(variant.SalePriceToman > 4);
+
+            new SalesService(database).CommitSale(
+                [new CartLine { Variant = variant }], 0,
+                [new PaymentAllocation("نسیه", variant.SalePriceToman, "store_credit")],
+                "stage61-debt-payment-key-amount-sale", customerId, shiftId, "qa-stage61");
+
+            var service = new CustomerService(database);
+            var originalAmount = variant.SalePriceToman / 4;
+            var changedAmount = originalAmount + 1;
+            const string operationKey = "stage61-debt-payment-key-amount-001";
+            const string note = "دریافت با شناسه ثابت";
+
+            service.ReceiveDebtPayment(customerId, originalAmount, "نقدی", note, operationKey, manager);
+
+            var error = Assert.Throws<InvalidOperationException>(() =>
+                service.ReceiveDebtPayment(customerId, changedAmount, "نقدی", note, operationKey, manager));
+            Assert.Contains("شناسه عملیات", error.Message);
+
+            Assert.Equal(variant.SalePriceToman - originalAmount, Scalar(database,
+                "SELECT SUM(CASE WHEN entry_type='debt' THEN amount_toman WHEN entry_type='payment' THEN -amount_toman ELSE 0 END) FROM customer_ledger WHERE customer_id=" + customerId + ";"));
+            Assert.Equal(1L, Scalar(database,
+                "SELECT COUNT(*) FROM customer_operations WHERE operation_key='stage61-debt-payment-key-amount-001' AND operation_type='payment' AND amount_toman=" + originalAmount + ";"));
+            Assert.Equal(1L, Scalar(database,
+                "SELECT COUNT(*) FROM customer_ledger WHERE customer_id=" + customerId + " AND entry_type='payment';"));
+            Assert.Equal(1L, Scalar(database,
+                "SELECT COUNT(*) FROM audit_log WHERE entity_type='customer' AND action='customer.payment';"));
+        });
+    }
+
+    [Fact]
     public void Customer_financial_operation_key_cannot_be_reused_across_operation_types()
     {
         WithDatabase(database =>
