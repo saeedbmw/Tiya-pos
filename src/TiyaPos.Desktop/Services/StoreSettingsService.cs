@@ -11,8 +11,10 @@ public sealed record StoreSettings(
     bool CashEnabled,
     bool CardEnabled,
     bool DebtEnabled,
-    int SchemaVersion = 1,
-    long Revision = 0);
+    int SchemaVersion = 2,
+    long Revision = 0,
+    string ReceiptPrinterName = "",
+    int ReceiptPaperWidthMm = 80);
 
 /// <summary>Versioned, additive settings storage. Secrets are deliberately excluded.</summary>
 public sealed class StoreSettingsService(PosDatabase database)
@@ -42,6 +44,9 @@ public sealed class StoreSettingsService(PosDatabase database)
         if (settings.LowStockThreshold is < 0 or > 100000) throw new ArgumentOutOfRangeException(nameof(settings.LowStockThreshold));
         if (!settings.CashEnabled && !settings.CardEnabled && !settings.DebtEnabled)
             throw new ArgumentException("حداقل یک روش پرداخت باید فعال باشد.");
+        if (settings.ReceiptPrinterName is null || settings.ReceiptPrinterName.Trim().Length > 256)
+            throw new ArgumentException("نام چاپگر رسید نباید بیشتر از ۲۵۶ نویسه باشد.", nameof(settings));
+        _ = ReceiptPrintingService.NormalizePaperWidth(settings.ReceiptPaperWidthMm);
 
         if (expectedRevision < 0 || expectedRevision == long.MaxValue)
             throw new ArgumentOutOfRangeException(nameof(expectedRevision));
@@ -63,8 +68,11 @@ public sealed class StoreSettingsService(PosDatabase database)
         var revision = currentRevision + 1;
         var normalized = settings with
         {
-            StoreName = settings.StoreName.Trim(), ReceiptTitle = settings.ReceiptTitle.Trim(),
-            SchemaVersion = 1, Revision = revision
+            StoreName = settings.StoreName.Trim(),
+            ReceiptTitle = settings.ReceiptTitle.Trim(),
+            ReceiptPrinterName = settings.ReceiptPrinterName.Trim(),
+            SchemaVersion = 2,
+            Revision = revision
         };
         var json = JsonSerializer.Serialize(normalized, JsonOptions);
         using (var write = db.CreateCommand())
@@ -92,5 +100,6 @@ public sealed class StoreSettingsService(PosDatabase database)
         tx.Commit();
     }
 
-    public static StoreSettings Defaults => new("بوتیک وحید", "بوتیک وحید", "تومان", 3, true, true, true);
+    public static StoreSettings Defaults => new("بوتیک وحید", "بوتیک وحید", "تومان", 3, true, true, true,
+        SchemaVersion: 2, ReceiptPrinterName: "", ReceiptPaperWidthMm: 80);
 }

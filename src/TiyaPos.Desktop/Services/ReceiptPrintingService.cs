@@ -94,6 +94,12 @@ public sealed class ReceiptPrintingService(PosDatabase database)
         document.PrintController = new StandardPrintController();
         document.PrintPage += (_, e) =>
         {
+            var graphics = e.Graphics;
+            if (graphics is null)
+            {
+                e.HasMorePages = false;
+                return;
+            }
             var bounds = e.MarginBounds;
             using var bodyFont = new Font("Vazirmatn", 8.0f, FontStyle.Regular, GraphicsUnit.Point);
             using var titleFont = new Font("Vazirmatn", 10.0f, FontStyle.Bold, GraphicsUnit.Point);
@@ -104,7 +110,7 @@ public sealed class ReceiptPrintingService(PosDatabase database)
                 var isTitle = line == receipt.ReceiptTitle || line == receipt.StoreName;
                 var font = isTitle ? titleFont : bodyFont;
                 var lineHeight = isTitle ? 25f : 20f;
-                e.Graphics.DrawString(line, font, Brushes.Black, new RectangleF(0, y, bounds.Width, lineHeight), format);
+                graphics.DrawString(line, font, Brushes.Black, new RectangleF(0, y, bounds.Width, lineHeight), format);
                 y += lineHeight;
             }
             e.HasMorePages = false;
