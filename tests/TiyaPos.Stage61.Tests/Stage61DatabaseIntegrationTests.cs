@@ -2036,6 +2036,116 @@ public sealed class Stage61DatabaseIntegrationTests
         });
     }
 
+
+    [Fact]
+    public void Sales_rejects_unknown_payment_method_title_without_persisting_any_effects()
+    {
+        WithDatabase(database =>
+        {
+            var (_, customerId, shiftId) = CreateContext(database);
+            var variant = LoadVariant(database, 1);
+            var sales = new SalesService(database);
+            const string operationKey = "stage61-unknown-payment-title-no-effects";
+            var payments = new[] { new PaymentAllocation("روش پرداخت ثبت‌نشده", variant.SalePriceToman) };
+
+            Assert.Throws<InvalidOperationException>(() => sales.CommitSale(
+                [new CartLine { Variant = variant }], 0, payments, operationKey,
+                customerId, shiftId, "qa-stage61"));
+
+            Assert.Equal(0L, Scalar(database, $"SELECT COUNT(*) FROM sales WHERE operation_key='{operationKey}';"));
+            Assert.Equal(variant.StockQuantity, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1;"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE reference_type='sale';"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM sale_payments;"));
+        });
+    }
+
+    [Fact]
+    public void Sales_rejects_unknown_payment_method_id_without_persisting_any_effects()
+    {
+        WithDatabase(database =>
+        {
+            var (_, customerId, shiftId) = CreateContext(database);
+            var variant = LoadVariant(database, 1);
+            var sales = new SalesService(database);
+            const string operationKey = "stage61-unknown-payment-id-no-effects";
+            var payments = new[] { new PaymentAllocation("روش ناشناخته", variant.SalePriceToman, "unknown-method-id") };
+
+            Assert.Throws<InvalidOperationException>(() => sales.CommitSale(
+                [new CartLine { Variant = variant }], 0, payments, operationKey,
+                customerId, shiftId, "qa-stage61"));
+
+            Assert.Equal(0L, Scalar(database, $"SELECT COUNT(*) FROM sales WHERE operation_key='{operationKey}';"));
+            Assert.Equal(variant.StockQuantity, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1;"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE reference_type='sale';"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM sale_payments;"));
+        });
+    }
+
+    [Fact]
+    public void Sales_rejects_zero_payment_for_nonzero_sale_without_persisting_any_effects()
+    {
+        WithDatabase(database =>
+        {
+            var (_, customerId, shiftId) = CreateContext(database);
+            var variant = LoadVariant(database, 1);
+            var sales = new SalesService(database);
+            const string operationKey = "stage61-zero-payment-no-effects";
+            var payments = new[] { new PaymentAllocation("نقدی", 0, "cash") };
+
+            Assert.Throws<InvalidOperationException>(() => sales.CommitSale(
+                [new CartLine { Variant = variant }], 0, payments, operationKey,
+                customerId, shiftId, "qa-stage61"));
+
+            Assert.Equal(0L, Scalar(database, $"SELECT COUNT(*) FROM sales WHERE operation_key='{operationKey}';"));
+            Assert.Equal(variant.StockQuantity, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1;"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE reference_type='sale';"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM sale_payments;"));
+        });
+    }
+
+    [Fact]
+    public void Sales_rejects_blank_operation_key_without_persisting_any_effects()
+    {
+        WithDatabase(database =>
+        {
+            var (_, customerId, shiftId) = CreateContext(database);
+            var variant = LoadVariant(database, 1);
+            var sales = new SalesService(database);
+            var payments = new[] { new PaymentAllocation("نقدی", variant.SalePriceToman, "cash") };
+
+            Assert.Throws<InvalidOperationException>(() => sales.CommitSale(
+                [new CartLine { Variant = variant }], 0, payments, "   ",
+                customerId, shiftId, "qa-stage61"));
+
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM sales;"));
+            Assert.Equal(variant.StockQuantity, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1;"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE reference_type='sale';"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM sale_payments;"));
+        });
+    }
+
+    [Fact]
+    public void Sales_rejects_operation_key_longer_than_128_characters_without_persisting_any_effects()
+    {
+        WithDatabase(database =>
+        {
+            var (_, customerId, shiftId) = CreateContext(database);
+            var variant = LoadVariant(database, 1);
+            var sales = new SalesService(database);
+            var payments = new[] { new PaymentAllocation("نقدی", variant.SalePriceToman, "cash") };
+            var operationKey = new string('k', 129);
+
+            Assert.Throws<InvalidOperationException>(() => sales.CommitSale(
+                [new CartLine { Variant = variant }], 0, payments, operationKey,
+                customerId, shiftId, "qa-stage61"));
+
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM sales;"));
+            Assert.Equal(variant.StockQuantity, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1;"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE reference_type='sale';"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM sale_payments;"));
+        });
+    }
+
     private static (long UserId, long CustomerId, long ShiftId) CreateContext(PosDatabase database)
     {
         using var db = database.OpenConnection();
