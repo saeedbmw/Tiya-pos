@@ -226,7 +226,7 @@ public sealed class Stage61DatabaseIntegrationTests
             {
                 using var db = database.OpenConnection();
                 using var cmd = db.CreateCommand();
-                cmd.CommandText = "INSERT INTO shift_sessions(user_id,opened_by,opening_cash_toman) SELECT user_id,'qa-stage61',0 FROM shift_sessions WHERE id=$shift; SELECT last_insert_rowid();";
+                cmd.CommandText = "INSERT INTO shift_sessions(user_id,opened_by,opening_cash_toman,status,closed_by,closed_at) SELECT user_id,'qa-stage61',0,'closed','qa-stage61',CURRENT_TIMESTAMP FROM shift_sessions WHERE id=$shift; SELECT last_insert_rowid();";
                 cmd.Parameters.AddWithValue("$shift", shiftId);
                 replayShiftId = Convert.ToInt64(cmd.ExecuteScalar());
             }
