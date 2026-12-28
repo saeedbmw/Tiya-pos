@@ -149,6 +149,26 @@ public sealed class Stage61DatabaseIntegrationTests
     }
 
     [Fact]
+    public void Deactivating_unknown_payment_method_reports_not_found_even_when_only_one_method_is_active()
+    {
+        WithDatabase(database =>
+        {
+            CreateContext(database);
+            Execute(database, "UPDATE payment_methods SET is_active=0 WHERE method_id<>'cash';");
+            var manager = LoadSession(database, "qa-manager");
+            var registry = new PaymentMethodService(database);
+            var auditBefore = Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE entity_type='payment_method';");
+
+            var error = Assert.Throws<InvalidOperationException>(() =>
+                registry.SetActive("missing-payment-method", false, manager));
+
+            Assert.Equal("روش پرداخت پیدا نشد.", error.Message);
+            Assert.True(registry.GetAll().Single(x => x.MethodId == "cash").IsActive);
+            Assert.Equal(auditBefore, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE entity_type='payment_method';"));
+        });
+    }
+
+    [Fact]
     public void Mixed_provider_and_store_credit_payment_is_idempotent_and_keeps_ledgers_separate()
     {
         WithDatabase(database =>

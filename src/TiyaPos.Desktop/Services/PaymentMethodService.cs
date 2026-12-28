@@ -74,6 +74,14 @@ public sealed class PaymentMethodService(PosDatabase database)
     {
          using var db = _database.OpenConnection(); using var tx = db.BeginTransaction();
         var actorName = RequireManager(db, tx, actor);
+        using (var exists = db.CreateCommand())
+        {
+            exists.Transaction = tx;
+            exists.CommandText = "SELECT COUNT(*) FROM payment_methods WHERE method_id=$id";
+            exists.Parameters.AddWithValue("$id", methodId);
+            if (Convert.ToInt32(exists.ExecuteScalar()) != 1)
+                throw new InvalidOperationException("روش پرداخت پیدا نشد.");
+        }
         if (!active)
         {
             using var count = db.CreateCommand(); count.Transaction = tx;
