@@ -1,7 +1,5 @@
 using System.IO;
 using System.Reflection;
-using System.Runtime.InteropServices;
-using System.Windows.Interop;
 using System.Windows;
 using System.Windows.Threading;
 using System.Windows.Automation.Peers;
@@ -15,54 +13,6 @@ using TiyaPos.Services;
 
 internal static class Program
 {
-    private const uint InputKeyboard = 1;
-    private const uint KeyUp = 0x0002;
-    private const ushort VirtualKeySpace = 0x20;
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct MouseInput
-    {
-        public int Dx, Dy;
-        public uint MouseData, Flags, Time;
-        public IntPtr ExtraInfo;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct KeyboardInput
-    {
-        public ushort VirtualKey, ScanCode;
-        public uint Flags, Time;
-        public IntPtr ExtraInfo;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct HardwareInput
-    {
-        public uint Message;
-        public ushort ParameterLow, ParameterHigh;
-    }
-
-    [StructLayout(LayoutKind.Explicit)]
-    private struct InputUnion
-    {
-        [FieldOffset(0)] public MouseInput Mouse;
-        [FieldOffset(0)] public KeyboardInput Keyboard;
-        [FieldOffset(0)] public HardwareInput Hardware;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct NativeInput
-    {
-        public uint Type;
-        public InputUnion Data;
-    }
-
-    [DllImport("user32.dll", SetLastError = true)]
-    private static extern uint SendInput(uint inputCount, NativeInput[] inputs, int inputSize);
-
-    [DllImport("user32.dll")]
-    private static extern bool SetForegroundWindow(IntPtr windowHandle);
-
     [STAThread]
     private static int Main()
     {
@@ -92,7 +42,7 @@ internal static class Program
             Pass(3, "A manager-created seller account authenticates with the seller role.");
 
             SetAppProperty(nameof(App.CurrentUser), manager);
-            RunMainWindowSmoke(application, "TIYA POS | مدیریت و فروش", window =>
+            RunMainWindowSmoke(application, "TIYA POS | مدیریت و فروش", (window, automation) =>
             {
                 RequireVisible(window, "InventoryButton");
                 RequireVisible(window, "UserManagementButton");
@@ -101,11 +51,21 @@ internal static class Program
                 RequireVisible(window, "BackupButton");
                 RequireNamed(window, "انتخاب کالا");
                 RequireNamed(window, "سبد خرید");
+                OpenAndVerifyManagerDialog(automation, window, "InventoryButton", "TIYA POS | کالا و انبار", "InventoryGrid");
+                OpenAndVerifyManagerDialog(automation, window, "UserManagementButton", "مدیریت کاربران", "UsersGrid");
+                OpenAndVerifyManagerDialog(automation, window, "ReportsButton", "گزارش‌ها و هزینه‌ها | TIYA POS", "TopProductsGrid");
+                OpenAndVerifyManagerDialog(automation, window, "StoreSettingsButton", "تنظیمات فروشگاه", "PaymentMethodsGrid");
+                OpenAndVerifyManagerDialog(automation, window, "BackupButton", "پشتیبان‌گیری و بازیابی", "BackupGrid");
             });
-            Pass(2, "Manager main sales window opens; inventory, users, reports, settings and backup controls are visible.");
+            Pass(2, "Manager main sales window opens and exposes manager-only navigation.");
+            Pass(6, "Inventory dialog opens and exposes InventoryGrid.");
+            Pass(7, "User management dialog opens and exposes UsersGrid.");
+            Pass(8, "Reports dialog opens and exposes TopProductsGrid.");
+            Pass(9, "Store settings dialog opens and exposes PaymentMethodsGrid.");
+            Pass(10, "Backup dialog opens and exposes BackupGrid.");
 
             SetAppProperty(nameof(App.CurrentUser), sellerLogin.Session);
-            RunMainWindowSmoke(application, "TIYA POS | فروشنده", window =>
+            RunMainWindowSmoke(application, "TIYA POS | فروشنده", (window, _) =>
             {
                 RequireAbsent(window, "InventoryButton");
                 RequireAbsent(window, "UserManagementButton");
@@ -129,7 +89,7 @@ internal static class Program
             Pass(4, "Seller main sales window opens while manager-only controls are hidden.");
             Pass(5, "Seller-visible WPF text contains no purchase-price, profit or loss labels.");
 
-            Console.WriteLine("SUMMARY | 5/5 Stage61 WPF role and bootstrap checks passed.");
+            Console.WriteLine("SUMMARY | 10/10 Stage61 WPF bootstrap, role and manager-navigation checks passed.");
             Console.WriteLine("SCOPE | Real Windows UI Automation of bootstrap, manager sales shell, seller sales shell and role-based navigation. No printer or physical payment terminal connected.");
             return 0;
         }
@@ -152,14 +112,12 @@ internal static class Program
         Exception? failure = null;
         Task<bool>? automationTask = null;
         var credentialsPrepared = false;
-        var submitDispatched = false;
-        DateTime submitAt = DateTime.MinValue;
+        var submitAt = DateTime.MinValue;
         var deadline = DateTime.UtcNow.AddSeconds(35);
 
-        // UI Automation is isolated on a worker and is used only to discover and
-        // validate the real production controls. The actual routed Click event
-        // is raised on the WPF STA dispatcher, never through cross-thread Invoke
-        // or synthetic keyboard input.
+        // Populate WPF-owned fields on the STA dispatcher, but perform the
+        // actual InvokePattern request from a separate UIA worker. This keeps
+        // the WPF message pump free to process the routed production Click.
         var automationTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
         var watchdog = new DispatcherTimer { Interval = TimeSpan.FromSeconds(45) };
         automationTimer.Tick += (_, _) =>
@@ -189,6 +147,7 @@ internal static class Program
                         throw new InvalidOperationException("Bootstrap password fields did not retain matching test credentials.");
 
                     credentialsPrepared = true;
+                    submitAt = DateTime.UtcNow;
                     Trace("INFO | Bootstrap credentials populated on the WPF STA dispatcher.");
                     automationTask = Task.Run(() =>
                     {
@@ -197,58 +156,39 @@ internal static class Program
                         var submit = RequireDescendant(window, "SubmitButton");
                         if (!submit.IsEnabled || submit.IsOffscreen)
                             throw new InvalidOperationException("Bootstrap submit control is disabled or off-screen in Windows UI Automation.");
+                        Trace("INFO | UIA worker invoking the production bootstrap button through InvokePattern.");
+                        submit.AsButton().Invoke();
+                        Trace("INFO | UIA InvokePattern returned from the production bootstrap button.");
                         return true;
                     });
                     return;
                 }
 
-                if (!submitDispatched && automationTask is { IsCompleted: true })
+                if (automationTask is { IsCompleted: true })
                 {
                     if (automationTask.IsFaulted)
                         throw automationTask.Exception?.GetBaseException()
-                            ?? new InvalidOperationException("Windows UI Automation could not validate the bootstrap submit control.");
+                            ?? new InvalidOperationException("Windows UI Automation could not invoke the bootstrap submit control.");
                     if (automationTask.IsCanceled)
                         throw new OperationCanceledException("Windows UI Automation was cancelled before bootstrap submission.");
+                }
 
-                    var submit = (System.Windows.Controls.Button?)login.FindName("SubmitButton")
-                        ?? throw new InvalidOperationException("SubmitButton was not found in the WPF namescope.");
-                    if (!submit.IsEnabled)
-                        throw new InvalidOperationException("The production bootstrap submit button is disabled.");
-
-                    submitDispatched = true;
-                    submitAt = DateTime.UtcNow;
-                    // Focus is not a prerequisite for WPF's InvokePattern. Hosted
-                    // Windows runners can report Focus() == false for an otherwise
-                    // enabled, visible modal button; do not block the real command
-                    // path on keyboard-focus acquisition.
-                    Trace("INFO | Bootstrap submit control validated; invoking without requiring keyboard focus.");
-
-                    // Invoke through WPF's native AutomationPeer so ButtonBase.OnClick,
-                    // command routing and the XAML Click handler follow the same path
-                    // as an actual UI Automation InvokePattern request.
-                    var peer = new ButtonAutomationPeer(submit);
-                    var invoke = peer.GetPattern(PatternInterface.Invoke) as IInvokeProvider
-                        ?? throw new InvalidOperationException("WPF did not expose InvokePattern for the bootstrap submit button.");
-                    invoke.Invoke();
-                    Trace("INFO | UIA verified the production control; WPF ButtonAutomationPeer invoked the real button on its owning STA dispatcher.");
+                if (login.DialogResult == true)
+                {
+                    automationTimer.Stop();
+                    watchdog.Stop();
+                    Trace("PASS | Bootstrap dialog completed with DialogResult=true.");
                     return;
                 }
 
-                if (submitDispatched)
+                if (DateTime.UtcNow - submitAt > TimeSpan.FromSeconds(12))
                 {
-                    if (login.DialogResult == true)
-                    {
-                        automationTimer.Stop();
-                        watchdog.Stop();
-                        Trace("PASS | Bootstrap dialog completed with DialogResult=true.");
-                        return;
-                    }
-
                     var message = ((System.Windows.Controls.TextBlock?)login.FindName("MessageText"))?.Text;
-                    if (DateTime.UtcNow - submitAt > TimeSpan.FromSeconds(10))
-                        throw new TimeoutException(
-                            "Production bootstrap Click handler did not authenticate within 10 seconds: " +
-                            (string.IsNullOrWhiteSpace(message) ? "no validation message" : message));
+                    var state = automationTask is { IsCompleted: false }
+                        ? "UIA InvokePattern did not return."
+                        : "The production Click handler did not authenticate.";
+                    throw new TimeoutException(state + " " +
+                        (string.IsNullOrWhiteSpace(message) ? "No validation message was displayed." : message));
                 }
             }
             catch (Exception ex)
@@ -289,7 +229,7 @@ internal static class Program
         return login.AuthenticatedSession;
     }
 
-    private static void RunMainWindowSmoke(Application app, string expectedTitle, Action<AutomationElement> assertions)
+    private static void RunMainWindowSmoke(Application app, string expectedTitle, Action<AutomationElement, UIA3Automation> assertions)
     {
         Trace("INFO | Constructing MainWindow for " + expectedTitle);
         var window = new MainWindow();
@@ -301,7 +241,7 @@ internal static class Program
             {
                 using var automation = new UIA3Automation();
                 var ui = WaitForWindow(automation, expectedTitle, TimeSpan.FromSeconds(20));
-                assertions(ui);
+                assertions(ui, automation);
                 Trace("PASS | UIA assertions completed for " + expectedTitle);
             }
             catch (Exception ex)
@@ -325,32 +265,27 @@ internal static class Program
         if (failure is not null) throw new InvalidOperationException("MainWindow UI Automation failed for " + expectedTitle, failure);
     }
 
-    private static void SendSpaceKey()
+    private static void OpenAndVerifyManagerDialog(
+        UIA3Automation automation,
+        AutomationElement mainWindow,
+        string buttonAutomationId,
+        string dialogTitle,
+        string requiredControlId)
     {
-        var inputs = new[]
-        {
-            new NativeInput
-            {
-                Type = InputKeyboard,
-                Data = new InputUnion
-                {
-                    Keyboard = new KeyboardInput { VirtualKey = VirtualKeySpace }
-                }
-            },
-            new NativeInput
-            {
-                Type = InputKeyboard,
-                Data = new InputUnion
-                {
-                    Keyboard = new KeyboardInput { VirtualKey = VirtualKeySpace, Flags = KeyUp }
-                }
-            }
-        };
+        var button = RequireDescendant(mainWindow, buttonAutomationId);
+        if (!button.IsEnabled || button.IsOffscreen)
+            throw new InvalidOperationException("Manager navigation button is unavailable: " + buttonAutomationId);
 
-        var sent = SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<NativeInput>());
-        if (sent != inputs.Length)
-            throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error(),
-                "Windows SendInput did not deliver the complete Space key press.");
+        Trace("INFO | Opening manager dialog through UIA: " + dialogTitle);
+        button.AsButton().Invoke();
+        var dialog = WaitForWindow(automation, dialogTitle, TimeSpan.FromSeconds(15));
+        var control = RequireDescendant(dialog, requiredControlId);
+        if (control.IsOffscreen)
+            throw new InvalidOperationException("Required manager dialog control is off-screen: " + requiredControlId);
+
+        dialog.AsWindow().Close();
+        Thread.Sleep(150);
+        Trace("PASS | Opened, verified and closed manager dialog: " + dialogTitle);
     }
 
     private static AutomationElement WaitForWindow(UIA3Automation automation, string title, TimeSpan timeout)
