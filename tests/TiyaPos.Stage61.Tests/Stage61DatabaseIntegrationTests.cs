@@ -2150,6 +2150,108 @@ public sealed class Stage61DatabaseIntegrationTests
         });
     }
 
+
+    [Fact]
+    public void Payment_method_cannot_deactivate_the_last_active_method_without_audit_side_effects()
+    {
+        WithDatabase(database =>
+        {
+            CreateContext(database);
+            Execute(database, "UPDATE payment_methods SET is_active=0 WHERE method_id<>'cash';");
+            var manager = LoadSession(database, "qa-manager");
+            var registry = new PaymentMethodService(database);
+            var auditBefore = Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE entity_type='payment_method';");
+
+            var error = Assert.Throws<InvalidOperationException>(() =>
+                registry.SetActive("cash", false, manager));
+
+            Assert.Equal("حداقل یک روش پرداخت باید فعال باقی بماند.", error.Message);
+            Assert.True(registry.GetAll().Single(x => x.MethodId == "cash").IsActive);
+            Assert.Single(registry.GetActive());
+            Assert.Equal(auditBefore, Scalar(database,
+                "SELECT COUNT(*) FROM audit_log WHERE entity_type='payment_method';"));
+        });
+    }
+
+    [Fact]
+    public void Payment_method_move_rejects_invalid_direction_without_mutation_or_audit()
+    {
+        WithDatabase(database =>
+        {
+            CreateContext(database);
+            var manager = LoadSession(database, "qa-manager");
+            var registry = new PaymentMethodService(database);
+            var before = registry.GetAll().Select(x => x.MethodId).ToArray();
+            var auditBefore = Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE entity_type='payment_method';");
+
+            Assert.Throws<ArgumentOutOfRangeException>(() =>
+                registry.Move("cash", 0, manager));
+            Assert.Throws<ArgumentOutOfRangeException>(() =>
+                registry.Move("cash", 2, manager));
+
+            Assert.Equal(before, registry.GetAll().Select(x => x.MethodId).ToArray());
+            Assert.Equal(auditBefore, Scalar(database,
+                "SELECT COUNT(*) FROM audit_log WHERE entity_type='payment_method';"));
+        });
+    }
+
+    [Fact]
+    public void Payment_method_resolution_prefers_stable_id_after_title_change()
+    {
+        WithDatabase(database =>
+        {
+            CreateContext(database);
+            var manager = LoadSession(database, "qa-manager");
+            var registry = new PaymentMethodService(database);
+            var provider = registry.AddProviderCreditMethod("عنوان اولیه ارائه‌دهنده", manager);
+            registry.Rename(provider.MethodId, "عنوان جدید ارائه‌دهنده", manager);
+
+            var resolved = registry.Resolve(new PaymentAllocation(
+                "عنوان قدیمی ارائه‌دهنده", 100, provider.MethodId));
+
+            Assert.Equal(provider.MethodId, resolved.MethodId);
+            Assert.Equal("عنوان جدید ارائه‌دهنده", resolved.Title);
+            Assert.Equal("provider_credit", resolved.MethodGroup);
+        });
+    }
+
+    [Fact]
+    public void Payment_method_resolution_by_title_trims_whitespace_and_ignores_case()
+    {
+        WithDatabase(database =>
+        {
+            CreateContext(database);
+            var manager = LoadSession(database, "qa-manager");
+            var registry = new PaymentMethodService(database);
+            var provider = registry.AddProviderCreditMethod("Provider Lookup Alpha", manager);
+
+            var resolved = registry.Resolve(new PaymentAllocation(
+                "  PROVIDER LOOKUP ALPHA  ", 100, null));
+
+            Assert.Equal(provider.MethodId, resolved.MethodId);
+            Assert.Equal(provider.Title, resolved.Title);
+        });
+    }
+
+    [Fact]
+    public void Payment_method_get_active_excludes_disabled_methods_but_get_all_retains_them()
+    {
+        WithDatabase(database =>
+        {
+            CreateContext(database);
+            var manager = LoadSession(database, "qa-manager");
+            var registry = new PaymentMethodService(database);
+            var provider = registry.AddProviderCreditMethod("روش اعتباری غیرفعال", manager);
+
+            registry.SetActive(provider.MethodId, false, manager);
+
+            Assert.DoesNotContain(registry.GetActive(), x => x.MethodId == provider.MethodId);
+            var persisted = Assert.Single(registry.GetAll(), x => x.MethodId == provider.MethodId);
+            Assert.False(persisted.IsActive);
+            Assert.Equal("provider_credit", persisted.MethodGroup);
+        });
+    }
+
     private static long Scalar(PosDatabase database, string sql)
     {
         using var db = database.OpenConnection();
