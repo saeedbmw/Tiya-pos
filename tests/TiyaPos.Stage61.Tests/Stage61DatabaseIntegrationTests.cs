@@ -2042,6 +2042,114 @@ public sealed class Stage61DatabaseIntegrationTests
         });
     }
 
+
+    [Fact]
+    public void Customer_save_upsert_preserves_existing_deposit_and_ledger_history()
+    {
+        WithDatabase(database =>
+        {
+            var (_, customerId, _) = CreateContext(database);
+            var manager = LoadSession(database, "qa-manager");
+            var service = new CustomerService(database);
+            service.AddDeposit(customerId, 725, "سابقه مالی", "stage61-save-preserve-finance", manager);
+
+            var savedId = service.Save("09000000061", "نام به‌روزشده", "یادداشت جدید");
+
+            Assert.Equal(customerId, savedId);
+            var customer = Assert.Single(service.Search("09000000061"));
+            Assert.Equal("نام به‌روزشده", customer.FullName);
+            Assert.Equal("یادداشت جدید", customer.Note);
+            Assert.Equal(725L, customer.DepositToman);
+            Assert.Equal(1L, Scalar(database,
+                "SELECT COUNT(*) FROM customer_ledger WHERE customer_id=" + customerId + " AND entry_type='deposit';"));
+            Assert.Equal(1L, Scalar(database,
+                "SELECT COUNT(*) FROM customer_operations WHERE customer_id=" + customerId + ";"));
+            Assert.Equal(1L, Scalar(database,
+                "SELECT COUNT(*) FROM audit_log WHERE entity_type='customer' AND action='customer.deposit';"));
+        });
+    }
+
+    [Fact]
+    public void Customer_search_reports_net_debt_and_deposit_balance_independently()
+    {
+        WithDatabase(database =>
+        {
+            var (_, customerId, shiftId) = CreateContext(database);
+            var manager = LoadSession(database, "qa-manager");
+            var variant = LoadVariant(database, 1);
+            new SalesService(database).CommitSale(
+                [new CartLine { Variant = variant }], 0,
+                [new PaymentAllocation("نسیه", variant.SalePriceToman, "store_credit")],
+                "stage61-search-financial-balances-sale", customerId, shiftId, "qa-stage61");
+
+            var service = new CustomerService(database);
+            service.ReceiveDebtPayment(customerId, 10, "نقدی", "پرداخت جزئی",
+                "stage61-search-financial-balances-payment", manager);
+            service.AddDeposit(customerId, 325, "بیعانه", "stage61-search-financial-balances-deposit", manager);
+
+            var customer = Assert.Single(service.Search("09000000061"));
+            Assert.Equal(variant.SalePriceToman - 10, customer.BalanceToman);
+            Assert.Equal(325L, customer.DepositToman);
+        });
+    }
+
+    [Fact]
+    public void Customer_search_trims_query_whitespace_before_matching()
+    {
+        WithDatabase(database =>
+        {
+            var (_, customerId, _) = CreateContext(database);
+            var service = new CustomerService(database);
+
+            var matches = service.Search("  QA Stage61 Customer  ");
+
+            var customer = Assert.Single(matches);
+            Assert.Equal(customerId, customer.Id);
+            Assert.Equal("QA Stage61 Customer", customer.FullName);
+        });
+    }
+
+    [Fact]
+    public void Customer_statement_for_unknown_customer_returns_no_entries()
+    {
+        WithDatabase(database =>
+        {
+            var service = new CustomerService(database);
+
+            Assert.Empty(service.GetStatement(long.MaxValue));
+        });
+    }
+
+    [Fact]
+    public void Customer_financial_note_accepts_500_characters_and_rejects_501_without_side_effects()
+    {
+        WithDatabase(database =>
+        {
+            var (_, customerId, _) = CreateContext(database);
+            var manager = LoadSession(database, "qa-manager");
+            var service = new CustomerService(database);
+            var acceptedNote = new string('ن', 500);
+            var rejectedNote = new string('ن', 501);
+
+            service.AddDeposit(customerId, 450, acceptedNote,
+                "stage61-note-length-500", manager);
+            Assert.Throws<InvalidOperationException>(() =>
+                service.AddDeposit(customerId, 450, rejectedNote,
+                    "stage61-note-length-501", manager));
+
+            Assert.Equal(450L, Scalar(database,
+                "SELECT deposit_balance_toman FROM customers WHERE id=" + customerId + ";"));
+            Assert.Equal(1L, Scalar(database,
+                "SELECT COUNT(*) FROM customer_operations WHERE customer_id=" + customerId + ";"));
+            Assert.Equal(1L, Scalar(database,
+                "SELECT COUNT(*) FROM customer_ledger WHERE customer_id=" + customerId + " AND entry_type='deposit';"));
+            Assert.Equal(1L, Scalar(database,
+                "SELECT COUNT(*) FROM audit_log WHERE entity_type='customer' AND action='customer.deposit';"));
+            Assert.Contains(acceptedNote, ScalarText(database,
+                "SELECT note FROM customer_ledger WHERE customer_id=" + customerId + " AND entry_type='deposit';"));
+        });
+    }
+
     private static long Scalar(PosDatabase database, string sql)
     {
         using var db = database.OpenConnection();
