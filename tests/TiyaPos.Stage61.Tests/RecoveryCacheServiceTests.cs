@@ -245,6 +245,149 @@ public sealed class RecoveryCacheServiceTests
         });
     }
 
+    [Fact]
+    public void TryReserve_rejects_blank_cache_key_without_writing()
+    {
+        WithDatabase(database =>
+        {
+            var service = new RecoveryCacheService(database);
+            Assert.Throws<ArgumentException>(() => service.TryReserve("  ", "sale", new { Value = 1 }));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM recovery_cache"));
+        });
+    }
+
+    [Fact]
+    public void TryReserve_rejects_blank_operation_type_without_writing()
+    {
+        WithDatabase(database =>
+        {
+            var service = new RecoveryCacheService(database);
+            Assert.Throws<ArgumentException>(() => service.TryReserve("sale:active", "  ", new { Value = 1 }));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM recovery_cache"));
+        });
+    }
+
+    [Fact]
+    public void TryReserve_keeps_distinct_cache_keys_independent()
+    {
+        WithDatabase(database =>
+        {
+            var service = new RecoveryCacheService(database);
+            Assert.True(service.TryReserve("sale:one", "sale", new { Invoice = "ONE" }));
+            Assert.True(service.TryReserve("sale:two", "sale", new { Invoice = "TWO" }));
+            Assert.Equal(2L, Scalar(database, "SELECT COUNT(*) FROM recovery_cache"));
+            Assert.Contains("ONE", service.Get("sale:one")!.PayloadJson, StringComparison.Ordinal);
+            Assert.Contains("TWO", service.Get("sale:two")!.PayloadJson, StringComparison.Ordinal);
+        });
+    }
+
+    [Fact]
+    public void TryReserve_does_not_replace_existing_snapshot_even_when_payload_is_identical()
+    {
+        WithDatabase(database =>
+        {
+            var service = new RecoveryCacheService(database);
+            var payload = new RecoveryPayload("INV-RES-REPLAY", 1, 1500);
+            Assert.True(service.TryReserve("sale:replay", "sale", payload));
+            Assert.False(service.TryReserve("sale:replay", "sale", payload));
+            Assert.Single(service.ListPending());
+            Assert.Equal(payload, service.Deserialize<RecoveryPayload>(service.Get("sale:replay")!));
+        });
+    }
+
+    [Fact]
+    public void Save_updates_snapshot_created_by_reservation_for_checkpointing()
+    {
+        WithDatabase(database =>
+        {
+            var service = new RecoveryCacheService(database);
+            service.TryReserve("sale:checkpoint", "sale", new RecoveryPayload("INV-BEFORE", 1, 1000));
+            var checkpoint = new RecoveryPayload("INV-AFTER", 2, 2400);
+
+            service.Save("sale:checkpoint", "sale", checkpoint);
+
+            Assert.Equal(checkpoint, service.Deserialize<RecoveryPayload>(service.Get("sale:checkpoint")!));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM recovery_cache"));
+        });
+    }
+
+    [Fact]
+    public void TryReserve_persists_null_payload_as_json_null()
+    {
+        WithDatabase(database =>
+        {
+            var service = new RecoveryCacheService(database);
+            Assert.True(service.TryReserve<string?>("sale:null-reserve", "sale", null));
+            var snapshot = Assert.IsType<RecoverySnapshot>(service.Get("sale:null-reserve"));
+            Assert.Equal("null", snapshot.PayloadJson);
+            Assert.Null(service.Deserialize<string?>(snapshot));
+        });
+    }
+
+    [Fact]
+    public void Save_persists_null_payload_as_json_null()
+    {
+        WithDatabase(database =>
+        {
+            var service = new RecoveryCacheService(database);
+            service.Save<string?>("sale:null-save", "sale", null);
+            var snapshot = Assert.IsType<RecoverySnapshot>(service.Get("sale:null-save"));
+            Assert.Equal("null", snapshot.PayloadJson);
+            Assert.Null(service.Deserialize<string?>(snapshot));
+        });
+    }
+
+    [Fact]
+    public void ClearIfMatches_rejects_changed_payload_without_deleting_snapshot()
+    {
+        WithDatabase(database =>
+        {
+            var service = new RecoveryCacheService(database);
+            var saved = new RecoveryPayload("INV-EXACT", 1, 1000);
+            service.Save("sale:exact", "sale", saved);
+
+            Assert.False(service.ClearIfMatches("sale:exact", "sale",
+                new RecoveryPayload("INV-EXACT", 2, 1000)));
+            Assert.Equal(saved, service.Deserialize<RecoveryPayload>(service.Get("sale:exact")!));
+        });
+    }
+
+    [Fact]
+    public void ClearIfMatches_returns_false_for_missing_cache_key()
+    {
+        WithDatabase(database =>
+        {
+            var service = new RecoveryCacheService(database);
+            Assert.False(service.ClearIfMatches("missing:key", "sale", new { Value = 1 }));
+            Assert.Empty(service.ListPending());
+        });
+    }
+
+    [Fact]
+    public void Clear_is_idempotent_for_missing_cache_key()
+    {
+        WithDatabase(database =>
+        {
+            var service = new RecoveryCacheService(database);
+            service.Clear("missing:key");
+            service.Clear("missing:key");
+            Assert.Empty(service.ListPending());
+        });
+    }
+
+    [Fact]
+    public void Checkpoint_interval_can_be_configured()
+    {
+        WithDatabase(database =>
+        {
+            var service = new RecoveryCacheService(database)
+            {
+                CheckpointInterval = TimeSpan.FromMinutes(2)
+            };
+            Assert.Equal(TimeSpan.FromMinutes(2), service.CheckpointInterval);
+        });
+    }
+
     private sealed record RecoveryPayload(string InvoiceNumber, int Quantity, long TotalToman);
 
     private static void WithDatabase(Action<PosDatabase> action)

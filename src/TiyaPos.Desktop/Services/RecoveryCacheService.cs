@@ -25,6 +25,8 @@ public sealed class RecoveryCacheService(PosDatabase database)
     // Reserve an empty slot atomically; never overwrite an unresolved financial operation.
     public bool TryReserve<T>(string cacheKey, string operationType, T payload)
     {
+        if (string.IsNullOrWhiteSpace(cacheKey) || string.IsNullOrWhiteSpace(operationType))
+            throw new ArgumentException("شناسه و نوع عملیات بازیابی الزامی است.");
         using var db = database.OpenConnection(); using var cmd = db.CreateCommand();
         cmd.CommandText = "INSERT INTO recovery_cache(cache_key,operation_type,payload_json,updated_at) VALUES($k,$t,$p,CURRENT_TIMESTAMP) ON CONFLICT(cache_key) DO NOTHING";
         cmd.Parameters.AddWithValue("$k", cacheKey); cmd.Parameters.AddWithValue("$t", operationType); cmd.Parameters.AddWithValue("$p", JsonSerializer.Serialize(payload));
