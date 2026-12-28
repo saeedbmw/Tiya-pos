@@ -95,8 +95,15 @@ public sealed class Stage61DatabaseIntegrationTests
             registry.Rename(provider.MethodId, "عنوان مدیر", managerSession);
             registry.SetActive(provider.MethodId, false, managerSession);
             registry.SetActive(provider.MethodId, true, managerSession);
+            var orderBeforeMove = registry.GetAll().Select(x => x.MethodId).ToArray();
+            var providerIndexBeforeMove = Array.IndexOf(orderBeforeMove, provider.MethodId);
+            Assert.True(providerIndexBeforeMove > 0);
+
             registry.Move(provider.MethodId, -1, managerSession);
 
+            var orderAfterMove = registry.GetAll().Select(x => x.MethodId).ToArray();
+            Assert.Equal(providerIndexBeforeMove - 1, Array.IndexOf(orderAfterMove, provider.MethodId));
+            Assert.Equal(orderBeforeMove[providerIndexBeforeMove - 1], orderAfterMove[providerIndexBeforeMove]);
             Assert.Equal("عنوان مدیر", registry.GetAll().Single(x => x.MethodId == provider.MethodId).Title);
             Assert.Equal(5L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE entity_type='payment_method';"));
             Execute(database, "UPDATE app_users SET is_active=0 WHERE username='qa-manager';");
