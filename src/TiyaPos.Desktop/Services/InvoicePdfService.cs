@@ -25,21 +25,19 @@ public sealed class InvoicePdfService(PosDatabase database)
         using var header = db.CreateCommand();
         header.CommandText = """
             SELECT s.invoice_number, s.created_at, s.subtotal_toman, s.discount_toman,
-                   s.total_toman, COALESCE(c.full_name,''), COALESCE(c.mobile,''), s.payment_method
+                   s.total_toman, COALESCE(c.full_name,''), COALESCE(c.mobile,'')
             FROM sales s LEFT JOIN customers c ON c.id=s.customer_id
             WHERE s.invoice_number=$invoice
             """;
         header.Parameters.AddWithValue("$invoice", invoiceNumber);
         string number, createdAt, customerName, customerMobile;
         long subtotal, discount, total;
-        string paymentHeader;
         using (var reader = header.ExecuteReader())
         {
             if (!reader.Read()) throw new KeyNotFoundException($"فاکتور «{invoiceNumber}» پیدا نشد.");
             number = reader.GetString(0); createdAt = reader.GetString(1);
             subtotal = reader.GetInt64(2); discount = reader.GetInt64(3); total = reader.GetInt64(4);
             customerName = reader.GetString(5); customerMobile = reader.GetString(6);
-            paymentHeader = reader.GetString(7);
         }
 
         var lines = new List<InvoiceLineDocument>();
@@ -69,10 +67,8 @@ public sealed class InvoicePdfService(PosDatabase database)
                 ORDER BY id
                 """;
             command.Parameters.AddWithValue("$invoice", number);
-            var headerMethods = paymentHeader.Split('+', StringSplitOptions.RemoveEmptyEntries);
             var configuredNames = new StoreSettingsService(_database).Load().CreditPaymentMethods
                 .ToDictionary(x => x.Key, x => x.Name, StringComparer.Ordinal);
-            var paymentIndex = 0;
             using var reader = command.ExecuteReader();
             while (reader.Read())
             {
@@ -80,13 +76,13 @@ public sealed class InvoicePdfService(PosDatabase database)
                 var amount = reader.GetInt64(1);
                 var providerKey = reader.IsDBNull(2) ? null : reader.GetString(2);
                 var providerName = reader.IsDBNull(3) ? null : reader.GetString(3);
-                var headerMethod = paymentIndex < headerMethods.Length ? headerMethods[paymentIndex] : null;
-                paymentIndex++;
-                if (headerMethod is not null && headerMethod.StartsWith("اعتباری:", StringComparison.Ordinal))
-                    method = headerMethod["اعتباری:".Length..];
-                else if (providerKey is not null)
+
+                // Provider identity belongs to each payment row. The sale header is a
+                // canonical, sorted summary and must never be positionally joined to payment rows.
+                if (providerKey is not null)
                     method = !string.IsNullOrWhiteSpace(providerName) ? providerName :
                         configuredNames.TryGetValue(providerKey, out var configuredName) ? configuredName : providerKey;
+
                 payments.Add(new InvoicePaymentDocument(method, amount));
             }
         }
