@@ -22,7 +22,6 @@ internal static class Program
         {
             Trace("START | Stage61 WPF role automation");
             var application = new App { ShutdownMode = ShutdownMode.OnExplicitShutdown };
-            application.InitializeComponent();
             var database = new PosDatabase();
             database.Initialize();
             var auth = new AuthService(database);
@@ -32,6 +31,9 @@ internal static class Program
             Trace("PASS | Isolated SQLite database and WPF application initialized");
 
             var manager = RunBootstrapLogin(auth);
+            // Match the proven Stage60 bootstrap environment: load application resources
+            // only after the modal login has completed, before constructing MainWindow.
+            application.InitializeComponent();
             Pass(1, "Initial manager can be created and authenticated through the real WPF bootstrap dialog.");
 
             auth.CreateSeller(manager, "stage61seller", "Stage61 Seller", "Stage61Seller!2026");
