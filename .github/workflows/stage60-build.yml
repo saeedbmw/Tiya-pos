@@ -59,8 +59,8 @@ jobs:
       - name: Run dynamic payment integration tests
         shell: pwsh
         run: |
-          dotnet test tests/TiyaPos.Payments.Tests/TiyaPos.Payments.Tests.csproj --configuration Release --logger \"console;verbosity=normal\"
-          if ($LASTEXITCODE -ne 0) { throw \"Payment integration tests failed\" }
+          dotnet test tests/TiyaPos.Payments.Tests/TiyaPos.Payments.Tests.csproj --configuration Release --logger "console;verbosity=normal"
+          if ($LASTEXITCODE -ne 0) { throw "Payment integration tests failed" }
       - name: Publish verification summary
         if: always()
         shell: pwsh
