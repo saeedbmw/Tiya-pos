@@ -112,6 +112,7 @@ public sealed class Stage61DatabaseIntegrationTests
         WithDatabase(database =>
         {
             var (userId, customerId, shiftId) = CreateContext(database);
+            var managerSession = LoadSession(database, "qa-manager");
             var methods = new PaymentMethodService(database);
             var provider = methods.AddProviderCreditMethod("دیجی‌پی آزمون", managerSession);
             var variant = LoadVariant(database, 1);
@@ -190,6 +191,7 @@ public sealed class Stage61DatabaseIntegrationTests
         WithDatabase(database =>
         {
             var (_, customerId, shiftId) = CreateContext(database);
+            var managerSession = LoadSession(database, "qa-manager");
             var registry = new PaymentMethodService(database);
             var firstProvider = registry.AddProviderCreditMethod("دیجی‌پی ترکیبی", managerSession);
             var secondProvider = registry.AddProviderCreditMethod("اسنپ‌پی ترکیبی", managerSession);
@@ -278,6 +280,7 @@ public sealed class Stage61DatabaseIntegrationTests
         WithDatabase(database =>
         {
             var (_, _, shiftId) = CreateContext(database);
+            var managerSession = LoadSession(database, "qa-manager");
             var registry = new PaymentMethodService(database);
             var provider = registry.AddProviderCreditMethod("اسنپ‌پی آزمون", managerSession);
             registry.SetActive(provider.MethodId, false, managerSession);
@@ -301,6 +304,7 @@ public sealed class Stage61DatabaseIntegrationTests
         WithDatabase(database =>
         {
             var (_, customerId, shiftId) = CreateContext(database);
+            var managerSession = LoadSession(database, "qa-manager");
             var registry = new PaymentMethodService(database);
             var first = registry.AddProviderCreditMethod("دیجی‌پی گزارش", managerSession);
             var second = registry.AddProviderCreditMethod("اسنپ‌پی گزارش", managerSession);
