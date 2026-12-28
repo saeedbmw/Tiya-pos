@@ -317,6 +317,36 @@ public sealed class Stage61DatabaseIntegrationTests
     }
 
     [Fact]
+    public void Financial_summary_rejects_cost_and_inventory_multiplication_overflow()
+    {
+        WithDatabase(database =>
+        {
+            CreateContext(database);
+            var manager = LoadSession(database, "qa-manager");
+            var reports = new ReportsService(database);
+            var today = DateOnly.FromDateTime(DateTime.UtcNow);
+
+            Execute(database, "UPDATE variants SET purchase_price_toman=9223372036854775807,stock_quantity=2 WHERE id=1;");
+            var inventoryError = Assert.Throws<InvalidOperationException>(() =>
+                reports.GetSummary(today, today, manager));
+            Assert.Contains("بهای تمام‌شده یا ارزش موجودی", inventoryError.Message, StringComparison.Ordinal);
+
+            Execute(database, """
+                UPDATE variants SET stock_quantity=0 WHERE id=1;
+                INSERT INTO sales(operation_key,invoice_number,subtotal_toman,discount_toman,total_toman,payment_method,received_toman)
+                VALUES ('report-cost-product-overflow','RPT-COST-PRODUCT-OVERFLOW',2,0,2,'نقدی',2);
+                INSERT INTO sale_lines(sale_id,variant_id,product_name_snapshot,barcode_snapshot,size_snapshot,color_snapshot,quantity,unit_price_toman,line_total_toman)
+                SELECT id,1,'آیتم آزمون','QA-COST-OVERFLOW',NULL,NULL,2,1,2
+                FROM sales WHERE operation_key='report-cost-product-overflow';
+                """);
+
+            var costError = Assert.Throws<InvalidOperationException>(() =>
+                reports.GetSummary(today, today, manager));
+            Assert.Contains("بهای تمام‌شده یا ارزش موجودی", costError.Message, StringComparison.Ordinal);
+        });
+    }
+
+    [Fact]
     public void Sales_amount_aggregation_rejects_overflow_and_accepts_valid_totals()
     {
         Assert.False(SalesService.TrySumAmounts(new[] { long.MaxValue, 1L }, out var total));

@@ -50,7 +50,9 @@ public sealed class ReportsService(PosDatabase database)
           COALESCE((SELECT SUM(amount_toman) FROM expenses WHERE date(created_at)>=date($from) AND date(created_at)<date($to,'+1 day')),0),
           COALESCE((SELECT SUM(stock_quantity*COALESCE(purchase_price_toman,0)) FROM variants WHERE is_active=1),0),
           COALESCE((SELECT SUM(CASE WHEN entry_type='debt' THEN amount_toman WHEN entry_type='payment' THEN -amount_toman ELSE 0 END) FROM customer_ledger),0),
-          COALESCE((SELECT SUM(CASE WHEN entry_type='purchase' THEN amount_toman WHEN entry_type='payment' THEN -amount_toman ELSE 0 END) FROM supplier_ledger),0)
+          COALESCE((SELECT SUM(CASE WHEN entry_type='purchase' THEN amount_toman WHEN entry_type='payment' THEN -amount_toman ELSE 0 END) FROM supplier_ledger),0),
+          (SELECT COUNT(*) FROM cost_rows WHERE net_qty>0 AND unit_cost>0 AND net_qty>9223372036854775807/unit_cost),
+          (SELECT COUNT(*) FROM variants WHERE is_active=1 AND stock_quantity>0 AND purchase_price_toman>0 AND stock_quantity>9223372036854775807/purchase_price_toman)
         """;
         cmd.Parameters.AddWithValue("$from", from.ToString("yyyy-MM-dd"));
         cmd.Parameters.AddWithValue("$to", to.ToString("yyyy-MM-dd"));
@@ -58,6 +60,8 @@ public sealed class ReportsService(PosDatabase database)
         {
             using var r = cmd.ExecuteReader();
             if (!r.Read()) throw new InvalidOperationException("اطلاعات خلاصه گزارش در دسترس نیست.");
+            if (r.GetInt64(13)>0 || r.GetInt64(14)>0)
+                throw new InvalidOperationException("محاسبه بهای تمام‌شده یا ارزش موجودی از محدوده عددی قابل پشتیبانی بیشتر است.");
             var salesCount=r.GetInt64(0); var gross=r.GetInt64(1); var discounts=r.GetInt64(2);
             var net=r.GetInt64(3); var cash=r.GetInt64(4); var card=r.GetInt64(5);
             var credit=r.GetInt64(6); var providerCredit=r.GetInt64(7);
