@@ -758,6 +758,9 @@ public sealed class InventoryServiceAuthorizationTests
         WithDatabase((database, _, manager) =>
         {
             var service = new InventoryService(database, manager);
+            // The fixture leaves purchase_price_toman NULL; seed a known value so
+            // the no-write assertion verifies preservation rather than DBNull conversion.
+            Execute(database, "UPDATE variants SET purchase_price_toman=321 WHERE id=1");
             var before = Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1");
             var priceBefore = Scalar(database, "SELECT purchase_price_toman FROM variants WHERE id=1");
             Assert.Throws<InvalidOperationException>(() =>
