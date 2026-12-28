@@ -25,3 +25,9 @@ The release verification and smoke steps passed and uploaded evidence. The logs 
 - WPF #22: https://github.com/saeedbmw/Tiya-pos/actions/runs/52260749754 — success; interactive bootstrap automation step passed.
 - Integration artifact: https://github.com/saeedbmw/Tiya-pos/actions/runs/52260749752/artifacts/18036221398 — 440560 bytes, expires 2027-03-28, SHA-256 `32231daf3b6da30038e0aff0bfcdbcdbfec2260d88a21d98fbbf69f0cb172822`.
 - No WPF artifact was returned for this run; WPF result is recorded via the completed workflow steps. This regression check does not establish physical hardware acceptance or deployment approval.
+
+## Final documentation-head regression check
+- Tested commit: `0e49728de048d5fc11c6559171a4ca13618910a2`.
+- Integration #20: https://github.com/saeedbmw/Tiya-pos/actions/runs/52261051357 — success; all 10 job steps passed, including release verification and evidence upload.
+- WPF #23: https://github.com/saeedbmw/Tiya-pos/actions/runs/52261051413 — success; all 9 job steps passed, including Windows UI Automation bootstrap login.
+- Verified from GitHub workflow job step results. This record does not independently revalidate the artifact hash or physical hardware, and is not production deployment approval.
