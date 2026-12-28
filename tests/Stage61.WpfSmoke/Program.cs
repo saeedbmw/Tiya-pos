@@ -1,6 +1,7 @@
 using System.IO;
 using System.Reflection;
 using System.Windows;
+using System.Windows.Threading;
 using FlaUI.Core.AutomationElements;
 using FlaUI.Core.Definitions;
 using FlaUI.UIA3;
@@ -18,10 +19,14 @@ internal static class Program
         Environment.SetEnvironmentVariable("TIYA_DB_PATH", Path.Combine(root, "smoke.db"));
         try
         {
+            Trace("START | Stage61 WPF role automation");
             var app = new App { ShutdownMode = ShutdownMode.OnExplicitShutdown };
             app.InitializeComponent();
+            Trace("PASS | WPF Application initialized");
+
             var database = new PosDatabase();
             database.Initialize();
+            Trace("PASS | Isolated SQLite database initialized");
             var auth = new AuthService(database);
             SetAppProperty(nameof(App.Database), database);
             SetAppProperty(nameof(App.Auth), auth);
@@ -59,11 +64,7 @@ internal static class Program
                 RequireAbsent(window, "BackupButton");
                 RequireNamed(window, "انتخاب کالا");
                 RequireNamed(window, "سبد خرید");
-            });
-            Pass(4, "Seller main sales window opens while all manager-only navigation controls are hidden.");
 
-            RunMainWindowSmoke(app, "TIYA POS | فروشنده", window =>
-            {
                 var visibleText = window.FindAllDescendants(cf => cf.ByControlType(ControlType.Text))
                     .Select(element => element.Name)
                     .Where(name => !string.IsNullOrWhiteSpace(name))
@@ -75,6 +76,7 @@ internal static class Program
                 if (forbidden is not null)
                     throw new InvalidOperationException("Seller UI exposed a restricted financial label: " + forbidden);
             });
+            Pass(4, "Seller main sales window opens while manager-only controls are hidden.");
             Pass(5, "Seller-visible WPF text contains no purchase-price, profit or loss labels.");
 
             Console.WriteLine("SUMMARY | 5/5 Stage61 WPF role and bootstrap checks passed.");
@@ -95,6 +97,7 @@ internal static class Program
 
     private static UserSession RunBootstrapLogin(AuthService auth)
     {
+        Trace("INFO | Opening initial manager bootstrap dialog");
         var login = new LoginWindow(auth) { ShowBootstrap = true };
         var closed = 0;
         login.Closed += (_, _) => Interlocked.Exchange(ref closed, 1);
@@ -103,8 +106,10 @@ internal static class Program
         {
             try
             {
+                Trace("INFO | UIA worker waiting for bootstrap window");
                 using var automation = new UIA3Automation();
-                var window = WaitForWindow(automation, "ورود به TIYA POS", TimeSpan.FromSeconds(25));
+                var window = WaitForWindow(automation, "ورود به TIYA POS", TimeSpan.FromSeconds(15));
+                Trace("INFO | UIA found bootstrap window");
                 var username = RequireDescendant(window, "UsernameBox");
                 var displayName = RequireDescendant(window, "DisplayNameBox");
                 var submit = RequireDescendant(window, "SubmitButton");
@@ -131,6 +136,7 @@ internal static class Program
                         throw new InvalidOperationException(name + " did not receive the expected password length.");
                 }
                 login.Dispatcher.Invoke(Clipboard.Clear);
+                Trace("INFO | Bootstrap fields populated; submitting");
                 submit.AsButton().Invoke();
                 var closeDeadline = DateTime.UtcNow.AddSeconds(12);
                 while (Volatile.Read(ref closed) == 0 && DateTime.UtcNow < closeDeadline) Thread.Sleep(100);
@@ -139,39 +145,71 @@ internal static class Program
                     var message = window.FindFirstDescendant(cf => cf.ByAutomationId("MessageText"))?.AsLabel().Text;
                     throw new InvalidOperationException("Bootstrap dialog remained open: " + (message ?? "no validation message"));
                 }
+                Trace("PASS | Bootstrap dialog closed after submit");
             }
             catch (Exception ex)
             {
                 failure = ex;
+                Console.Error.WriteLine("FAIL | Bootstrap UIA worker: " + ex);
                 try { if (Volatile.Read(ref closed) == 0) login.Dispatcher.BeginInvoke(() => login.Close()); } catch { }
             }
         });
+
+        var watchdog = new DispatcherTimer { Interval = TimeSpan.FromSeconds(35) };
+        watchdog.Tick += (_, _) =>
+        {
+            watchdog.Stop();
+            failure ??= new TimeoutException("Bootstrap dialog watchdog closed a stalled UI automation session.");
+            try { login.Close(); } catch { }
+        };
+        watchdog.Start();
         var result = login.ShowDialog();
-        if (!worker.Wait(TimeSpan.FromSeconds(20))) throw new TimeoutException("Bootstrap UI Automation worker did not finish.");
+        watchdog.Stop();
+        if (!worker.Wait(TimeSpan.FromSeconds(5))) throw new TimeoutException("Bootstrap UIA worker remained blocked after the dialog closed.");
         if (failure is not null) throw new InvalidOperationException("Bootstrap UI Automation failed.", failure);
         if (result != true || login.AuthenticatedSession is null || !login.AuthenticatedSession.IsManager)
             throw new InvalidOperationException("Initial manager was not authenticated by the WPF bootstrap dialog.");
+        Trace("PASS | Initial manager authenticated");
         return login.AuthenticatedSession;
     }
 
     private static void RunMainWindowSmoke(Application app, string expectedTitle, Action<AutomationElement> assertions)
     {
+        Trace("INFO | Constructing MainWindow for " + expectedTitle);
         var window = new MainWindow();
         app.MainWindow = window;
+        Trace("INFO | MainWindow constructed for " + expectedTitle);
         Exception? failure = null;
         var worker = Task.Run(() =>
         {
             try
             {
+                Trace("INFO | UIA waiting for " + expectedTitle);
                 using var automation = new UIA3Automation();
-                var ui = WaitForWindow(automation, expectedTitle, TimeSpan.FromSeconds(20));
+                var ui = WaitForWindow(automation, expectedTitle, TimeSpan.FromSeconds(15));
+                Trace("INFO | UIA found " + expectedTitle);
                 assertions(ui);
+                Trace("PASS | UIA assertions completed for " + expectedTitle);
             }
-            catch (Exception ex) { failure = ex; }
+            catch (Exception ex)
+            {
+                failure = ex;
+                Console.Error.WriteLine("FAIL | MainWindow UIA worker: " + ex);
+            }
             finally { try { window.Dispatcher.BeginInvoke(() => window.Close()); } catch { } }
         });
+
+        var watchdog = new DispatcherTimer { Interval = TimeSpan.FromSeconds(35) };
+        watchdog.Tick += (_, _) =>
+        {
+            watchdog.Stop();
+            failure ??= new TimeoutException("MainWindow watchdog closed a stalled UI automation session: " + expectedTitle);
+            try { window.Close(); } catch { }
+        };
+        watchdog.Start();
         window.ShowDialog();
-        if (!worker.Wait(TimeSpan.FromSeconds(20))) throw new TimeoutException("MainWindow UI Automation worker did not finish.");
+        watchdog.Stop();
+        if (!worker.Wait(TimeSpan.FromSeconds(5))) throw new TimeoutException("MainWindow UIA worker remained blocked after closing " + expectedTitle);
         if (failure is not null) throw new InvalidOperationException("MainWindow UI Automation failed for " + expectedTitle, failure);
     }
 
@@ -219,4 +257,10 @@ internal static class Program
 
     private static void Pass(int number, string message) =>
         Console.WriteLine($"PASS {number}/5 | {message}");
+
+    private static void Trace(string message)
+    {
+        Console.WriteLine(message);
+        Console.Out.Flush();
+    }
 }
