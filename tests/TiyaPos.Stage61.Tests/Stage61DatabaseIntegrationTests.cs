@@ -250,6 +250,48 @@ public sealed class Stage61DatabaseIntegrationTests
     }
 
     [Fact]
+    public void Provider_credit_only_sale_needs_no_customer_and_replays_after_method_deactivation_and_shift_close()
+    {
+        WithDatabase(database =>
+        {
+            var (_, customerId, shiftId) = CreateContext(database);
+            var manager = LoadSession(database, "qa-manager");
+            var methods = new PaymentMethodService(database);
+            var provider = methods.AddProviderCreditMethod("اعتباری مستقل آزمون", manager);
+            var variant = LoadVariant(database, 1);
+            var sales = new SalesService(database);
+            const string operationKey = "stage61-provider-only-replay-001";
+            var payments = new[]
+            {
+                new PaymentAllocation(provider.Title, variant.SalePriceToman, provider.MethodId)
+            };
+
+            var invoice = sales.CommitSale(
+                [new CartLine { Variant = variant }], 0, payments, operationKey,
+                customerId: null, shiftId: shiftId, createdBy: "qa-stage61");
+
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM sales WHERE operation_key='stage61-provider-only-replay-001' AND customer_id IS NULL;"));
+            Assert.Equal(variant.SalePriceToman, Scalar(database, "SELECT received_toman FROM sales WHERE operation_key='stage61-provider-only-replay-001';"));
+            Assert.Equal("ثبت_دستی_در_انتظار_تأیید_ارائه‌دهنده", ScalarText(database, "SELECT status FROM sale_payments WHERE sale_id=(SELECT id FROM sales WHERE operation_key='stage61-provider-only-replay-001');"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM customer_ledger WHERE customer_id=" + customerId + ";"));
+            Assert.Equal(variant.StockQuantity - 1L, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1;"));
+
+            methods.SetActive(provider.MethodId, false, manager);
+            Execute(database, "UPDATE shift_sessions SET status='closed',closed_by='qa-stage61',closed_at=CURRENT_TIMESTAMP WHERE id=" + shiftId + ";");
+
+            var replay = sales.CommitSale(
+                [new CartLine { Variant = variant }], 0, payments, operationKey,
+                customerId: null, shiftId: shiftId, createdBy: "qa-stage61");
+
+            Assert.Equal(invoice, replay);
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM sales WHERE operation_key='stage61-provider-only-replay-001';"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM sale_payments WHERE sale_id=(SELECT id FROM sales WHERE operation_key='stage61-provider-only-replay-001');"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='sale.created' AND entity_id=(SELECT id FROM sales WHERE operation_key='stage61-provider-only-replay-001');"));
+            Assert.Equal(variant.StockQuantity - 1L, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1;"));
+        });
+    }
+
+    [Fact]
     public void Mixed_provider_and_store_credit_payment_is_idempotent_and_keeps_ledgers_separate()
     {
         WithDatabase(database =>
