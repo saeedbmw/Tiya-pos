@@ -63,6 +63,43 @@ public sealed class Stage61DatabaseIntegrationTests
     }
 
     [Fact]
+    public void Payment_method_management_requires_an_active_manager_at_service_layer()
+    {
+        WithDatabase(database =>
+        {
+            CreateContext(database);
+            var registry = new PaymentMethodService(database);
+
+            Assert.Throws<UnauthorizedAccessException>(() =>
+                registry.AddProviderCreditMethod("روش غیرمجاز", "qa-stage61"));
+
+            var provider = registry.AddProviderCreditMethod("روش مدیریتی", "qa-manager");
+            var originalOrder = registry.GetAll().Single(x => x.MethodId == provider.MethodId).SortOrder;
+
+            Assert.Throws<UnauthorizedAccessException>(() =>
+                registry.Rename(provider.MethodId, "تغییر غیرمجاز", "qa-stage61"));
+            Assert.Throws<UnauthorizedAccessException>(() =>
+                registry.SetActive(provider.MethodId, false, "qa-stage61"));
+            Assert.Throws<UnauthorizedAccessException>(() =>
+                registry.Move(provider.MethodId, -1, "qa-stage61"));
+
+            var unchanged = registry.GetAll().Single(x => x.MethodId == provider.MethodId);
+            Assert.Equal("روش مدیریتی", unchanged.Title);
+            Assert.True(unchanged.IsActive);
+            Assert.Equal(originalOrder, unchanged.SortOrder);
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE entity_type='payment_method';"));
+
+            registry.Rename(provider.MethodId, "عنوان مدیر", "qa-manager");
+            registry.SetActive(provider.MethodId, false, "qa-manager");
+            registry.SetActive(provider.MethodId, true, "qa-manager");
+            registry.Move(provider.MethodId, -1, "qa-manager");
+
+            Assert.Equal("عنوان مدیر", registry.GetAll().Single(x => x.MethodId == provider.MethodId).Title);
+            Assert.Equal(5L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE entity_type='payment_method';"));
+        });
+    }
+
+    [Fact]
     public void Mixed_provider_and_store_credit_payment_is_idempotent_and_keeps_ledgers_separate()
     {
         WithDatabase(database =>
@@ -415,6 +452,12 @@ public sealed class Stage61DatabaseIntegrationTests
         using var user = db.CreateCommand();
         user.CommandText = "INSERT INTO app_users(username,display_name,password_hash,role,is_active) VALUES('qa-stage61','QA Stage61','qa-only','seller',1); SELECT last_insert_rowid();";
         var userId = Convert.ToInt64(user.ExecuteScalar());
+
+        using (var manager = db.CreateCommand())
+        {
+            manager.CommandText = "INSERT INTO app_users(username,display_name,password_hash,role,is_active) VALUES('qa-manager','QA Stage61 Manager','qa-only','manager',1);";
+            manager.ExecuteNonQuery();
+        }
 
         using var customer = db.CreateCommand();
         customer.CommandText = "INSERT INTO customers(mobile,full_name) VALUES('09000000061','QA Stage61 Customer'); SELECT last_insert_rowid();";
