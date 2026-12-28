@@ -335,7 +335,7 @@ public sealed class Stage61DatabaseIntegrationTests
                 "stage61-report-provider-breakdown", customerId, shiftId, "qa-stage61");
             registry.Rename(first.MethodId, "دیجی‌پی با عنوان جدید", managerSession);
 
-            var actor = new UserSession(0, "qa-manager", "QA Manager", "manager");
+            var actor = managerSession;
             var reports = new ReportsService(database);
             var today = DateOnly.FromDateTime(DateTime.UtcNow);
             var summary = reports.GetSummary(today, today, actor);
