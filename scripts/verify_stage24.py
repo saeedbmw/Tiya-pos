@@ -17,7 +17,7 @@ checks = {
     "browser notification requires explicit permission": "Notification.requestPermission()" in js and "notificationPermission==='granted'" in js,
     "polling interval bounded to 60 seconds": "},60000)" in js,
     "service worker never caches API": "if(url.pathname.startsWith('/api/')){event.respondWith(fetch(request));return;}" in sw,
-    "service worker cache version bumped": "tiya-manager-pwa-v14" in sw,
+    "service worker cache version bumped": "tiya-manager-pwa-v15" in sw,
     "served API wwwroot assets match PWA": all((root / "src/TiyaPos.ManagerPwa" / n).read_bytes() == (root / "src/TiyaPos.ManagerApi/wwwroot" / n).read_bytes() for n in ["app.js", "index.html", "styles.css", "sw.js", "manifest.webmanifest"]),
     "stage documentation present": (root / "docs/STAGE24_MANAGER_REPORTS_FA.md").exists(),
 }
