@@ -250,6 +250,42 @@ public sealed class Stage61DatabaseIntegrationTests
     }
 
     [Fact]
+    public void Sales_commit_rejects_line_and_payment_overflow_before_persistence()
+    {
+        WithDatabase(database =>
+        {
+            var (_, _, shiftId) = CreateContext(database);
+            Execute(database, "UPDATE variants SET sale_price_toman=9223372036854775807 WHERE id=1;");
+            var variant = LoadVariant(database, 1);
+            var sales = new SalesService(database);
+
+            Assert.Throws<InvalidOperationException>(() => sales.CommitSale(
+                [new CartLine { Variant = variant }, new CartLine { Variant = variant }],
+                0,
+                [new PaymentAllocation("نقدی", 0, "cash")],
+                "stage61-line-total-overflow",
+                shiftId: shiftId,
+                createdBy: "qa-stage61"));
+
+            var manager = LoadSession(database, "qa-manager");
+            var provider = new PaymentMethodService(database).AddProviderCreditMethod("درگاه آزمون سرریز", manager);
+            Assert.Throws<InvalidOperationException>(() => sales.CommitSale(
+                [new CartLine { Variant = variant }],
+                0,
+                [
+                    new PaymentAllocation("نقدی", long.MaxValue, "cash"),
+                    new PaymentAllocation(provider.Title, 1, provider.MethodId)
+                ],
+                "stage61-payment-total-overflow",
+                shiftId: shiftId,
+                createdBy: "qa-stage61"));
+
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM sales WHERE operation_key IN ('stage61-line-total-overflow','stage61-payment-total-overflow');"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM sale_payments WHERE sale_id IN (SELECT id FROM sales WHERE operation_key IN ('stage61-line-total-overflow','stage61-payment-total-overflow'));"));
+        });
+    }
+
+    [Fact]
     public void Sales_amount_aggregation_rejects_overflow_and_accepts_valid_totals()
     {
         Assert.False(SalesService.TrySumAmounts(new[] { long.MaxValue, 1L }, out var total));
