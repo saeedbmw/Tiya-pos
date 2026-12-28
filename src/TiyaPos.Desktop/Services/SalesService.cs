@@ -29,7 +29,14 @@ public sealed class SalesService(PosDatabase database)
             if (line is null || line.Variant is null || line.Variant.Id <= 0 ||
                 line.Quantity <= 0 || line.UnitPrice < 0)
                 throw new InvalidOperationException("اقلام فروش معتبر نیستند.");
-            subtotal = checked(subtotal + checked(line.UnitPrice * (long)line.Quantity));
+            try
+            {
+                subtotal = checked(subtotal + checked(line.UnitPrice * (long)line.Quantity));
+            }
+            catch (OverflowException ex)
+            {
+                throw new InvalidOperationException("مبلغ فاکتور از محدوده مجاز بیشتر است.", ex);
+            }
         }
         if (discountToman < 0 || discountToman > subtotal) throw new InvalidOperationException("مبلغ تخفیف معتبر نیست.");
         var total = subtotal - discountToman;
