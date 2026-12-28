@@ -4,6 +4,8 @@ using System.Runtime.InteropServices;
 using System.Windows.Interop;
 using System.Windows;
 using System.Windows.Threading;
+using System.Windows.Automation.Peers;
+using System.Windows.Automation.Provider;
 using FlaUI.Core.AutomationElements;
 using FlaUI.Core.Definitions;
 using FlaUI.UIA3;
@@ -215,9 +217,17 @@ internal static class Program
 
                     submitDispatched = true;
                     submitAt = DateTime.UtcNow;
-                    submit.RaiseEvent(new RoutedEventArgs(
-                        System.Windows.Controls.Primitives.ButtonBase.ClickEvent, submit));
-                    Trace("INFO | UIA verified the real submit control; production Click handler raised on the WPF STA dispatcher.");
+                    if (!submit.Focus())
+                        throw new InvalidOperationException("The production bootstrap submit button could not receive focus.");
+
+                    // Invoke through WPF's native AutomationPeer so ButtonBase.OnClick,
+                    // command routing and the XAML Click handler follow the same path
+                    // as an actual UI Automation InvokePattern request.
+                    var peer = new ButtonAutomationPeer(submit);
+                    var invoke = peer.GetPattern(PatternInterface.Invoke) as IInvokeProvider
+                        ?? throw new InvalidOperationException("WPF did not expose InvokePattern for the bootstrap submit button.");
+                    invoke.Invoke();
+                    Trace("INFO | UIA verified the production control; WPF ButtonAutomationPeer invoked the real button on its owning STA dispatcher.");
                     return;
                 }
 
