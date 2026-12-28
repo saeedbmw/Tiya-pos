@@ -21,7 +21,16 @@ public sealed class SalesService(PosDatabase database)
         var paymentIdentities = payments.Select(x => x.ProviderKey is null ? "method:" + x.Method : "provider:" + x.ProviderKey);
         if (paymentIdentities.Distinct(StringComparer.Ordinal).Count() != payments.Count)
             throw new InvalidOperationException("هر روش پرداخت فقط یک‌بار قابل ثبت است.");
-        var subtotal = lines.Sum(x => x.LineTotal);
+        // Validate at the service boundary: CartLine is also used outside the UI.
+        // Check multiplication before reading LineTotal, whose arithmetic is unchecked.
+        long subtotal = 0;
+        foreach (var line in lines)
+        {
+            if (line is null || line.Variant is null || line.Variant.Id <= 0 ||
+                line.Quantity <= 0 || line.UnitPrice < 0)
+                throw new InvalidOperationException("اقلام فروش معتبر نیستند.");
+            subtotal = checked(subtotal + checked(line.UnitPrice * (long)line.Quantity));
+        }
         if (discountToman < 0 || discountToman > subtotal) throw new InvalidOperationException("مبلغ تخفیف معتبر نیست.");
         var total = subtotal - discountToman;
         if (payments.Sum(x => x.AmountToman) != total) throw new InvalidOperationException("مجموع روش‌های پرداخت باید با مبلغ فاکتور برابر باشد.");
