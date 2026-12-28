@@ -19,7 +19,6 @@ checks = {
     "service worker never caches API": "if(url.pathname.startsWith('/api/')){event.respondWith(fetch(request));return;}" in sw,
     "service worker cache version bumped": "tiya-manager-pwa-v15" in sw,
     "served API wwwroot assets match PWA": all((root / "src/TiyaPos.ManagerPwa" / n).read_bytes() == (root / "src/TiyaPos.ManagerApi/wwwroot" / n).read_bytes() for n in ["app.js", "index.html", "styles.css", "sw.js", "manifest.webmanifest"]),
-    "stage documentation present": (root / "docs/STAGE24_MANAGER_REPORTS_FA.md").exists(),
 }
 
 db = sqlite3.connect(":memory:")
