@@ -25,19 +25,21 @@ public sealed class InvoicePdfService(PosDatabase database)
         using var header = db.CreateCommand();
         header.CommandText = """
             SELECT s.invoice_number, s.created_at, s.subtotal_toman, s.discount_toman,
-                   s.total_toman, COALESCE(c.full_name,''), COALESCE(c.mobile,'')
+                   s.total_toman, COALESCE(c.full_name,''), COALESCE(c.mobile,''), s.payment_method
             FROM sales s LEFT JOIN customers c ON c.id=s.customer_id
             WHERE s.invoice_number=$invoice
             """;
         header.Parameters.AddWithValue("$invoice", invoiceNumber);
         string number, createdAt, customerName, customerMobile;
         long subtotal, discount, total;
+        string paymentHeader;
         using (var reader = header.ExecuteReader())
         {
             if (!reader.Read()) throw new KeyNotFoundException($"فاکتور «{invoiceNumber}» پیدا نشد.");
             number = reader.GetString(0); createdAt = reader.GetString(1);
             subtotal = reader.GetInt64(2); discount = reader.GetInt64(3); total = reader.GetInt64(4);
             customerName = reader.GetString(5); customerMobile = reader.GetString(6);
+            paymentHeader = reader.GetString(7);
         }
 
         var lines = new List<InvoiceLineDocument>();
@@ -61,14 +63,35 @@ public sealed class InvoicePdfService(PosDatabase database)
         using (var command = db.CreateCommand())
         {
             command.CommandText = """
-                SELECT COALESCE(NULLIF(provider_name,''), method), amount_toman
+                SELECT method, amount_toman, provider_key, provider_name
                 FROM sale_payments
                 WHERE sale_id=(SELECT id FROM sales WHERE invoice_number=$invoice)
                 ORDER BY id
                 """;
             command.Parameters.AddWithValue("$invoice", number);
+            var creditNamesFromHeader = paymentHeader.Split('+', StringSplitOptions.RemoveEmptyEntries)
+                .Where(x => x.StartsWith("اعتباری:", StringComparison.Ordinal))
+                .Select(x => x["اعتباری:".Length..]).ToArray();
+            var creditNameIndex = 0;
+            var configuredNames = new StoreSettingsService(_database).Load().CreditPaymentMethods
+                .ToDictionary(x => x.Key, x => x.Name, StringComparer.Ordinal);
             using var reader = command.ExecuteReader();
-            while (reader.Read()) payments.Add(new InvoicePaymentDocument(reader.GetString(0), reader.GetInt64(1)));
+            while (reader.Read())
+            {
+                var method = reader.GetString(0);
+                var amount = reader.GetInt64(1);
+                var providerKey = reader.IsDBNull(2) ? null : reader.GetString(2);
+                var providerName = reader.IsDBNull(3) ? null : reader.GetString(3);
+                if (providerKey is not null)
+                {
+                    var historicName = creditNameIndex < creditNamesFromHeader.Length ? creditNamesFromHeader[creditNameIndex] : null;
+                    creditNameIndex++;
+                    method = !string.IsNullOrWhiteSpace(providerName) ? providerName :
+                        !string.IsNullOrWhiteSpace(historicName) ? historicName :
+                        configuredNames.TryGetValue(providerKey, out var configuredName) ? configuredName : providerKey;
+                }
+                payments.Add(new InvoicePaymentDocument(method, amount));
+            }
         }
         if (payments.Count == 0 || payments.Sum(x => x.AmountToman) != total)
             throw new InvalidDataException("اطلاعات روش‌های پرداخت فاکتور ناقص یا ناسازگار است.");
