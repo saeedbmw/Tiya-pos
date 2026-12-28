@@ -330,6 +330,83 @@ public sealed class Stage61DatabaseIntegrationTests
     }
 
     [Fact]
+    public void Concurrent_sale_and_provider_method_deactivation_never_commit_a_sale_using_an_inactive_method()
+    {
+        WithDatabase(database =>
+        {
+            var (_, customerId, shiftId) = CreateContext(database);
+            var manager = LoadSession(database, "qa-manager");
+            var methods = new PaymentMethodService(database);
+            var provider = methods.AddProviderCreditMethod("اعتباری هم‌زمان آزمون", manager);
+            var variant = LoadVariant(database, 1);
+            var initialStock = (long)variant.StockQuantity;
+            var sales = new SalesService(database);
+            var payments = new[]
+            {
+                new PaymentAllocation(provider.Title, variant.SalePriceToman, provider.MethodId)
+            };
+            using var start = new ManualResetEventSlim(false);
+
+            var saleTask = Task.Run(() =>
+            {
+                start.Wait();
+                try
+                {
+                    return (Invoice: sales.CommitSale(
+                        [new CartLine { Variant = variant }], 0, payments,
+                        "stage61-sale-deactivate-race-001", customerId, shiftId, "qa-stage61"),
+                        Error: (Exception?)null);
+                }
+                catch (Exception error)
+                {
+                    return (Invoice: (string?)null, Error: error);
+                }
+            });
+            var deactivateTask = Task.Run(() =>
+            {
+                start.Wait();
+                try
+                {
+                    methods.SetActive(provider.MethodId, false, manager);
+                    return (Exception?)null;
+                }
+                catch (Exception error)
+                {
+                    return error;
+                }
+            });
+
+            start.Set();
+            var saleResult = saleTask.GetAwaiter().GetResult();
+            var deactivateError = deactivateTask.GetAwaiter().GetResult();
+
+            Assert.Null(deactivateError);
+            Assert.False(methods.GetAll().Single(x => x.MethodId == provider.MethodId).IsActive);
+
+            var saleCount = Scalar(database, "SELECT COUNT(*) FROM sales WHERE operation_key='stage61-sale-deactivate-race-001';");
+            if (saleResult.Invoice is not null)
+            {
+                Assert.Null(saleResult.Error);
+                Assert.Equal(1L, saleCount);
+                Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM sale_payments WHERE sale_id=(SELECT id FROM sales WHERE operation_key='stage61-sale-deactivate-race-001') AND method_id='" + provider.MethodId + "';"));
+                Assert.Equal(initialStock - 1, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1;"));
+                Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE movement_type='sale' AND reference_id=(SELECT id FROM sales WHERE operation_key='stage61-sale-deactivate-race-001');"));
+                Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='sale.created' AND entity_id=(SELECT id FROM sales WHERE operation_key='stage61-sale-deactivate-race-001');"));
+            }
+            else
+            {
+                Assert.IsType<InvalidOperationException>(saleResult.Error);
+                Assert.Contains("غیرفعال", saleResult.Error!.Message);
+                Assert.Equal(0L, saleCount);
+                Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM sale_payments WHERE method_id='" + provider.MethodId + "';"));
+                Assert.Equal(initialStock, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1;"));
+                Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE movement_type='sale';"));
+                Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='sale.created';"));
+            }
+        });
+    }
+
+    [Fact]
     public void Store_credit_sales_without_an_active_customer_roll_back_every_persisted_change()
     {
         WithDatabase(database =>
