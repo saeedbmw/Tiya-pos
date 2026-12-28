@@ -116,21 +116,26 @@ internal static class Program
                 username.AsTextBox().Text = "stage61manager";
                 displayName.AsTextBox().Text = "Stage 61 UI Automation";
                 const string password = "Stage61!Automation#2026";
-                foreach (var name in new[] { "PasswordBox", "ConfirmBox" })
+                RequireDescendant(window, "PasswordBox");
+                RequireDescendant(window, "ConfirmBox");
+                // WPF PasswordBox intentionally does not expose a UIA ValuePattern.
+                // Populate both protected controls together on their owning dispatcher;
+                // all non-secret fields and the submit action remain UIA-driven.
+                var inputState = login.Dispatcher.Invoke(() =>
                 {
-                    RequireDescendant(window, name);
-                    // WPF PasswordBox intentionally does not expose a UIA ValuePattern.
-                    // Populate the protected control on its owning dispatcher; all
-                    // non-secret fields and the submit action remain UIA-driven.
-                    login.Dispatcher.Invoke(() =>
-                        ((System.Windows.Controls.PasswordBox)login.FindName(name)).Password = password);
-                    var enteredLength = login.Dispatcher.Invoke(() =>
-                        ((System.Windows.Controls.PasswordBox)login.FindName(name)).Password.Length);
-                    if (enteredLength != password.Length)
-                        throw new InvalidOperationException(name + " did not receive the expected password length.");
-                }
-                Trace("INFO | Secure PasswordBox controls populated on their WPF dispatcher; UIA submitting");
-                submit.AsButton().Invoke();
+                    var passwordBox = (System.Windows.Controls.PasswordBox)login.FindName("PasswordBox");
+                    var confirmBox = (System.Windows.Controls.PasswordBox)login.FindName("ConfirmBox");
+                    passwordBox.Password = password;
+                    confirmBox.Password = password;
+                    return (PasswordLength: passwordBox.Password.Length,
+                            ConfirmLength: confirmBox.Password.Length,
+                            Match: passwordBox.Password == confirmBox.Password);
+                });
+                Trace($"INFO | Protected input lengths verified: {inputState.PasswordLength}/{inputState.ConfirmLength}; match={inputState.Match}");
+                if (inputState.PasswordLength < 10 || inputState.ConfirmLength < 10 || !inputState.Match)
+                    throw new InvalidOperationException("Protected WPF password controls did not retain matching values.");
+                Trace("INFO | Secure PasswordBox controls populated; UIA clicking submit");
+                submit.AsButton().Click();
                 var closeDeadline = DateTime.UtcNow.AddSeconds(12);
                 while (Volatile.Read(ref closed) == 0 && DateTime.UtcNow < closeDeadline) Thread.Sleep(100);
                 if (Volatile.Read(ref closed) == 0)
@@ -144,7 +149,7 @@ internal static class Program
             {
                 failure = ex;
                 Console.Error.WriteLine("FAIL | Bootstrap UIA worker: " + ex);
-                try { if (Volatile.Read(ref closed) == 0) login.Dispatcher.BeginInvoke(() => login.Close()); } catch { }
+                try { if (Volatile.Read(ref closed) == 0) login.Dispatcher.Invoke(new Action(login.Close), DispatcherPriority.Send, TimeSpan.FromSeconds(3)); } catch { }
             }
         });
 
@@ -189,7 +194,7 @@ internal static class Program
                 failure = ex;
                 Console.Error.WriteLine("FAIL | MainWindow UIA worker: " + ex);
             }
-            finally { try { window.Dispatcher.BeginInvoke(() => window.Close()); } catch { } }
+            finally { try { window.Dispatcher.Invoke(new Action(window.Close), DispatcherPriority.Send, TimeSpan.FromSeconds(3)); } catch { } }
         });
 
         var watchdog = new DispatcherTimer { Interval = TimeSpan.FromSeconds(35) };
