@@ -1,4 +1,4 @@
-const API = location.port === '5187' ? location.origin : `${location.protocol}//${location.hostname}:5187`;
+const API = location.origin;
 const $ = id => document.getElementById(id);
 const fmt = value => new Intl.NumberFormat('fa-IR').format(Number(value || 0));
 let csrfToken = null;

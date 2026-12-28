@@ -7,6 +7,7 @@ js = (root / "src/TiyaPos.ManagerPwa/app.js").read_text(encoding="utf-8")
 html = (root / "src/TiyaPos.ManagerPwa/index.html").read_text(encoding="utf-8")
 sw = (root / "src/TiyaPos.ManagerPwa/sw.js").read_text(encoding="utf-8")
 checks = {
+    "service worker cache version bumped": "tiya-manager-pwa-v16" in sw,
     "report endpoint manager-only": "/api/manager/report" in api and 'RequireRole("manager")' in api[api.index("/api/manager/report"):api.index("/api/manager/low-stock")],
     "low-stock endpoint manager-only": "/api/manager/low-stock" in api and 'RequireRole("manager")' in api[api.index("/api/manager/low-stock"):api.index("/api/manager/notifications")],
     "activity endpoint manager-only": "/api/manager/notifications" in api and 'RequireRole("manager")' in api[api.index("/api/manager/notifications"):api.index("var apiUrl")],
@@ -17,9 +18,18 @@ checks = {
     "browser notification requires explicit permission": "Notification.requestPermission()" in js and "notificationPermission==='granted'" in js,
     "polling interval bounded to 60 seconds": "},60000)" in js,
     "service worker never caches API": "if(url.pathname.startsWith('/api/')){event.respondWith(fetch(request));return;}" in sw,
-    "service worker cache version bumped": "tiya-manager-pwa-v15" in sw,
+    "service worker cache version bumped": "tiya-manager-pwa-v16" in sw,
     "served API wwwroot assets match PWA": all((root / "src/TiyaPos.ManagerPwa" / n).read_bytes() == (root / "src/TiyaPos.ManagerApi/wwwroot" / n).read_bytes() for n in ["app.js", "index.html", "styles.css", "sw.js", "manifest.webmanifest"]),
 }
+
+checks.update({
+    "PWA uses same-origin API for local and gateway hosting": "const API = location.origin;" in js and "location.hostname}:5187" not in js,
+    "served PWA script matches reference": js == served_js,
+    "remote ticket endpoint requires manager role": 'app.MapPost("/api/manager/relay/ticket"' in api and 'RequireRole("manager")' in api[api.index('app.MapPost("/api/manager/relay/ticket"'):api.index('app.MapGet("/api/manager/summary"')],
+    "gateway proxies HTTPS HTTP only, not WebSocket": "WEBSOCKET_NOT_SUPPORTED_ON_MANAGER_GATEWAY" in gateway and "if (!context.Request.IsHttps)" in gateway,
+    "relay validates device-bound one-time tickets": "TryValidateTicket(ticketProtocol[12..], agentId, ticketSecret" in relay and "replayStore.TryConsumeAsync" in relay,
+    "PWA opens direct WSS relay with issued ticket": "new WebSocket(issued.websocketUrl,[issued.subprotocol,'tiya-ticket.'+issued.ticket])" in js,
+})
 
 db = sqlite3.connect(":memory:")
 db.executescript("""
