@@ -26,7 +26,7 @@ public sealed class BackupService(PosDatabase database)
             using (var source = database.OpenConnection())
             {
                 using (var checkpoint = source.CreateCommand()) { checkpoint.CommandText = "PRAGMA wal_checkpoint(FULL);"; checkpoint.ExecuteNonQuery(); }
-                using var destination = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = temp, Mode = SqliteOpenMode.ReadWriteCreate, ForeignKeys = true }.ToString());
+                using var destination = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = temp, Mode = SqliteOpenMode.ReadWriteCreate, ForeignKeys = true, Pooling = false }.ToString());
                 destination.Open();
                 source.BackupDatabase(destination);
                 using var integrity = destination.CreateCommand(); integrity.CommandText = "PRAGMA integrity_check;";
