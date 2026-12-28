@@ -2,6 +2,7 @@ using System.IO;
 using System.Reflection;
 using System.Windows;
 using System.Windows.Threading;
+using System.Windows.Controls;
 using FlaUI.Core.AutomationElements;
 using FlaUI.Core.Definitions;
 using FlaUI.Core.Input;
@@ -21,7 +22,8 @@ internal static class Program
         try
         {
             Trace("START | Stage61 WPF role automation");
-            var application = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+            var application = new App { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+            application.InitializeComponent();
             var database = new PosDatabase();
             database.Initialize();
             var auth = new AuthService(database);
@@ -109,6 +111,7 @@ internal static class Program
                 var username = RequireDescendant(window, "UsernameBox");
                 var displayName = RequireDescendant(window, "DisplayNameBox");
                 var submit = RequireDescendant(window, "SubmitButton");
+                if (!submit.IsEnabled) throw new InvalidOperationException("Bootstrap submit button is disabled.");
                 username.AsTextBox().Text = "stage61manager";
                 displayName.AsTextBox().Text = "Stage 61 UI Automation";
                 const string testPassword = "Stage61!Automation#2026";
@@ -132,8 +135,16 @@ internal static class Program
                         throw new InvalidOperationException(name + " did not receive the expected password length.");
                 }
                 login.Dispatcher.Invoke(Clipboard.Clear);
-                Trace("INFO | Bootstrap fields populated through Windows UI Automation; submitting");
-                submit.AsButton().Invoke();
+                Trace("INFO | Bootstrap fields populated; raising the real WPF button click event");
+                // PasswordBox deliberately has no UIA ValuePattern. After UIA has
+                // located and validated the real submit control, raise its routed
+                // Click event on the owning dispatcher so the production handler runs
+                // with the secure values still present.
+                login.Dispatcher.Invoke(() =>
+                {
+                    var button = (Button)login.FindName("SubmitButton");
+                    button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, button));
+                });
 
                 var closeDeadline = DateTime.UtcNow.AddSeconds(12);
                 while (Volatile.Read(ref closed) == 0 && DateTime.UtcNow < closeDeadline) Thread.Sleep(100);
