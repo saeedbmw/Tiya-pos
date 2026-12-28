@@ -2146,6 +2146,124 @@ public sealed class Stage61DatabaseIntegrationTests
         });
     }
 
+
+    [Fact]
+    public void Sales_rejects_unknown_variant_snapshot_without_persisting_any_effects()
+    {
+        WithDatabase(database =>
+        {
+            var (_, customerId, shiftId) = CreateContext(database);
+            var variant = LoadVariant(database, 1) with { Id = 999999 };
+            var sales = new SalesService(database);
+            const string operationKey = "stage61-unknown-variant-no-effects";
+            var payments = new[] { new PaymentAllocation("نقدی", variant.SalePriceToman, "cash") };
+
+            Assert.Throws<InvalidOperationException>(() => sales.CommitSale(
+                [new CartLine { Variant = variant }], 0, payments, operationKey,
+                customerId, shiftId, "qa-stage61"));
+
+            Assert.Equal(0L, Scalar(database, $"SELECT COUNT(*) FROM sales WHERE operation_key='{operationKey}';"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE reference_type='sale';"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM sale_payments;"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='sale.created';"));
+            Assert.True(Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1;") > 0);
+        });
+    }
+
+    [Fact]
+    public void Sales_rejects_negative_unit_price_snapshot_without_persisting_any_effects()
+    {
+        WithDatabase(database =>
+        {
+            var (_, customerId, shiftId) = CreateContext(database);
+            var variant = LoadVariant(database, 1) with { SalePriceToman = -1 };
+            var sales = new SalesService(database);
+            const string operationKey = "stage61-negative-unit-price-no-effects";
+            var payments = new[] { new PaymentAllocation("نقدی", 0, "cash") };
+
+            Assert.Throws<InvalidOperationException>(() => sales.CommitSale(
+                [new CartLine { Variant = variant }], 0, payments, operationKey,
+                customerId, shiftId, "qa-stage61"));
+
+            Assert.Equal(0L, Scalar(database, $"SELECT COUNT(*) FROM sales WHERE operation_key='{operationKey}';"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE reference_type='sale';"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM sale_payments;"));
+            Assert.True(Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1;") > 0);
+        });
+    }
+
+    [Fact]
+    public void Sales_duplicate_cart_lines_cannot_overdraw_one_variant_or_leave_partial_writes()
+    {
+        WithDatabase(database =>
+        {
+            var (_, customerId, shiftId) = CreateContext(database);
+            Execute(database, "UPDATE variants SET stock_quantity=1 WHERE id=1;");
+            var variant = LoadVariant(database, 1);
+            var sales = new SalesService(database);
+            const string operationKey = "stage61-duplicate-lines-stock-rollback";
+            var lines = new[] { new CartLine { Variant = variant }, new CartLine { Variant = variant } };
+            var payments = new[] { new PaymentAllocation("نقدی", variant.SalePriceToman * 2, "cash") };
+
+            Assert.Throws<InvalidOperationException>(() => sales.CommitSale(
+                lines, 0, payments, operationKey, customerId, shiftId, "qa-stage61"));
+
+            Assert.Equal(0L, Scalar(database, $"SELECT COUNT(*) FROM sales WHERE operation_key='{operationKey}';"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM sale_lines;"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM sale_payments;"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE reference_type='sale';"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='sale.created';"));
+            Assert.Equal(1L, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1;"));
+        });
+    }
+
+    [Fact]
+    public void Sales_persists_exact_line_snapshots_and_matching_stock_movement()
+    {
+        WithDatabase(database =>
+        {
+            var (_, customerId, shiftId) = CreateContext(database);
+            Execute(database, "UPDATE variants SET stock_quantity=2 WHERE id=1;");
+            var variant = LoadVariant(database, 1);
+            var sales = new SalesService(database);
+            const string operationKey = "stage61-line-snapshot-integrity";
+            var line = new CartLine { Variant = variant, Quantity = 2 };
+            var total = variant.SalePriceToman * 2;
+            var payments = new[] { new PaymentAllocation("نقدی", total, "cash") };
+
+            var invoice = sales.CommitSale([line], 0, payments, operationKey,
+                customerId, shiftId, "qa-stage61");
+
+            Assert.False(string.IsNullOrWhiteSpace(invoice));
+            Assert.Equal(variant.Name, ScalarText(database, "SELECT product_name_snapshot FROM sale_lines WHERE sale_id=(SELECT id FROM sales WHERE operation_key='stage61-line-snapshot-integrity');"));
+            Assert.Equal(variant.Barcode, ScalarText(database, "SELECT barcode_snapshot FROM sale_lines WHERE sale_id=(SELECT id FROM sales WHERE operation_key='stage61-line-snapshot-integrity');"));
+            Assert.Equal(2L, Scalar(database, "SELECT quantity FROM sale_lines WHERE sale_id=(SELECT id FROM sales WHERE operation_key='stage61-line-snapshot-integrity');"));
+            Assert.Equal(variant.SalePriceToman, Scalar(database, "SELECT unit_price_toman FROM sale_lines WHERE sale_id=(SELECT id FROM sales WHERE operation_key='stage61-line-snapshot-integrity');"));
+            Assert.Equal(total, Scalar(database, "SELECT line_total_toman FROM sale_lines WHERE sale_id=(SELECT id FROM sales WHERE operation_key='stage61-line-snapshot-integrity');"));
+            Assert.Equal(-2L, Scalar(database, "SELECT quantity_delta FROM stock_movements WHERE reference_type='sale' AND reference_id=(SELECT id FROM sales WHERE operation_key='stage61-line-snapshot-integrity');"));
+            Assert.Equal(0L, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1;"));
+        });
+    }
+
+    [Fact]
+    public void Cart_line_quantity_clamps_to_available_stock_and_minimum_one()
+    {
+        WithDatabase(database =>
+        {
+            var variant = LoadVariant(database, 1);
+            var line = new CartLine { Variant = variant };
+
+            line.Quantity = variant.StockQuantity + 10;
+            Assert.Equal(variant.StockQuantity, line.Quantity);
+
+            line.Quantity = 0;
+            Assert.Equal(1, line.Quantity);
+
+            line.Quantity = -5;
+            Assert.Equal(1, line.Quantity);
+        });
+    }
+
     private static (long UserId, long CustomerId, long ShiftId) CreateContext(PosDatabase database)
     {
         using var db = database.OpenConnection();
