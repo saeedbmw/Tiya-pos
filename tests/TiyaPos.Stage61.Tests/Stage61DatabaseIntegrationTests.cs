@@ -1619,6 +1619,56 @@ public sealed class Stage61DatabaseIntegrationTests
     }
 
 
+
+    [Fact]
+    public void Concurrent_distinct_deposit_additions_cannot_overflow_customer_balance()
+    {
+        WithDatabase(database =>
+        {
+            var (_, customerId, _) = CreateContext(database);
+            var manager = LoadSession(database, "qa-manager");
+            const long maximum = long.MaxValue;
+            Execute(database,
+                "UPDATE customers SET deposit_balance_toman=" + (maximum - 100) + " WHERE id=" + customerId + ";");
+
+            var service = new CustomerService(database);
+            using var start = new ManualResetEventSlim(false);
+            Task<Exception?> AddConcurrently(string operationKey) => Task.Run(() =>
+            {
+                start.Wait();
+                try
+                {
+                    service.AddDeposit(customerId, 80, "افزایش هم‌زمان نزدیک سقف", operationKey, manager);
+                    return null;
+                }
+                catch (Exception error)
+                {
+                    return error;
+                }
+            });
+
+            var first = AddConcurrently("stage61-concurrent-deposit-overflow-001");
+            var second = AddConcurrently("stage61-concurrent-deposit-overflow-002");
+            start.Set();
+            var errors = Task.WhenAll(first, second).GetAwaiter().GetResult();
+
+            Assert.Single(errors, error => error is null);
+            var rejected = Assert.IsType<InvalidOperationException>(
+                Assert.Single(errors, error => error is not null));
+            Assert.Contains("ظرفیت مانده", rejected.Message, StringComparison.Ordinal);
+
+            Assert.Equal(maximum - 20, Scalar(database,
+                "SELECT deposit_balance_toman FROM customers WHERE id=" + customerId + ";"));
+            Assert.Equal(1L, Scalar(database,
+                "SELECT COUNT(*) FROM customer_operations WHERE customer_id=" + customerId + " AND operation_type='deposit';"));
+            Assert.Equal(1L, Scalar(database,
+                "SELECT COUNT(*) FROM customer_ledger WHERE customer_id=" + customerId + " AND entry_type='deposit';"));
+            Assert.Equal(1L, Scalar(database,
+                "SELECT COUNT(*) FROM audit_log WHERE entity_type='customer' AND action='customer.deposit';"));
+        });
+    }
+
+
     private static long Scalar(PosDatabase database, string sql)
     {
         using var db = database.OpenConnection();
