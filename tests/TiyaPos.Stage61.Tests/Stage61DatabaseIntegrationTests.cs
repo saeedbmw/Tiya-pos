@@ -3638,4 +3638,26 @@ public sealed class Stage61DatabaseIntegrationTests
         Assert.Throws<ArgumentOutOfRangeException>(() => ReceiptPrintingService.NormalizePaperWidth(76));
     }
 
+    [Fact]
+    public void Thermal_printer_configuration_round_trips_through_versioned_store_settings()
+    {
+        WithDatabase(database =>
+        {
+            var service = new StoreSettingsService(database);
+            var settings = StoreSettingsService.Defaults with
+            {
+                ReceiptPrinterName = "TIYA Thermal",
+                ReceiptPaperWidthMm = 58
+            };
+
+            service.Save(settings, "qa-manager", 0);
+            var loaded = service.Load();
+
+            Assert.Equal("TIYA Thermal", loaded.ReceiptPrinterName);
+            Assert.Equal(58, loaded.ReceiptPaperWidthMm);
+            Assert.Equal(2, loaded.SchemaVersion);
+            Assert.Equal(1, loaded.Revision);
+        });
+    }
+
 }

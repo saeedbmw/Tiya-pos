@@ -104,7 +104,7 @@ public sealed class ReceiptPrintingService(PosDatabase database)
                 var isTitle = line == receipt.ReceiptTitle || line == receipt.StoreName;
                 var font = isTitle ? titleFont : bodyFont;
                 var lineHeight = isTitle ? 25f : 20f;
-                e.Graphics.DrawString(line, font, Brushes.Black, new RectangleF(0, y, bounds.Width, lineHeight), format);
+                e.Graphics!.DrawString(line, font, Brushes.Black, new RectangleF(0, y, bounds.Width, lineHeight), format);
                 y += lineHeight;
             }
             e.HasMorePages = false;

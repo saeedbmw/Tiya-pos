@@ -12,7 +12,9 @@ public sealed record StoreSettings(
     bool CardEnabled,
     bool DebtEnabled,
     int SchemaVersion = 1,
-    long Revision = 0);
+    long Revision = 0,
+    string ReceiptPrinterName = "",
+    int ReceiptPaperWidthMm = 80);
 
 /// <summary>Versioned, additive settings storage. Secrets are deliberately excluded.</summary>
 public sealed class StoreSettingsService(PosDatabase database)
@@ -40,6 +42,8 @@ public sealed class StoreSettingsService(PosDatabase database)
             throw new ArgumentException("عنوان فاکتور باید بین ۱ تا ۱۲۰ نویسه باشد.");
         if (settings.CurrencyDisplay != "تومان") throw new ArgumentException("واحد نمایش نسخه اول فقط تومان است.");
         if (settings.LowStockThreshold is < 0 or > 100000) throw new ArgumentOutOfRangeException(nameof(settings.LowStockThreshold));
+        if (settings.ReceiptPaperWidthMm is not (58 or 80)) throw new ArgumentOutOfRangeException(nameof(settings.ReceiptPaperWidthMm));
+        if (settings.ReceiptPrinterName?.Length > 256) throw new ArgumentException("نام چاپگر بیش از حد طولانی است.");
         if (!settings.CashEnabled && !settings.CardEnabled && !settings.DebtEnabled)
             throw new ArgumentException("حداقل یک روش پرداخت باید فعال باشد.");
 
@@ -64,7 +68,7 @@ public sealed class StoreSettingsService(PosDatabase database)
         var normalized = settings with
         {
             StoreName = settings.StoreName.Trim(), ReceiptTitle = settings.ReceiptTitle.Trim(),
-            SchemaVersion = 1, Revision = revision
+            SchemaVersion = 2, Revision = revision, ReceiptPrinterName = settings.ReceiptPrinterName?.Trim() ?? string.Empty
         };
         var json = JsonSerializer.Serialize(normalized, JsonOptions);
         using (var write = db.CreateCommand())
