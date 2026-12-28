@@ -18,6 +18,8 @@ internal static class Program
     {
         if (args.Length == 1 && args[0] == "--bootstrap")
             return RunBootstrapProcess();
+        if (args.Length == 2 && args[0] == "--role-smoke" && (args[1] == "manager" || args[1] == "seller"))
+            return RunRoleSmokeProcess(args[1]);
 
         var root = Path.Combine(Path.GetTempPath(), "tiya-stage61-wpf-uia-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
@@ -27,46 +29,24 @@ internal static class Program
             Trace("START | Stage61 WPF role automation");
             RunProvenBootstrapInIsolatedProcess();
 
-            // The bootstrap interaction runs in a separate process using the exact
-            // Stage60 Application + FlaUI sequence. Only after that process exits do
-            // we create the App instance needed by the Stage61 application resources.
-            var application = new App { ShutdownMode = ShutdownMode.OnExplicitShutdown };
             var database = new PosDatabase();
             database.Initialize();
             var auth = new AuthService(database);
-            SetAppProperty(nameof(App.Database), database);
-            SetAppProperty(nameof(App.Auth), auth);
-            SetAppProperty(nameof(App.Features), new FeatureProfile { DisplayName = "Stage61 WPF Smoke" });
-            application.InitializeComponent();
-
             var managerResult = auth.Authenticate("stage61manager", "Stage61!Automation#2026");
             if (managerResult.Status != LoginStatus.Success || managerResult.Session is null || !managerResult.Session.IsManager)
                 throw new InvalidOperationException("The manager created by the Stage60-reference bootstrap UI could not be authenticated by Stage61.");
-            var manager = managerResult.Session;
             Pass(1, "Initial manager can be created and authenticated through the real WPF bootstrap dialog.");
 
-            auth.CreateSeller(manager, "stage61seller", "Stage61 Seller", "Stage61Seller!2026");
+            auth.CreateSeller(managerResult.Session, "stage61seller", "Stage61 Seller", "Stage61Seller!2026");
             var sellerLogin = auth.Authenticate("stage61seller", "Stage61Seller!2026");
             if (sellerLogin.Status != LoginStatus.Success || sellerLogin.Session is null || sellerLogin.Session.IsManager)
                 throw new InvalidOperationException("The newly created seller could not authenticate with the seller role.");
             Pass(3, "A manager-created seller account authenticates with the seller role.");
 
-            SetAppProperty(nameof(App.CurrentUser), manager);
-            RunMainWindowSmoke(application, "TIYA POS | مدیریت و فروش", (window, automation) =>
-            {
-                RequireVisible(window, "InventoryButton");
-                RequireVisible(window, "UserManagementButton");
-                RequireVisible(window, "ReportsButton");
-                RequireVisible(window, "StoreSettingsButton");
-                RequireVisible(window, "BackupButton");
-                RequireNamed(window, "انتخاب کالا");
-                RequireNamed(window, "سبد خرید");
-                OpenAndVerifyManagerDialog(automation, window, "InventoryButton", "TIYA POS | کالا و انبار", "InventoryGrid");
-                OpenAndVerifyManagerDialog(automation, window, "UserManagementButton", "مدیریت کاربران", "UsersGrid");
-                OpenAndVerifyManagerDialog(automation, window, "ReportsButton", "گزارش‌ها و هزینه‌ها | TIYA POS", "TopProductsGrid");
-                OpenAndVerifyManagerDialog(automation, window, "StoreSettingsButton", "تنظیمات فروشگاه", "PaymentMethodsGrid");
-                OpenAndVerifyManagerDialog(automation, window, "BackupButton", "پشتیبان‌گیری و بازیابی", "BackupGrid");
-            });
+            // Each role gets its own process and WPF Dispatcher. ExitAllFrames is
+            // dispatcher-wide, so reusing one dispatcher for a second shell would
+            // prematurely terminate the next UI loop after the manager window closes.
+            RunRoleSmokeInIsolatedProcess("manager");
             Pass(2, "Manager main sales window opens and exposes manager-only navigation.");
             Pass(6, "Inventory dialog opens and exposes InventoryGrid.");
             Pass(7, "User management dialog opens and exposes UsersGrid.");
@@ -74,34 +54,12 @@ internal static class Program
             Pass(9, "Store settings dialog opens and exposes PaymentMethodsGrid.");
             Pass(10, "Backup dialog opens and exposes BackupGrid.");
 
-            SetAppProperty(nameof(App.CurrentUser), sellerLogin.Session);
-            RunMainWindowSmoke(application, "TIYA POS | فروشنده", (window, _) =>
-            {
-                RequireAbsent(window, "InventoryButton");
-                RequireAbsent(window, "UserManagementButton");
-                RequireAbsent(window, "ReportsButton");
-                RequireAbsent(window, "StoreSettingsButton");
-                RequireAbsent(window, "BackupButton");
-                RequireNamed(window, "انتخاب کالا");
-                RequireNamed(window, "سبد خرید");
-
-                var visibleText = window.FindAllDescendants(cf => cf.ByControlType(ControlType.Text))
-                    .Select(element => element.Name)
-                    .Where(name => !string.IsNullOrWhiteSpace(name))
-                    .ToArray();
-                var forbidden = visibleText.FirstOrDefault(name =>
-                    name.Contains("قیمت خرید", StringComparison.OrdinalIgnoreCase) ||
-                    name.Contains("سود", StringComparison.OrdinalIgnoreCase) ||
-                    name.Contains("زیان", StringComparison.OrdinalIgnoreCase));
-                if (forbidden is not null)
-                    throw new InvalidOperationException("Seller UI exposed a restricted financial label: " + forbidden);
-            });
+            RunRoleSmokeInIsolatedProcess("seller");
             Pass(4, "Seller main sales window opens while manager-only controls are hidden.");
             Pass(5, "Seller-visible WPF text contains no purchase-price, profit or loss labels.");
 
             Console.WriteLine("SUMMARY | 10/10 Stage61 WPF bootstrap, role and manager-navigation checks passed.");
             Console.WriteLine("SCOPE | Real Windows UI Automation of Stage60-reference bootstrap, manager sales shell, seller sales shell and role-based navigation. No printer or physical payment terminal connected.");
-            application.Shutdown(); // ShutdownMode.OnExplicitShutdown requires an explicit exit after all smoke windows close.
             return 0;
         }
         catch (Exception ex)
@@ -114,6 +72,116 @@ internal static class Program
             try { Directory.Delete(root, recursive: true); } catch { }
             Environment.SetEnvironmentVariable("TIYA_DB_PATH", null);
         }
+    }
+
+    private static int RunRoleSmokeProcess(string role)
+    {
+        try
+        {
+            var application = new App { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+            var database = new PosDatabase();
+            database.Initialize();
+            var auth = new AuthService(database);
+            SetAppProperty(nameof(App.Database), database);
+            SetAppProperty(nameof(App.Auth), auth);
+            SetAppProperty(nameof(App.Features), new FeatureProfile { DisplayName = "Stage61 WPF Smoke" });
+            application.InitializeComponent();
+
+            var isManager = role == "manager";
+            var result = isManager
+                ? auth.Authenticate("stage61manager", "Stage61!Automation#2026")
+                : auth.Authenticate("stage61seller", "Stage61Seller!2026");
+            if (result.Status != LoginStatus.Success || result.Session is null || result.Session.IsManager != isManager)
+                throw new InvalidOperationException("Could not authenticate the expected " + role + " session in its isolated WPF process.");
+            SetAppProperty(nameof(App.CurrentUser), result.Session);
+
+            if (isManager)
+            {
+                RunMainWindowSmoke(application, "TIYA POS | مدیریت و فروش", (window, automation) =>
+                {
+                    RequireVisible(window, "InventoryButton");
+                    RequireVisible(window, "UserManagementButton");
+                    RequireVisible(window, "ReportsButton");
+                    RequireVisible(window, "StoreSettingsButton");
+                    RequireVisible(window, "BackupButton");
+                    RequireNamed(window, "انتخاب کالا");
+                    RequireNamed(window, "سبد خرید");
+                    OpenAndVerifyManagerDialog(automation, window, "InventoryButton", "TIYA POS | کالا و انبار", "InventoryGrid");
+                    OpenAndVerifyManagerDialog(automation, window, "UserManagementButton", "مدیریت کاربران", "UsersGrid");
+                    OpenAndVerifyManagerDialog(automation, window, "ReportsButton", "گزارش‌ها و هزینه‌ها | TIYA POS", "TopProductsGrid");
+                    OpenAndVerifyManagerDialog(automation, window, "StoreSettingsButton", "تنظیمات فروشگاه", "PaymentMethodsGrid");
+                    OpenAndVerifyManagerDialog(automation, window, "BackupButton", "پشتیبان‌گیری و بازیابی", "BackupGrid");
+                });
+            }
+            else
+            {
+                RunMainWindowSmoke(application, "TIYA POS | فروشنده", (window, _) =>
+                {
+                    RequireAbsent(window, "InventoryButton");
+                    RequireAbsent(window, "UserManagementButton");
+                    RequireAbsent(window, "ReportsButton");
+                    RequireAbsent(window, "StoreSettingsButton");
+                    RequireAbsent(window, "BackupButton");
+                    RequireNamed(window, "انتخاب کالا");
+                    RequireNamed(window, "سبد خرید");
+
+                    var visibleText = window.FindAllDescendants(cf => cf.ByControlType(ControlType.Text))
+                        .Select(element => element.Name)
+                        .Where(name => !string.IsNullOrWhiteSpace(name))
+                        .ToArray();
+                    var forbidden = visibleText.FirstOrDefault(name =>
+                        name.Contains("قیمت خرید", StringComparison.OrdinalIgnoreCase) ||
+                        name.Contains("سود", StringComparison.OrdinalIgnoreCase) ||
+                        name.Contains("زیان", StringComparison.OrdinalIgnoreCase));
+                    if (forbidden is not null)
+                        throw new InvalidOperationException("Seller UI exposed a restricted financial label: " + forbidden);
+                });
+            }
+
+            application.Shutdown();
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine("FAIL | Isolated " + role + " WPF UI automation: " + ex);
+            return 1;
+        }
+    }
+
+    private static void RunRoleSmokeInIsolatedProcess(string role)
+    {
+        var executable = Environment.ProcessPath
+            ?? throw new InvalidOperationException("The current executable path is unavailable.");
+        var start = new ProcessStartInfo
+        {
+            FileName = executable,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true
+        };
+
+        if (string.Equals(Path.GetFileNameWithoutExtension(executable), "dotnet", StringComparison.OrdinalIgnoreCase))
+            start.ArgumentList.Add(Assembly.GetExecutingAssembly().Location);
+        start.ArgumentList.Add("--role-smoke");
+        start.ArgumentList.Add(role);
+
+        using var process = Process.Start(start)
+            ?? throw new InvalidOperationException("Could not start the isolated " + role + " WPF smoke process.");
+        process.OutputDataReceived += (_, e) => { if (e.Data is not null) Trace(role.ToUpperInvariant() + " | " + e.Data); };
+        process.ErrorDataReceived += (_, e) => { if (e.Data is not null) Console.Error.WriteLine(role.ToUpperInvariant() + " | " + e.Data); };
+        process.BeginOutputReadLine();
+        process.BeginErrorReadLine();
+
+        if (!process.WaitForExit(TimeSpan.FromMinutes(2)))
+        {
+            try { process.Kill(entireProcessTree: true); } catch { }
+            throw new TimeoutException("The isolated " + role + " WPF smoke process exceeded two minutes.");
+        }
+        process.WaitForExit();
+        if (process.ExitCode != 0)
+            throw new InvalidOperationException("The isolated " + role + " WPF smoke process failed with exit code " + process.ExitCode + ".");
+        Trace("PASS | Isolated " + role + " WPF UI Automation process completed successfully.");
     }
 
     private static void RunProvenBootstrapInIsolatedProcess()
