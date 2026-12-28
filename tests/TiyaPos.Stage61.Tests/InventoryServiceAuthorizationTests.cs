@@ -611,6 +611,97 @@ public sealed class InventoryServiceAuthorizationTests
         });
     }
 
+
+    [Fact]
+    public void Stocktake_rejects_negative_count_without_writing_any_records()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+            var before = Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1");
+
+            Assert.Throws<InvalidOperationException>(() =>
+                service.RecordStocktake(1, -1, "شمارش منفی", "stocktake-negative-count"));
+
+            Assert.Equal(before, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM stocktake_sessions"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM stocktake_lines"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE reference_type='stocktake'"));
+        });
+    }
+
+    [Fact]
+    public void Stocktake_rejects_operation_key_longer_than_128_characters_without_writes()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+            var before = Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1");
+            var operationKey = new string('k', 129);
+
+            Assert.Throws<InvalidOperationException>(() =>
+                service.RecordStocktake(1, checked((int)before + 1), "کلید بیش از حد", operationKey));
+
+            Assert.Equal(before, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM stocktake_sessions"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM stocktake_lines"));
+        });
+    }
+
+    [Fact]
+    public void Stocktake_rejects_non_positive_variant_id_without_writes()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+            var before = Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1");
+
+            Assert.Throws<InvalidOperationException>(() =>
+                service.RecordStocktake(0, checked((int)before + 1), "شناسه نامعتبر", "stocktake-invalid-variant-id"));
+
+            Assert.Equal(before, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM stocktake_sessions"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE reference_type='stocktake'"));
+        });
+    }
+
+    [Fact]
+    public void Stocktake_rejects_missing_variant_without_writes()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+            var before = Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1");
+
+            Assert.Throws<InvalidOperationException>(() =>
+                service.RecordStocktake(999999, checked((int)before + 1), "تنوع ناموجود", "stocktake-missing-variant"));
+
+            Assert.Equal(before, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM stocktake_sessions"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM stocktake_lines"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE reference_type='stocktake'"));
+        });
+    }
+
+    [Fact]
+    public void Stocktake_rejects_inactive_variant_on_first_attempt_without_writes()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+            var before = Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1");
+            Execute(database, "UPDATE variants SET is_active=0 WHERE id=1");
+
+            Assert.Throws<InvalidOperationException>(() =>
+                service.RecordStocktake(1, checked((int)before + 1), "تنوع غیرفعال", "stocktake-inactive-first-attempt"));
+
+            Assert.Equal(before, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM stocktake_sessions"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM stocktake_lines"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE reference_type='stocktake'"));
+        });
+    }
+
     private static void WithDatabase(Action<PosDatabase, UserSession, UserSession> action)
     {
         var path = Path.Combine(Path.GetTempPath(), $"tiya-stage61-inventory-auth-{Guid.NewGuid():N}.db");

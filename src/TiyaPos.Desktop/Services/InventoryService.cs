@@ -280,7 +280,7 @@ public sealed class InventoryService(PosDatabase database, UserSession actor)
     public long RecordStocktake(long variantId,int countedQuantity,string? note,string operationKey)
     {
         if(countedQuantity<0) throw new InvalidOperationException("موجودی شمارش‌شده نمی‌تواند منفی باشد.");
-        if(string.IsNullOrWhiteSpace(operationKey)) throw new InvalidOperationException("شناسه عملیات انبارگردانی الزامی است.");
+        if(string.IsNullOrWhiteSpace(operationKey) || operationKey.Trim().Length > 128) throw new InvalidOperationException("شناسه عملیات انبارگردانی الزامی است و نباید بیشتر از ۱۲۸ نویسه باشد.");
         var normalizedOperationKey=operationKey.Trim();
         var normalizedNote=string.IsNullOrWhiteSpace(note)?null:note.Trim();
         using var db=_database.OpenConnection(); using var tx=db.BeginTransaction(); var actorName=RequireManager(db,tx);
