@@ -778,6 +778,14 @@ public sealed class Stage61DatabaseIntegrationTests
             reader.IsDBNull(5) ? null : reader.GetString(5), reader.GetInt64(6), reader.GetInt32(7));
     }
 
+    private static string? ScalarText(PosDatabase database, string sql)
+    {
+        using var db = database.OpenConnection();
+        using var cmd = db.CreateCommand();
+        cmd.CommandText = sql;
+        return Convert.ToString(cmd.ExecuteScalar());
+    }
+
     private static long Scalar(PosDatabase database, string sql)
     {
         using var db = database.OpenConnection();
