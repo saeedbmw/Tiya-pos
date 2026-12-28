@@ -393,7 +393,7 @@ if (File.Exists(backupPath)) File.Delete(backupPath);
 if (File.Exists(backupPath + ".json")) File.Delete(backupPath + ".json");
 var originalProductName = ScalarText(db, "SELECT p.name FROM products p JOIN variants v ON v.product_id=p.id WHERE v.barcode='TIYA-OPS-001'");
 Require(!string.IsNullOrWhiteSpace(originalProductName), "Backup test source product was not found.");
-var providerSnapshotBeforeBackup = ScalarText(db, "SELECT group_concat(provider_key || '/' || COALESCE(provider_name,'NULL') || '/' || amount_toman, ';') FROM (SELECT provider_key,provider_name,amount_toman FROM sale_payments WHERE sale_id=(SELECT id FROM sales WHERE invoice_number='" + providerInvoice.Replace("'", "''") + "') ORDER BY id)");
+var providerSnapshotBeforeBackup = ScalarText(db, "SELECT group_concat(COALESCE(provider_key,'NULL') || '/' || COALESCE(provider_name,'NULL') || '/' || amount_toman, ';') FROM (SELECT provider_key,provider_name,amount_toman FROM sale_payments WHERE sale_id=(SELECT id FROM sales WHERE invoice_number='" + providerInvoice.Replace("'", "''") + "') ORDER BY id)");
 Require(!string.IsNullOrWhiteSpace(providerSnapshotBeforeBackup), "Provider payment snapshot is missing before backup.");
 var createdBackup = backupService.CreateBackup(backupPath, manager);
 Require(File.Exists(createdBackup) && new FileInfo(createdBackup).Length > 0, "Backup file was not created.");
@@ -406,7 +406,7 @@ using (var backupCheck = new Microsoft.Data.Sqlite.SqliteConnection(new Microsof
     Require(Convert.ToString(check.ExecuteScalar()) == "ok", "Created backup failed SQLite integrity_check.");
     check.CommandText = "SELECT COUNT(*) FROM sales";
     Require(Convert.ToInt64(check.ExecuteScalar()) == Scalar(db, "SELECT COUNT(*) FROM sales"), "Backup did not preserve the sales ledger.");
-    check.CommandText = "SELECT group_concat(provider_key || '/' || COALESCE(provider_name,'NULL') || '/' || amount_toman, ';') FROM (SELECT provider_key,provider_name,amount_toman FROM sale_payments WHERE sale_id=(SELECT id FROM sales WHERE invoice_number=$invoice) ORDER BY id)";
+    check.CommandText = "SELECT group_concat(COALESCE(provider_key,'NULL') || '/' || COALESCE(provider_name,'NULL') || '/' || amount_toman, ';') FROM (SELECT provider_key,provider_name,amount_toman FROM sale_payments WHERE sale_id=(SELECT id FROM sales WHERE invoice_number=$invoice) ORDER BY id)";
     check.Parameters.AddWithValue("$invoice", providerInvoice);
     Require(Convert.ToString(check.ExecuteScalar()) == providerSnapshotBeforeBackup, "Backup file did not preserve dynamic credit provider identity/name snapshots.");
 }
@@ -422,7 +422,7 @@ backupService.Restore(backupPath, manager);
 Require(ScalarText(db, "SELECT p.name FROM products p JOIN variants v ON v.product_id=p.id WHERE v.barcode='TIYA-OPS-001'") == originalProductName,
     "Restore did not reinstate the pre-mutation product data.");
 Require(ScalarText(db, "PRAGMA integrity_check") == "ok", "Restored live database failed integrity_check.");
-Require(ScalarText(db, "SELECT group_concat(provider_key || '/' || COALESCE(provider_name,'NULL') || '/' || amount_toman, ';') FROM (SELECT provider_key,provider_name,amount_toman FROM sale_payments WHERE sale_id=(SELECT id FROM sales WHERE invoice_number='" + providerInvoice.Replace("'", "''") + "') ORDER BY id)") == providerSnapshotBeforeBackup,
+Require(ScalarText(db, "SELECT group_concat(COALESCE(provider_key,'NULL') || '/' || COALESCE(provider_name,'NULL') || '/' || amount_toman, ';') FROM (SELECT provider_key,provider_name,amount_toman FROM sale_payments WHERE sale_id=(SELECT id FROM sales WHERE invoice_number='" + providerInvoice.Replace("'", "''") + "') ORDER BY id)") == providerSnapshotBeforeBackup,
     "Restore changed dynamic credit provider identity/name snapshots.");
 Require(Scalar(db, "SELECT COUNT(*) FROM audit_log WHERE action='backup.restore'") >= 1, "Restore audit event was not recorded.");
 Require(Directory.GetFiles(backupService.DefaultBackupDirectory, "TIYA_BEFORE_RESTORE_*.db").Length >= 1,

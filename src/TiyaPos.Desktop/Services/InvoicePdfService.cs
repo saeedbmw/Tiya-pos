@@ -69,12 +69,10 @@ public sealed class InvoicePdfService(PosDatabase database)
                 ORDER BY id
                 """;
             command.Parameters.AddWithValue("$invoice", number);
-            var creditNamesFromHeader = paymentHeader.Split('+', StringSplitOptions.RemoveEmptyEntries)
-                .Where(x => x.StartsWith("اعتباری:", StringComparison.Ordinal))
-                .Select(x => x["اعتباری:".Length..]).ToArray();
-            var creditNameIndex = 0;
+            var headerMethods = paymentHeader.Split('+', StringSplitOptions.RemoveEmptyEntries);
             var configuredNames = new StoreSettingsService(_database).Load().CreditPaymentMethods
                 .ToDictionary(x => x.Key, x => x.Name, StringComparer.Ordinal);
+            var paymentIndex = 0;
             using var reader = command.ExecuteReader();
             while (reader.Read())
             {
@@ -82,14 +80,13 @@ public sealed class InvoicePdfService(PosDatabase database)
                 var amount = reader.GetInt64(1);
                 var providerKey = reader.IsDBNull(2) ? null : reader.GetString(2);
                 var providerName = reader.IsDBNull(3) ? null : reader.GetString(3);
-                if (providerKey is not null)
-                {
-                    var historicName = creditNameIndex < creditNamesFromHeader.Length ? creditNamesFromHeader[creditNameIndex] : null;
-                    creditNameIndex++;
+                var headerMethod = paymentIndex < headerMethods.Length ? headerMethods[paymentIndex] : null;
+                paymentIndex++;
+                if (headerMethod is not null && headerMethod.StartsWith("اعتباری:", StringComparison.Ordinal))
+                    method = headerMethod["اعتباری:".Length..];
+                else if (providerKey is not null)
                     method = !string.IsNullOrWhiteSpace(providerName) ? providerName :
-                        !string.IsNullOrWhiteSpace(historicName) ? historicName :
                         configuredNames.TryGetValue(providerKey, out var configuredName) ? configuredName : providerKey;
-                }
                 payments.Add(new InvoicePaymentDocument(method, amount));
             }
         }
