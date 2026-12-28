@@ -783,8 +783,7 @@ app.MapGet("/api/manager/summary", async (DateOnly? from, DateOnly? to, ClaimsPr
     await using var cmd = db.CreateCommand();
     cmd.CommandText = """
       WITH s AS (SELECT id,subtotal_toman,discount_toman,total_toman FROM sales WHERE date(created_at)>=date($f) AND date(created_at)<date($t,'+1 day')),
-      rr AS (SELECT returned_value_toman FROM sales_returns WHERE date(created_at)>=date($f) AND date(created_at)<date($t,'+1 day'))
-      SELECT (SELECT COUNT(*) FROM s),COALESCE((SELECT SUM(total_toman) FROM s),0)-COALESCE((SELECT SUM(returned_value_toman) FROM rr),0),
+      SELECT (SELECT COUNT(*) FROM s),COALESCE((SELECT SUM(total_toman) FROM s),0),
       COALESCE((SELECT SUM(amount_toman) FROM expenses WHERE date(created_at)>=date($f) AND date(created_at)<date($t,'+1 day')),0),
       (SELECT COUNT(*) FROM variants WHERE is_active=1 AND stock_quantity<=min_stock_quantity)
       """;
@@ -805,17 +804,15 @@ app.MapGet("/api/manager/report", async (DateOnly? from, DateOnly? to, ClaimsPri
     await using var totals = db.CreateCommand();
     totals.CommandText = """
       WITH s AS (SELECT id,total_toman FROM sales WHERE date(created_at)>=date($f) AND date(created_at)<date($t,'+1 day')),
-      r AS (SELECT returned_value_toman FROM sales_returns WHERE date(created_at)>=date($f) AND date(created_at)<date($t,'+1 day'))
-      SELECT (SELECT COUNT(*) FROM s), COALESCE((SELECT SUM(total_toman) FROM s),0)-COALESCE((SELECT SUM(returned_value_toman) FROM r),0),
+      SELECT (SELECT COUNT(*) FROM s), COALESCE((SELECT SUM(total_toman) FROM s),0),
       COALESCE((SELECT SUM(amount_toman) FROM expenses WHERE date(created_at)>=date($f) AND date(created_at)<date($t,'+1 day')),0),
-      COALESCE((SELECT SUM(returned_value_toman) FROM r),0)
       """;
     totals.Parameters.AddWithValue("$f", start.ToString("yyyy-MM-dd")); totals.Parameters.AddWithValue("$t", end.ToString("yyyy-MM-dd"));
-    long count, sales, expenses, returns;
-    await using (var rr = await totals.ExecuteReaderAsync()) { await rr.ReadAsync(); count=rr.GetInt64(0); sales=rr.GetInt64(1); expenses=rr.GetInt64(2); returns=rr.GetInt64(3); }
+    long count, sales, expenses;
+    await using (var rr = await totals.ExecuteReaderAsync()) { await rr.ReadAsync(); count=rr.GetInt64(0); sales=rr.GetInt64(1); expenses=rr.GetInt64(2); }
     await using var daily = db.CreateCommand();
     daily.CommandText = """
-      SELECT date(s.created_at),COUNT(*),COALESCE(SUM(s.total_toman),0)-COALESCE((SELECT SUM(r.returned_value_toman) FROM sales_returns r WHERE date(r.created_at)=date(s.created_at)),0)
+      SELECT date(s.created_at),COUNT(*),COALESCE(SUM(s.total_toman),0)
       FROM sales s WHERE date(s.created_at)>=date($f) AND date(s.created_at)<date($t,'+1 day') GROUP BY date(s.created_at) ORDER BY date(s.created_at)
       """;
     daily.Parameters.AddWithValue("$f", start.ToString("yyyy-MM-dd")); daily.Parameters.AddWithValue("$t", end.ToString("yyyy-MM-dd"));
@@ -828,7 +825,7 @@ app.MapGet("/api/manager/report", async (DateOnly? from, DateOnly? to, ClaimsPri
       """;
     top.Parameters.AddWithValue("$f", start.ToString("yyyy-MM-dd")); top.Parameters.AddWithValue("$t", end.ToString("yyyy-MM-dd"));
     var products = new List<object>(); await using (var tr=await top.ExecuteReaderAsync()) while(await tr.ReadAsync()) products.Add(new { name=tr.GetString(0), color=tr.GetString(1), size=tr.GetString(2), quantity=tr.GetInt64(3), revenueToman=tr.GetInt64(4) });
-    return Results.Ok(new { from=start.ToString("yyyy-MM-dd"), to=end.ToString("yyyy-MM-dd"), salesCount=count, netSalesToman=sales, expensesToman=expenses, returnsToman=returns, days, topProducts=products });
+    return Results.Ok(new { from=start.ToString("yyyy-MM-dd"), to=end.ToString("yyyy-MM-dd"), salesCount=count, netSalesToman=sales, expensesToman=expenses, days, topProducts=products });
 }).RequireAuthorization(policy => policy.RequireRole("manager"));
 
 app.MapGet("/api/manager/low-stock", async (ClaimsPrincipal user) =>
@@ -845,8 +842,8 @@ app.MapGet("/api/manager/low-stock", async (ClaimsPrincipal user) =>
 static string ManagerKey(ClaimsPrincipal user) => user.FindFirst(ClaimTypes.NameIdentifier)?.Value ?? user.Identity?.Name ?? "manager";
 static (string category, string severity, string title) ClassifyManagerEvent(string action)
 {
-    if (action.StartsWith("sale.") || action.StartsWith("sales_return."))
-        return ("sales", action == "sale.cancelled" ? "high" : "normal", action switch { "sale.created" => "ثبت فروش جدید", "sale.cancelled" => "لغو فاکتور فروش", "sales_return.created" => "ثبت مرجوعی", _ => "رویداد فروش" });
+    if (action.StartsWith("sale."))
+        return ("sales", action == "sale.cancelled" ? "high" : "normal", action switch { "sale.created" => "ثبت فروش جدید", "sale.cancelled" => "لغو فاکتور فروش", _ => "رویداد فروش" });
     if (action.StartsWith("inventory.") || action.StartsWith("purchase."))
         return ("inventory", action == "inventory.adjusted" ? "high" : "normal", action switch { "inventory.adjusted" => "اصلاح موجودی", "purchase.created" => "ثبت رسید خرید", _ => "رویداد انبار" });
     if (action.StartsWith("expense.")) return ("finance", "normal", "ثبت هزینه جدید");
