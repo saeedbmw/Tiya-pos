@@ -7,6 +7,7 @@ on:
       - 'src/**'
       - 'config/**'
       - 'scripts/**'
+      - 'tests/**'
       - '.github/workflows/stage60-build.yml'
 permissions:
   contents: read
@@ -42,7 +43,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.nuget/packages
-          key: ${{ runner.os }}-stage60-nuget-${{ hashFiles('src/**/*.csproj', 'src/**/*.props', 'src/**/*.targets', 'NuGet.Config', 'global.json') }}
+          key: ${{ runner.os }}-stage60-nuget-${{ hashFiles('src/**/*.csproj', 'src/**/*.props', 'src/**/*.targets', 'tests/**/*.csproj', 'NuGet.Config', 'global.json') }}
           restore-keys: |
             ${{ runner.os }}-stage60-nuget-
       - name: Build verification
@@ -55,6 +56,11 @@ jobs:
         run: |
           & ./scripts/verify_stage60_all_projects.ps1
           if ($LASTEXITCODE -ne 0) { throw "Additional project verification failed" }
+      - name: Run dynamic payment integration tests
+        shell: pwsh
+        run: |
+          dotnet test tests/TiyaPos.Payments.Tests/TiyaPos.Payments.Tests.csproj --configuration Release --logger \"console;verbosity=normal\"
+          if ($LASTEXITCODE -ne 0) { throw \"Payment integration tests failed\" }
       - name: Publish verification summary
         if: always()
         shell: pwsh
