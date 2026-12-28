@@ -59,14 +59,26 @@ internal static class Program
                     username.AsTextBox().Text = "stage60manager";
                     displayName.AsTextBox().Text = "Stage 60 UI Automation";
                     const string testPassword = "Stage60!Automation#2026";
-                    // PasswordBox is not a standard text box. Select all before typing
-                    // so focus or retained text cannot append to either password.
-                    password.Focus();
-                    Keyboard.TypeSimultaneously(FlaUI.Core.WindowsAPI.VirtualKeyShort.CONTROL, FlaUI.Core.WindowsAPI.VirtualKeyShort.KEY_A);
-                    Keyboard.Type(testPassword);
-                    confirm.Focus();
-                    Keyboard.TypeSimultaneously(FlaUI.Core.WindowsAPI.VirtualKeyShort.CONTROL, FlaUI.Core.WindowsAPI.VirtualKeyShort.KEY_A);
-                    Keyboard.Type(testPassword);
+                    // Set clipboard and focus on the WPF STA dispatcher; use the same
+                    // paste path for both protected controls. Never log password contents.
+                    foreach (var name in new[] { "PasswordBox", "ConfirmBox" })
+                    {
+                        var box = login.Dispatcher.Invoke(() =>
+                        {
+                            var control = (System.Windows.Controls.PasswordBox)login.FindName(name);
+                            control.Focus();
+                            control.SelectAll();
+                            System.Windows.Clipboard.SetText(testPassword);
+                            return control;
+                        });
+                        Keyboard.TypeSimultaneously(FlaUI.Core.WindowsAPI.VirtualKeyShort.CONTROL, FlaUI.Core.WindowsAPI.VirtualKeyShort.KEY_V);
+                        var deadlineInput = DateTime.UtcNow.AddSeconds(3);
+                        while (login.Dispatcher.Invoke(() => box.Password.Length) != testPassword.Length && DateTime.UtcNow < deadlineInput)
+                            Thread.Sleep(50);
+                        if (login.Dispatcher.Invoke(() => box.Password.Length) != testPassword.Length)
+                            throw new InvalidOperationException(name + " did not receive the expected password length.");
+                    }
+                    login.Dispatcher.Invoke(() => System.Windows.Clipboard.Clear());
                     submit.AsButton().Invoke();
 
                     // A click is not proof of successful bootstrap. Require the modal
