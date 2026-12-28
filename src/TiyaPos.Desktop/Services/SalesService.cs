@@ -13,15 +13,29 @@ public sealed class SalesService(PosDatabase database)
         if (lines.Count == 0) throw new InvalidOperationException("سبد خرید خالی است.");
         if (string.IsNullOrWhiteSpace(operationKey) || operationKey.Length > 128) throw new InvalidOperationException("شناسه یکتای عملیات فروش معتبر نیست.");
         if (payments.Count < 1 || payments.Any(x => x.AmountToman < 0)) throw new InvalidOperationException("روش پرداخت یا مبلغ تخصیص‌یافته معتبر نیست.");
+        var lineTotals = new List<long>(lines.Count);
+        foreach (var line in lines)
+        {
+            if (line.Quantity < 1 || line.UnitPrice < 0)
+                throw new InvalidOperationException("تعداد یا قیمت یکی از اقلام فروش معتبر نیست.");
+            try { lineTotals.Add(checked(line.UnitPrice * (long)line.Quantity)); }
+            catch (OverflowException) { throw new InvalidOperationException("مبلغ یکی از اقلام از محدوده مجاز بیشتر است."); }
+        }
+        if (!TrySumAmounts(lineTotals, out var subtotal))
+            throw new InvalidOperationException("جمع مبلغ اقلام از محدوده مجاز بیشتر است.");
+
         var paymentRegistry = new PaymentMethodService(database);
         var resolvedPayments = payments.Select(payment => (Payment: payment, Definition: paymentRegistry.Resolve(payment))).ToList();
         if (resolvedPayments.GroupBy(x => x.Definition.MethodId, StringComparer.Ordinal).Any(g => g.Count() > 1))
             throw new InvalidOperationException("هر روش پرداخت فقط یک‌بار در یک فاکتور قابل ثبت است.");
-        var subtotal = lines.Sum(x => x.LineTotal);
         if (discountToman < 0 || discountToman > subtotal) throw new InvalidOperationException("مبلغ تخفیف معتبر نیست.");
         var total = subtotal - discountToman;
-        if (payments.Sum(x => x.AmountToman) != total) throw new InvalidOperationException("مجموع روش‌های پرداخت باید با مبلغ فاکتور برابر باشد.");
+        if (!TrySumAmounts(payments.Select(x => x.AmountToman), out var paymentTotal) || paymentTotal != total)
+            throw new InvalidOperationException("مجموع روش‌های پرداخت معتبر نیست یا با مبلغ فاکتور برابر نیست.");
         if (payments.GroupBy(x => x.Method).Any(g => g.Count() > 1)) throw new InvalidOperationException("هر روش پرداخت فقط یک‌بار قابل ثبت است.");
+        if (!TrySumAmounts(resolvedPayments.Where(x => x.Definition.MethodGroup != "store_credit").Select(x => x.Payment.AmountToman), out var receivedAmount) ||
+            !TrySumAmounts(resolvedPayments.Where(x => x.Definition.MethodGroup == "store_credit").Select(x => x.Payment.AmountToman), out var creditAmount))
+            throw new InvalidOperationException("جمع مبالغ پرداخت از محدوده مجاز بیشتر است.");
         var invoice = $"T{DateTime.Now:yyMMddHHmmssfff}";
         using var db = database.OpenConnection(); using var tx = db.BeginTransaction();
         // Idempotent retry: if the previous commit succeeded but the caller did not receive
@@ -36,7 +50,7 @@ public sealed class SalesService(PosDatabase database)
             {
                 var priorId = reader.GetInt64(0); var priorInvoice = reader.GetString(1);
                 var sameHeader = reader.GetInt64(2) == subtotal && reader.GetInt64(3) == discountToman &&
-                    reader.GetInt64(4) == total && reader.GetInt64(6) == resolvedPayments.Where(x => x.Definition.MethodGroup != "store_credit").Sum(x => x.Payment.AmountToman) &&
+                    reader.GetInt64(4) == total && reader.GetInt64(6) == receivedAmount &&
                     (reader.IsDBNull(7) ? customerId is null : customerId == reader.GetInt64(7));
                 reader.Close();
                 if (!sameHeader || !ExistingLinesMatch(db, tx, priorId, lines) || !ExistingPaymentsMatch(db, tx, priorId, resolvedPayments))
@@ -61,10 +75,9 @@ public sealed class SalesService(PosDatabase database)
         {
             sale.Transaction = tx; sale.CommandText = "INSERT INTO sales(operation_key,invoice_number,subtotal_toman,discount_toman,total_toman,payment_method,received_toman,customer_id,shift_id,created_by) VALUES($key,$invoice,$sub,$discount,$total,$method,$received,$customer,$shift,$actor); SELECT last_insert_rowid();";
             sale.Parameters.AddWithValue("$key", operationKey); sale.Parameters.AddWithValue("$invoice", invoice); sale.Parameters.AddWithValue("$sub", subtotal); sale.Parameters.AddWithValue("$discount", discountToman); sale.Parameters.AddWithValue("$total", total);
-            sale.Parameters.AddWithValue("$method", string.Join("+", resolvedPayments.Select(x => x.Definition.Title))); sale.Parameters.AddWithValue("$received", resolvedPayments.Where(x => x.Definition.MethodGroup != "store_credit").Sum(x => x.Payment.AmountToman)); sale.Parameters.AddWithValue("$customer", (object?)customerId ?? DBNull.Value); sale.Parameters.AddWithValue("$shift", (object?)shiftId ?? DBNull.Value); sale.Parameters.AddWithValue("$actor", createdBy); saleId = Convert.ToInt64(sale.ExecuteScalar());
+            sale.Parameters.AddWithValue("$method", string.Join("+", resolvedPayments.Select(x => x.Definition.Title))); sale.Parameters.AddWithValue("$received", receivedAmount); sale.Parameters.AddWithValue("$customer", (object?)customerId ?? DBNull.Value); sale.Parameters.AddWithValue("$shift", (object?)shiftId ?? DBNull.Value); sale.Parameters.AddWithValue("$actor", createdBy); saleId = Convert.ToInt64(sale.ExecuteScalar());
         }
         
-        var creditAmount = resolvedPayments.Where(x => x.Definition.MethodGroup == "store_credit").Sum(x => x.Payment.AmountToman);
         if (creditAmount > 0 && customerId is null) throw new InvalidOperationException("برای ثبت نسیه، ابتدا مشتری را انتخاب کنید یا بسازید.");
         if (customerId is not null)
         {
@@ -107,6 +120,21 @@ public sealed class SalesService(PosDatabase database)
             audit.Transaction = tx; audit.CommandText = "INSERT INTO audit_log(actor,action,entity_type,entity_id,details_json) VALUES($actor,'sale.created','sale',$id,$details)"; audit.Parameters.AddWithValue("$actor", createdBy); audit.Parameters.AddWithValue("$id", saleId.ToString()); audit.Parameters.AddWithValue("$details", System.Text.Json.JsonSerializer.Serialize(new { invoice, totalToman = total, payments = resolvedPayments.Select(x => new { x.Definition.MethodId, x.Definition.Title, x.Definition.MethodGroup, AmountToman = x.Payment.AmountToman }) })); audit.ExecuteNonQuery();
         }
         tx.Commit(); return invoice;
+    }
+
+    internal static bool TrySumAmounts(IEnumerable<long> amounts, out long total)
+    {
+        total = 0;
+        try
+        {
+            foreach (var amount in amounts) total = checked(total + amount);
+            return true;
+        }
+        catch (OverflowException)
+        {
+            total = 0;
+            return false;
+        }
     }
 
     internal static void EnsurePaymentMethodsActive(

@@ -250,6 +250,15 @@ public sealed class Stage61DatabaseIntegrationTests
     }
 
     [Fact]
+    public void Sales_amount_aggregation_rejects_overflow_and_accepts_valid_totals()
+    {
+        Assert.False(SalesService.TrySumAmounts(new[] { long.MaxValue, 1L }, out var total));
+        Assert.Equal(0L, total);
+        Assert.True(SalesService.TrySumAmounts(new[] { 120L, 80L, 50L }, out total));
+        Assert.Equal(250L, total);
+    }
+
+    [Fact]
     public void Insufficient_stock_rolls_back_sale_payment_stock_movement_and_audit()
     {
         WithDatabase(database =>
