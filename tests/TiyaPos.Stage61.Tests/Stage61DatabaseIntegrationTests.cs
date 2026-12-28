@@ -119,6 +119,36 @@ public sealed class Stage61DatabaseIntegrationTests
     }
 
     [Fact]
+    public void Payment_method_titles_are_trimmed_unique_and_length_validated_without_audit_side_effects()
+    {
+        WithDatabase(database =>
+        {
+            CreateContext(database);
+            var manager = LoadSession(database, "qa-manager");
+            var registry = new PaymentMethodService(database);
+            var first = registry.AddProviderCreditMethod("  Provider Alpha  ", manager);
+            Assert.Equal("Provider Alpha", first.Title);
+            var second = registry.AddProviderCreditMethod("Provider Beta", manager);
+            var auditBefore = Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE entity_type='payment_method';");
+
+            Assert.Throws<InvalidOperationException>(() =>
+                registry.AddProviderCreditMethod("provider alpha", manager));
+            Assert.Throws<InvalidOperationException>(() =>
+                registry.Rename(second.MethodId, " PROVIDER ALPHA ", manager));
+            Assert.Throws<ArgumentException>(() =>
+                registry.AddProviderCreditMethod("   ", manager));
+            Assert.Throws<ArgumentException>(() =>
+                registry.AddProviderCreditMethod("X", manager));
+            Assert.Throws<ArgumentException>(() =>
+                registry.Rename(second.MethodId, new string('A', 61), manager));
+
+            Assert.Equal("Provider Alpha", registry.GetAll().Single(x => x.MethodId == first.MethodId).Title);
+            Assert.Equal("Provider Beta", registry.GetAll().Single(x => x.MethodId == second.MethodId).Title);
+            Assert.Equal(auditBefore, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE entity_type='payment_method';"));
+        });
+    }
+
+    [Fact]
     public void Mixed_provider_and_store_credit_payment_is_idempotent_and_keeps_ledgers_separate()
     {
         WithDatabase(database =>
