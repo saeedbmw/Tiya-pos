@@ -302,6 +302,15 @@ internal static class Program
                 catch (Exception closeError) { Console.Error.WriteLine("DIAG | Could not queue MainWindow close: " + closeError); }
             }
         });
+        // MainWindow is modeless in the real application (App.OnStartup calls Show()).
+        // Keep the STA dispatcher pumping until Closed instead of wrapping the shell
+        // in a nested modal ShowDialog loop.
+        var frame = new DispatcherFrame();
+        window.Closed += (_, _) =>
+        {
+            Trace("DIAG | MainWindow Closed event observed for " + expectedTitle);
+            frame.Continue = false;
+        };
         var watchdog = new DispatcherTimer { Interval = TimeSpan.FromSeconds(60) };
         watchdog.Tick += (_, _) =>
         {
@@ -311,9 +320,11 @@ internal static class Program
             try { window.Close(); } catch (Exception closeError) { Console.Error.WriteLine("DIAG | Watchdog close failed: " + closeError); }
         };
         watchdog.Start();
-        Trace("DIAG | Entering MainWindow.ShowDialog for " + expectedTitle);
-        window.ShowDialog();
-        Trace("DIAG | MainWindow.ShowDialog returned for " + expectedTitle);
+        Trace("DIAG | Showing modeless MainWindow for " + expectedTitle);
+        window.Show();
+        Trace("DIAG | Entering dispatcher frame for " + expectedTitle);
+        Dispatcher.PushFrame(frame);
+        Trace("DIAG | Dispatcher frame returned for " + expectedTitle);
         watchdog.Stop();
         Trace("DIAG | Waiting for UIA worker completion for " + expectedTitle + "; task status=" + worker.Status);
         if (!worker.Wait(TimeSpan.FromSeconds(20))) throw new TimeoutException("MainWindow UIA worker did not finish for " + expectedTitle);
