@@ -137,6 +137,10 @@ var relayAgentAllowlist = (Environment.GetEnvironmentVariable("TIYA_MANAGER_RELA
     .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
     .Where(x => x.Length is >= 3 and <= 64 && x.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_'))
     .ToHashSet(StringComparer.Ordinal);
+if (v1RemoteAccessEnabled &&
+    (string.IsNullOrWhiteSpace(relayOriginText) || relayTicketSecret is null ||
+     relayDeviceSyncSecret is null || relayAgentAllowlist.Count == 0))
+    throw new InvalidOperationException("Remote manager access requires TIYA_RELAY_ORIGIN, TIYA_RELAY_TICKET_SECRET, TIYA_RELAY_DEVICE_SYNC_SECRET, and TIYA_MANAGER_RELAY_AGENT_IDS.");
 await using (var initDb = new SqliteConnection(connectionString))
 {
     await initDb.OpenAsync();
@@ -626,7 +630,7 @@ app.MapPost("/api/devices/pair", async (PairDeviceRequest request, HttpContext h
     audit.Parameters.AddWithValue("$a", creator!); audit.Parameters.AddWithValue("$id", deviceId.ToString()); audit.Parameters.AddWithValue("$d", "{\"source\":\"one_time_pairing_code\"}");
     await audit.ExecuteNonQueryAsync(); await tx.CommitAsync();
     var ownerId = await ResolveManagerIdAsync(connectionString, creator!);
-    var relayConfigured = !string.IsNullOrWhiteSpace(relayOriginText) || relayDeviceSyncSecret is not null;
+    var relayConfigured = !string.IsNullOrWhiteSpace(relayOriginText) && relayDeviceSyncSecret is not null;
     if (relayConfigured && (ownerId is null || !await SyncRelayDeviceAsync(relayOriginText, relayDeviceSyncSecret, ownerId!, deviceId, true, 1)))
     {
         await using var disableDb = new SqliteConnection(connectionString); await disableDb.OpenAsync(); await using var disable = disableDb.CreateCommand();

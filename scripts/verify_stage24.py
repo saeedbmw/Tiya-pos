@@ -27,6 +27,8 @@ checks = {
 checks.update({
     "PWA uses same-origin API for local and gateway hosting": "const API = location.origin;" in js and "location.hostname}:5187" not in js,
     "served PWA script matches reference": js == served_js,
+    "remote access requires complete Relay configuration": "if (v1RemoteAccessEnabled &&" in api and "relayDeviceSyncSecret is null || relayAgentAllowlist.Count == 0" in api,
+    "pairing sync requires both Relay origin and device-sync secret": "var relayConfigured = !string.IsNullOrWhiteSpace(relayOriginText) && relayDeviceSyncSecret is not null;" in api,
     "remote ticket endpoint requires manager role": 'app.MapPost("/api/manager/relay/ticket"' in api and 'RequireRole("manager")' in api[api.index('app.MapPost("/api/manager/relay/ticket"'):api.index('app.MapGet("/api/manager/summary"')],
     "gateway proxies HTTPS HTTP only, not WebSocket": "WEBSOCKET_NOT_SUPPORTED_ON_MANAGER_GATEWAY" in gateway and "if (!context.Request.IsHttps)" in gateway,
     "relay validates device-bound one-time tickets": "TryValidateTicket(ticketProtocol[12..], agentId, ticketSecret" in relay and "replayStore.TryConsumeAsync" in relay,
