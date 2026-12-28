@@ -22,7 +22,7 @@ public sealed class SalesService(PosDatabase database)
         if (discountToman < 0 || discountToman > subtotal) throw new InvalidOperationException("مبلغ تخفیف معتبر نیست.");
         var total = subtotal - discountToman;
         if (payments.Sum(x => x.AmountToman) != total) throw new InvalidOperationException("مجموع روش‌های پرداخت باید با مبلغ فاکتور برابر باشد.");
-        var headerMethod = string.Join("+", payments.Select(HeaderMethod));
+        var headerMethod = string.Join("+", payments.Select(HeaderMethod).OrderBy(x => x, StringComparer.Ordinal));
         var receivedAmount = payments.Where(x => !IsCustomerDebt(x)).Sum(x => x.AmountToman);
         var invoice = $"T{DateTime.Now:yyMMddHHmmssfff}";
         using var db = database.OpenConnection(); using var tx = db.BeginTransaction();
