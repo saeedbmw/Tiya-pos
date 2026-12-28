@@ -309,7 +309,13 @@ internal static class Program
         window.Closed += (_, _) =>
         {
             Trace("DIAG | MainWindow Closed event observed for " + expectedTitle);
-            frame.Continue = false;
+            // Defer leaving the nested dispatcher frame until Window.Close has
+            // fully unwound its close/Closed event stack.
+            window.Dispatcher.BeginInvoke(DispatcherPriority.Send, new Action(() =>
+            {
+                frame.Continue = false;
+                Trace("DIAG | Dispatcher frame exit requested after Closed; continue=" + frame.Continue);
+            }));
         };
         var watchdog = new DispatcherTimer { Interval = TimeSpan.FromSeconds(60) };
         watchdog.Tick += (_, _) =>
