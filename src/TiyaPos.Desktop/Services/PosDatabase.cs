@@ -309,6 +309,9 @@ public sealed class PosDatabase
         "sales_returns", "sales_return_lines", "sales_exchange_lines", "return_settlements"
     ];
 
+    private static string QuoteSqliteIdentifier(string identifier)
+        => "\"" + identifier.Replace("\"", "\"\"", StringComparison.Ordinal) + "\"";
+
     private void MigrateRemovedReturnSchema(SqliteConnection db)
     {
         var existing = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -336,7 +339,7 @@ public sealed class PosDatabase
         foreach (var table in allTables)
         {
             using var foreignKeys = db.CreateCommand();
-            foreignKeys.CommandText = "PRAGMA foreign_key_list(" + table + ")";
+            foreignKeys.CommandText = "PRAGMA foreign_key_list(" + QuoteSqliteIdentifier(table) + ")";
             using var reader = foreignKeys.ExecuteReader();
             while (reader.Read())
             {
@@ -374,7 +377,7 @@ public sealed class PosDatabase
         {
             using var drop = db.CreateCommand();
             drop.Transaction = tx;
-            drop.CommandText = "DROP TABLE " + table;
+            drop.CommandText = "DROP TABLE " + QuoteSqliteIdentifier(table) + ";
             drop.ExecuteNonQuery();
         }
         using (var check = db.CreateCommand())
