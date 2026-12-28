@@ -145,17 +145,18 @@ Require(Scalar(db, "SELECT COUNT(*) FROM sales") == saleCountBefore, "Rejected c
 Require(Scalar(db, "SELECT COUNT(*) FROM sale_payments") == paymentsBeforeCardGuard, "Rejected card sale persisted payments.");
 Require(inventory.Search("TIYA-OPS-001").Single().Stock == stockBeforeCardGuard, "Rejected card sale changed stock.");
 Console.WriteLine("CARD EVIDENCE FAIL-CLOSED SMOKE PASSED");
-var mixedInvoice = sales.CommitSale(new[] { mixedLine }, 100, mixedPayments, "sale-op-mixed-001", customerId, shiftId, manager.Username);
+var cashBatchPayments = new[] { new PaymentAllocation("نقدی", 1900) };
+var mixedInvoice = sales.CommitSale(new[] { mixedLine }, 100, cashBatchPayments, "sale-op-mixed-001", customerId, shiftId, manager.Username);
 Require(!string.IsNullOrWhiteSpace(mixedInvoice), "Mixed-payment invoice was not returned.");
 Require(inventory.Search("TIYA-OPS-001").Single().Stock == 13, "Mixed sale did not reduce stock by two.");
-Require(Scalar(db, "SELECT COUNT(*) FROM sale_payments") == 2, "Mixed sale did not persist both payment rows.");
-Require(ScalarText(db, "SELECT status FROM sale_payments WHERE method='کارتخوان' ORDER BY id DESC LIMIT 1") == "ثبت_دستی_بدون_تأیید_دستگاه", "Card payment was incorrectly marked as device-confirmed.");
+Require(Scalar(db, "SELECT COUNT(*) FROM sale_payments") == paymentsBeforeCardGuard + 1, "Cash sale did not persist exactly one payment row.");
+Require(Scalar(db, "SELECT COUNT(*) FROM sale_payments WHERE method='کارتخوان'") == 0, "Deferred card payment was persisted.");
 
-var replayInvoice = sales.CommitSale(new[] { mixedLine }, 100, mixedPayments, "sale-op-mixed-001", customerId, shiftId, manager.Username);
+var replayInvoice = sales.CommitSale(new[] { mixedLine }, 100, cashBatchPayments, "sale-op-mixed-001", customerId, shiftId, manager.Username);
 Require(replayInvoice == mixedInvoice, "Identical sale retry did not return the original invoice.");
 Require(inventory.Search("TIYA-OPS-001").Single().Stock == 13, "Sale retry reduced stock a second time.");
 Expect<InvalidOperationException>(
-    () => sales.CommitSale(new[] { mixedLine }, 100, new[] { new PaymentAllocation("نقدی", 800), new PaymentAllocation("کارتخوان", 1100) }, "sale-op-mixed-001", customerId, shiftId, manager.Username),
+    () => sales.CommitSale(new[] { mixedLine }, 100, new[] { new PaymentAllocation("نقدی", 1800) }, "sale-op-mixed-001", customerId, shiftId, manager.Username),
     "Sale operation key accepted different payment allocation.");
 Require(Scalar(db, "SELECT COUNT(*) FROM sales") == saleCountBefore + 1, "Conflicting sale retry created another sale.");
 
@@ -247,15 +248,15 @@ var reports = new ReportsService(db);
 reports.AddExpense(manager, "بسته‌بندی", 100, "نقدی", "هزینه آزمون");
 shiftService.AddCashMovement(manager, shiftId, "cash_out", 200, "برداشت آزمون");
 var snapshot = shiftService.GetSnapshot(shiftId)!;
-Require(snapshot.CashSales == 1900 && snapshot.CardSales == 1000 && snapshot.CreditSales == 1000 && snapshot.ProviderCreditSales == 1000, "Shift payment breakdown is incorrect.");
-Require(snapshot.ExpectedCash == 11700, "Expected shift cash calculation is incorrect.");
-var close = shiftService.CloseShift(manager, shiftId, 11700, "بستن شیفت آزمون");
-Require(close.ExpectedCash == 11700 && close.Difference == 0, "Shift close reconciliation is incorrect.");
+Require(snapshot.CashSales == 2900 && snapshot.CardSales == 0 && snapshot.CreditSales == 1000 && snapshot.ProviderCreditSales == 1000, "Shift payment breakdown is incorrect.");
+Require(snapshot.ExpectedCash == 12700, "Expected shift cash calculation is incorrect.");
+var close = shiftService.CloseShift(manager, shiftId, 12700, "بستن شیفت آزمون");
+Require(close.ExpectedCash == 12700 && close.Difference == 0, "Shift close reconciliation is incorrect.");
 
 var today = DateOnly.FromDateTime(DateTime.UtcNow);
 var summary = reports.GetSummary(today, today, manager);
 Require(summary.SalesCount == 4 && summary.GrossSales == 5000 && summary.Discounts == 100 && summary.NetSales == 4900, "Sales report totals are incorrect.");
-Require(summary.Cash == 1900 && summary.Card == 1000 && summary.Credit == 1000 && summary.ProviderCredit == 1000, "Sales report payment totals are incorrect.");
+Require(summary.Cash == 2900 && summary.Card == 0 && summary.Credit == 1000 && summary.ProviderCredit == 1000, "Sales report payment totals are incorrect.");
 Require(summary.EstimatedCost == 2500 && summary.EstimatedGrossProfit == 2400 && summary.Expenses == 100 && summary.EstimatedNetProfit == 2300, "Profit/loss report calculations are incorrect.");
 Require(summary.CustomerDebt == 500 && summary.SupplierDebt == 1500, "Customer/supplier balances in report are incorrect.");
 var top = reports.GetTopProducts(today, today, manager, 5);
@@ -543,7 +544,7 @@ Console.WriteLine("INVOICE PDF INTEGRATION PASSED: Persian RTL PDF file, invoice
 
 Console.WriteLine("BACKUP/RESTORE INTEGRATION PASSED: SQLite backup, manifest, content verification, restore round-trip, emergency snapshot, audit event and invalid-source rejection.");
 
-Console.WriteLine("OPERATIONS SMOKE PASSED: purchase, supplier ledger, cash/card/provider-credit sales, customer debt/deposit, stock, shifts, reports, role boundaries, legacy migration, SQLite integrity, concurrent sale idempotency and process-crash transaction recovery.");
+Console.WriteLine("OPERATIONS SMOKE PASSED: purchase, supplier ledger, cash/provider-credit sales, customer debt/deposit, stock, shifts, reports, role boundaries, legacy migration, SQLite integrity, concurrent sale idempotency and process-crash transaction recovery.");
 '@ | Set-Content (Join-Path $temp 'Program.cs')
     & dotnet.exe run --project (Join-Path $temp 'OperationsSmoke.csproj') --configuration Release -- $temp
     if ($LASTEXITCODE -ne 0) { throw 'Operations smoke test failed' }
