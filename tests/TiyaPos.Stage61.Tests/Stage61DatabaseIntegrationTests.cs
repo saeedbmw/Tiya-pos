@@ -463,6 +463,45 @@ public sealed class Stage61DatabaseIntegrationTests
     }
 
     [Fact]
+    public void Customer_deposit_and_application_replays_reject_changed_context_without_side_effects()
+    {
+        WithDatabase(database =>
+        {
+            var (_, customerId, shiftId) = CreateContext(database);
+            var manager = LoadSession(database, "qa-manager");
+            var variant = LoadVariant(database, 1);
+            new SalesService(database).CommitSale(
+                [new CartLine { Variant = variant }], 0,
+                [new PaymentAllocation("نسیه", variant.SalePriceToman, "store_credit")],
+                "stage61-deposit-idempotency-sale", customerId, shiftId, "qa-stage61");
+
+            var service = new CustomerService(database);
+            service.AddDeposit(customerId, 1000, "بیعانه ثابت", "stage61-deposit-idempotency-add", manager);
+            service.AddDeposit(customerId, 1000, "بیعانه ثابت", "stage61-deposit-idempotency-add", manager);
+            Assert.Throws<InvalidOperationException>(() =>
+                service.AddDeposit(customerId, 1001, "بیعانه ثابت", "stage61-deposit-idempotency-add", manager));
+            Assert.Throws<InvalidOperationException>(() =>
+                service.AddDeposit(customerId, 1000, "توضیح متفاوت", "stage61-deposit-idempotency-add", manager));
+
+            service.ApplyDepositToDebt(customerId, 400, "stage61-deposit-idempotency-apply", manager);
+            service.ApplyDepositToDebt(customerId, 400, "stage61-deposit-idempotency-apply", manager);
+            Assert.Throws<InvalidOperationException>(() =>
+                service.ApplyDepositToDebt(customerId, 401, "stage61-deposit-idempotency-apply", manager));
+
+            Assert.Equal(600L, Scalar(database,
+                "SELECT deposit_balance_toman FROM customers WHERE id=" + customerId + ";"));
+            Assert.Equal(variant.SalePriceToman - 400, Scalar(database,
+                "SELECT SUM(CASE WHEN entry_type='debt' THEN amount_toman WHEN entry_type='payment' THEN -amount_toman ELSE 0 END) FROM customer_ledger WHERE customer_id=" + customerId + ";"));
+            Assert.Equal(2L, Scalar(database,
+                "SELECT COUNT(*) FROM customer_operations WHERE customer_id=" + customerId + ";"));
+            Assert.Equal(1L, Scalar(database,
+                "SELECT COUNT(*) FROM customer_ledger WHERE customer_id=" + customerId + " AND entry_type='deposit_used';"));
+            Assert.Equal(2L, Scalar(database,
+                "SELECT COUNT(*) FROM audit_log WHERE entity_type='customer' AND action IN ('customer.deposit','customer.deposit_apply');"));
+        });
+    }
+
+    [Fact]
     public void Customer_deposit_application_and_partial_then_full_debt_settlement_reconcile_without_overdraw()
     {
         WithDatabase(database =>
