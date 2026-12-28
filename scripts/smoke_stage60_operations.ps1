@@ -27,6 +27,21 @@ static void Expect<T>(Action action, string message) where T : Exception
     catch (T) { return; }
     throw new Exception(message);
 }
+static void RequirePdfPageSize(string path, double expectedWidth, double expectedHeight, string label)
+{
+    var pdfText = System.Text.Encoding.Latin1.GetString(File.ReadAllBytes(path));
+    var match = System.Text.RegularExpressions.Regex.Match(pdfText,
+        @"/MediaBox\\s*\\[\\s*([0-9.]+)\\s+([0-9.]+)\\s+([0-9.]+)\\s+([0-9.]+)\\s*\\]");
+    Require(match.Success, label + " PDF does not expose a readable MediaBox.");
+    var x0 = double.Parse(match.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
+    var y0 = double.Parse(match.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture);
+    var x1 = double.Parse(match.Groups[3].Value, System.Globalization.CultureInfo.InvariantCulture);
+    var y1 = double.Parse(match.Groups[4].Value, System.Globalization.CultureInfo.InvariantCulture);
+    Require(Math.Abs((x1 - x0) - expectedWidth) < 0.2 &&
+            Math.Abs((y1 - y0) - expectedHeight) < 0.2,
+        label + " PDF page dimensions were " + (x1 - x0) + " x " + (y1 - y0) +
+        " pt; expected " + expectedWidth + " x " + expectedHeight + " pt.");
+}
 static long Scalar(PosDatabase db, string sql)
 {
     using var c = db.OpenConnection();
@@ -473,18 +488,25 @@ var pdfTail = System.Text.Encoding.ASCII.GetString(pdfBytes, Math.Max(0, pdfByte
 Require(pdfTail.Contains("%%EOF"), "Invoice PDF is missing its EOF marker.");
 Require(System.Text.Encoding.ASCII.GetString(pdfBytes).Contains("/Type /Page"),
     "Invoice PDF does not contain a page object.");
+RequirePdfPageSize(generatedPdf, 595.28, 841.89, "A4 invoice");
 var reprintedPdf = invoicePdf.GeneratePdf(mixedInvoice, Path.Combine(Path.GetDirectoryName(db.DatabasePath)!, "invoice-reprint.pdf"));
 Require(File.Exists(reprintedPdf) && new FileInfo(reprintedPdf).Length > 1000,
     "Reprinting an existing invoice did not produce a PDF.");
+RequirePdfPageSize(reprintedPdf, 595.28, 841.89, "A4 reprint");
 var paperSizeBeforeA5 = settingsService.Load();
 settingsService.Save(paperSizeBeforeA5 with { InvoicePaperSize = "A5" }, manager.Username, paperSizeBeforeA5.Revision);
 var a5Document = invoicePdf.LoadInvoice(mixedInvoice);
 Require(a5Document.PaperSize == "A5", "Invoice document did not use the configured A5 paper size.");
 var a5Pdf = invoicePdf.GeneratePdf(mixedInvoice, Path.Combine(Path.GetDirectoryName(db.DatabasePath)!, "invoice-a5.pdf"));
 Require(File.Exists(a5Pdf) && new FileInfo(a5Pdf).Length > 1000, "A5 invoice PDF was not generated.");
+RequirePdfPageSize(a5Pdf, 419.53, 595.28, "A5 invoice");
+var a5ReprintPdf = invoicePdf.GeneratePdf(mixedInvoice, Path.Combine(Path.GetDirectoryName(db.DatabasePath)!, "invoice-a5-reprint.pdf"));
+RequirePdfPageSize(a5ReprintPdf, 419.53, 595.28, "A5 reprint");
 var paperSizeAfterA5 = settingsService.Load();
 settingsService.Save(paperSizeAfterA5 with { InvoicePaperSize = "A4" }, manager.Username, paperSizeAfterA5.Revision);
 Require(invoicePdf.LoadInvoice(mixedInvoice).PaperSize == "A4", "A4 invoice paper setting did not restore after A5 test.");
+var a4ReprintAfterRestore = invoicePdf.GeneratePdf(mixedInvoice, Path.Combine(Path.GetDirectoryName(db.DatabasePath)!, "invoice-a4-reprint-after-restore.pdf"));
+RequirePdfPageSize(a4ReprintAfterRestore, 595.28, 841.89, "A4 reprint after restoring settings");
 Expect<KeyNotFoundException>(() => invoicePdf.GeneratePdf("T000000000000000"),
     "PDF service generated an invoice for an unknown invoice number.");
 Console.WriteLine("INVOICE PDF INTEGRATION PASSED: Persian RTL PDF file, invoice/customer/line/payment data, dynamic provider labels, totals, page structure and reprint.");
