@@ -89,6 +89,80 @@ public sealed class InventoryServiceAuthorizationTests
         });
     }
 
+
+    [Fact]
+    public void Demoted_manager_cannot_create_products_or_suppliers()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            Execute(database, "UPDATE app_users SET role='seller' WHERE username='qa-manager'");
+            var service = new InventoryService(database, manager);
+            Assert.Throws<UnauthorizedAccessException>(() => service.AddSupplier("مدیر تنزل‌یافته", null, null));
+            Assert.Throws<UnauthorizedAccessException>(() => service.AddProduct("کالای مدیر تنزل‌یافته", null, "AUTH-DEMOTED-001", null, null, 1000, 500, 0, 0));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM suppliers WHERE name='مدیر تنزل‌یافته'"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM products WHERE name='کالای مدیر تنزل‌یافته'"));
+        });
+    }
+
+    [Fact]
+    public void Demoted_manager_cannot_receive_purchase_or_change_stock()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var before = Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1");
+            Execute(database, "UPDATE app_users SET role='seller' WHERE username='qa-manager'");
+            var service = new InventoryService(database, manager);
+            Assert.Throws<UnauthorizedAccessException>(() => service.ReceivePurchase(null, null,
+                [new PurchaseLineInput(1, 2, 1500)], null, "auth-demoted-purchase"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM purchase_receipts WHERE operation_key='auth-demoted-purchase'"));
+            Assert.Equal(before, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1"));
+        });
+    }
+
+    [Fact]
+    public void Demoted_manager_cannot_record_supplier_payment_or_ledger_entry()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            Execute(database, "UPDATE app_users SET role='seller' WHERE username='qa-manager'");
+            var service = new InventoryService(database, manager);
+            Assert.Throws<UnauthorizedAccessException>(() => service.RecordSupplierPayment(1, 1000, "نقدی", null, null, null, null));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM supplier_payments"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM supplier_ledger WHERE entry_type='payment'"));
+        });
+    }
+
+    [Fact]
+    public void Demoted_manager_cannot_complete_stocktake_or_change_inventory()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var before = Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1");
+            Execute(database, "UPDATE app_users SET role='seller' WHERE username='qa-manager'");
+            var service = new InventoryService(database, manager);
+            Assert.Throws<UnauthorizedAccessException>(() => service.RecordStocktake(1, checked((int)before + 2), "تست مدیر تنزل‌یافته", "auth-demoted-stocktake"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM stocktake_sessions WHERE operation_key='auth-demoted-stocktake'"));
+            Assert.Equal(before, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1"));
+        });
+    }
+
+    [Fact]
+    public void Inactive_manager_cannot_move_or_dispose_defective_inventory()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var healthyBefore = Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1");
+            var defectiveBefore = Scalar(database, "SELECT defective_quantity FROM variants WHERE id=1");
+            Execute(database, "UPDATE app_users SET is_active=0 WHERE username='qa-manager'");
+            var service = new InventoryService(database, manager);
+            Assert.Throws<UnauthorizedAccessException>(() => service.MoveToDefective(1, 1, "تست مدیر غیرفعال"));
+            Assert.Throws<UnauthorizedAccessException>(() => service.DisposeDefective(1, 1, "تست مدیر غیرفعال"));
+            Assert.Equal(healthyBefore, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1"));
+            Assert.Equal(defectiveBefore, Scalar(database, "SELECT defective_quantity FROM variants WHERE id=1"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM defective_movements"));
+        });
+    }
+
     private static void WithDatabase(Action<PosDatabase, UserSession, UserSession> action)
     {
         var path = Path.Combine(Path.GetTempPath(), $"tiya-stage61-inventory-auth-{Guid.NewGuid():N}.db");
