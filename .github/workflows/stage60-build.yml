@@ -26,6 +26,8 @@ jobs:
           python-version: '3.12'
       - name: Validate Python scripts
         run: python -m compileall -q scripts
+      - name: Verify removed returns feature stays absent
+        run: python scripts/verify_no_return_feature.py
   verify:
     runs-on: windows-latest
     timeout-minutes: 60
