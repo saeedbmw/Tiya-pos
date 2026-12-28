@@ -34,7 +34,7 @@ public partial class StoreSettingsWindow : Window
     {
         try
         {
-            var added = _paymentMethods.AddProviderCreditMethod(NewPaymentMethodBox.Text, _user.Username);
+            var added = _paymentMethods.AddProviderCreditMethod(NewPaymentMethodBox.Text, _user);
             NewPaymentMethodBox.Clear(); LoadSettings();
             PaymentMethodsGrid.SelectedItem = _paymentMethods.GetAll().Single(x => x.MethodId == added.MethodId);
             StatusText.Text = $"روش «{added.Title}» اضافه شد.";
@@ -45,14 +45,14 @@ public partial class StoreSettingsWindow : Window
     private void RenamePaymentMethod_Click(object sender, RoutedEventArgs e)
     {
         if (SelectedMethod is not { } selected) { StatusText.Text = "ابتدا یک روش پرداخت را انتخاب کنید."; return; }
-        try { _paymentMethods.Rename(selected.MethodId, RenamePaymentMethodBox.Text, _user.Username); LoadSettings(); StatusText.Text = "عنوان روش پرداخت تغییر کرد؛ سوابق قبلی محفوظ ماندند."; }
+        try { _paymentMethods.Rename(selected.MethodId, RenamePaymentMethodBox.Text, _user); LoadSettings(); StatusText.Text = "عنوان روش پرداخت تغییر کرد؛ سوابق قبلی محفوظ ماندند."; }
         catch (Exception ex) { StatusText.Text = ex.Message; }
     }
 
     private void TogglePaymentMethod_Click(object sender, RoutedEventArgs e)
     {
         if (SelectedMethod is not { } selected) { StatusText.Text = "ابتدا یک روش پرداخت را انتخاب کنید."; return; }
-        try { _paymentMethods.SetActive(selected.MethodId, !selected.IsActive, _user.Username); LoadSettings(); StatusText.Text = "وضعیت روش پرداخت تغییر کرد."; }
+        try { _paymentMethods.SetActive(selected.MethodId, !selected.IsActive, _user); LoadSettings(); StatusText.Text = "وضعیت روش پرداخت تغییر کرد."; }
         catch (Exception ex) { StatusText.Text = ex.Message; }
     }
 
@@ -61,7 +61,7 @@ public partial class StoreSettingsWindow : Window
     private void MoveSelected(int direction)
     {
         if (SelectedMethod is not { } selected) { StatusText.Text = "ابتدا یک روش پرداخت را انتخاب کنید."; return; }
-        try { _paymentMethods.Move(selected.MethodId, direction, _user.Username); LoadSettings(); StatusText.Text = "ترتیب نمایش روش‌ها به‌روزرسانی شد."; }
+        try { _paymentMethods.Move(selected.MethodId, direction, _user); LoadSettings(); StatusText.Text = "ترتیب نمایش روش‌ها به‌روزرسانی شد."; }
         catch (Exception ex) { StatusText.Text = ex.Message; }
     }
 

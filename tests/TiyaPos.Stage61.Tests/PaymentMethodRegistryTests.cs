@@ -28,7 +28,7 @@ public sealed class PaymentMethodRegistryTests
         {
             var service = new PaymentMethodService(database);
             foreach (var name in new[] { "دیجی‌پی", "اسنپ‌پی", "اعتبارینو", "پرداخت اقساطی فروشگاه" })
-                service.AddProviderCreditMethod(name, "manager-test");
+                service.AddProviderCreditMethod(name, ManagerSession(database));
             var providers = service.GetAll().Where(x => x.MethodGroup == "provider_credit").ToArray();
             Assert.Equal(4, providers.Length);
             Assert.Equal(7, service.GetActive().Count);
@@ -42,9 +42,9 @@ public sealed class PaymentMethodRegistryTests
         WithDatabase(database =>
         {
             var service = new PaymentMethodService(database);
-            var created = service.AddProviderCreditMethod("دیجی‌پی", "manager-test");
-            service.Rename(created.MethodId, "دیجی‌پی اقساطی", "manager-test");
-            service.SetActive(created.MethodId, false, "manager-test");
+            var created = service.AddProviderCreditMethod("دیجی‌پی", ManagerSession(database));
+            service.Rename(created.MethodId, "دیجی‌پی اقساطی", ManagerSession(database));
+            service.SetActive(created.MethodId, false, ManagerSession(database));
             var stored = service.GetAll().Single(x => x.MethodId == created.MethodId);
             Assert.Equal("دیجی‌پی اقساطی", stored.Title);
             Assert.False(stored.IsActive);
@@ -58,9 +58,9 @@ public sealed class PaymentMethodRegistryTests
         WithDatabase(database =>
         {
             var service = new PaymentMethodService(database);
-            service.SetActive("card", false, "manager-test");
-            service.SetActive("store_credit", false, "manager-test");
-            Assert.Throws<InvalidOperationException>(() => service.SetActive("cash", false, "manager-test"));
+            service.SetActive("card", false, ManagerSession(database));
+            service.SetActive("store_credit", false, ManagerSession(database));
+            Assert.Throws<InvalidOperationException>(() => service.SetActive("cash", false, ManagerSession(database)));
             Assert.Single(service.GetActive());
         });
     }
@@ -90,7 +90,7 @@ public sealed class PaymentMethodRegistryTests
                 }
             }
 
-            var method = new PaymentMethodService(database).AddProviderCreditMethod("دیجی‌پی", "manager-test");
+            var method = new PaymentMethodService(database).AddProviderCreditMethod("دیجی‌پی", ManagerSession(database));
             ProductVariant variant;
             using (var db = database.OpenConnection())
             using (var cmd = db.CreateCommand())
@@ -120,6 +120,16 @@ public sealed class PaymentMethodRegistryTests
             Assert.Equal(method.MethodId, result.GetString(0));
             Assert.Equal("ثبت_دستی_در_انتظار_تأیید_ارائه‌دهنده", result.GetString(1));
         });
+    }
+
+    private static UserSession ManagerSession(PosDatabase database)
+    {
+        using var db = database.OpenConnection();
+        using var cmd = db.CreateCommand();
+        cmd.CommandText = "SELECT id,username,display_name,role FROM app_users WHERE username='manager-test' AND is_active=1";
+        using var reader = cmd.ExecuteReader();
+        Assert.True(reader.Read(), "Active manager test user not found.");
+        return new UserSession(reader.GetInt64(0), reader.GetString(1), reader.GetString(2), reader.GetString(3));
     }
 
     private static void WithDatabase(Action<PosDatabase> action)

@@ -41,37 +41,37 @@ public sealed class PaymentMethodService(PosDatabase database)
         return method;
     }
 
-    public PaymentMethod AddProviderCreditMethod(string title, string actor)
+    public PaymentMethod AddProviderCreditMethod(string title, UserSession actor)
     {
-        var name = NormalizeTitle(title); ValidateActor(actor); var id = "provider-credit:" + Guid.NewGuid().ToString("N");
+        var name = NormalizeTitle(title);  var id = "provider-credit:" + Guid.NewGuid().ToString("N");
         using var db = _database.OpenConnection(); using var tx = db.BeginTransaction();
-        RequireManager(db, tx, actor);
+        var actorName = RequireManager(db, tx, actor);
         using (var cmd = db.CreateCommand())
         {
             cmd.Transaction = tx;
             cmd.CommandText = "INSERT INTO payment_methods(method_id,title,method_group,is_active,sort_order,is_system,config_json) VALUES($id,$title,'provider_credit',1,COALESCE((SELECT MAX(sort_order) FROM payment_methods),0)+10,0,'{}')";
             cmd.Parameters.AddWithValue("$id", id); cmd.Parameters.AddWithValue("$title", name); cmd.ExecuteNonQuery();
         }
-        Audit(db, tx, actor, "payment_method.created", id, new { title = name, methodGroup = "provider_credit" });
+        Audit(db, tx, actorName, "payment_method.created", id, new { title = name, methodGroup = "provider_credit" });
         tx.Commit(); return GetAll().Single(x => x.MethodId == id);
     }
 
-    public void Rename(string methodId, string title, string actor)
+    public void Rename(string methodId, string title, UserSession actor)
     {
-        var name = NormalizeTitle(title); ValidateActor(actor);
+        var name = NormalizeTitle(title); 
         using var db = _database.OpenConnection(); using var tx = db.BeginTransaction();
-        RequireManager(db, tx, actor);
+        var actorName = RequireManager(db, tx, actor);
         using var cmd = db.CreateCommand(); cmd.Transaction = tx;
         cmd.CommandText = "UPDATE payment_methods SET title=$title,updated_at=CURRENT_TIMESTAMP WHERE method_id=$id";
         cmd.Parameters.AddWithValue("$title", name); cmd.Parameters.AddWithValue("$id", methodId);
         if (cmd.ExecuteNonQuery() != 1) throw new InvalidOperationException("روش پرداخت پیدا نشد.");
-        Audit(db, tx, actor, "payment_method.renamed", methodId, new { title = name }); tx.Commit();
+        Audit(db, tx, actorName, "payment_method.renamed", methodId, new { title = name }); tx.Commit();
     }
 
-    public void SetActive(string methodId, bool active, string actor)
+    public void SetActive(string methodId, bool active, UserSession actor)
     {
-        ValidateActor(actor); using var db = _database.OpenConnection(); using var tx = db.BeginTransaction();
-        RequireManager(db, tx, actor);
+         using var db = _database.OpenConnection(); using var tx = db.BeginTransaction();
+        var actorName = RequireManager(db, tx, actor);
         if (!active)
         {
             using var count = db.CreateCommand(); count.Transaction = tx;
@@ -83,14 +83,14 @@ public sealed class PaymentMethodService(PosDatabase database)
         cmd.CommandText = "UPDATE payment_methods SET is_active=$active,updated_at=CURRENT_TIMESTAMP WHERE method_id=$id";
         cmd.Parameters.AddWithValue("$active", active ? 1 : 0); cmd.Parameters.AddWithValue("$id", methodId);
         if (cmd.ExecuteNonQuery() != 1) throw new InvalidOperationException("روش پرداخت پیدا نشد.");
-        Audit(db, tx, actor, active ? "payment_method.activated" : "payment_method.deactivated", methodId, new { active }); tx.Commit();
+        Audit(db, tx, actorName, active ? "payment_method.activated" : "payment_method.deactivated", methodId, new { active }); tx.Commit();
     }
 
-    public void Move(string methodId, int direction, string actor)
+    public void Move(string methodId, int direction, UserSession actor)
     {
         if (direction is not (-1 or 1)) throw new ArgumentOutOfRangeException(nameof(direction));
-        ValidateActor(actor); using var db = _database.OpenConnection(); using var tx = db.BeginTransaction();
-        RequireManager(db, tx, actor);
+         using var db = _database.OpenConnection(); using var tx = db.BeginTransaction();
+        var actorName = RequireManager(db, tx, actor);
         var ids = new List<string>();
         using (var read = db.CreateCommand())
         {
@@ -104,18 +104,22 @@ public sealed class PaymentMethodService(PosDatabase database)
             using var cmd = db.CreateCommand(); cmd.Transaction = tx; cmd.CommandText = "UPDATE payment_methods SET sort_order=$order WHERE method_id=$id";
             cmd.Parameters.AddWithValue("$order", (i + 1) * 10); cmd.Parameters.AddWithValue("$id", ids[i]); cmd.ExecuteNonQuery();
         }
-        Audit(db, tx, actor, "payment_method.reordered", methodId, new { direction }); tx.Commit();
+        Audit(db, tx, actorName, "payment_method.reordered", methodId, new { direction }); tx.Commit();
     }
 
-    private static void RequireManager(SqliteConnection db, SqliteTransaction tx, string actor)
+    private static string RequireManager(SqliteConnection db, SqliteTransaction tx, UserSession actor)
     {
-        ValidateActor(actor);
+        if (actor is null || !actor.IsManager)
+            throw new UnauthorizedAccessException("فقط مدیر فعال مجاز به تغییر روش‌های پرداخت است.");
         using var cmd = db.CreateCommand();
         cmd.Transaction = tx;
-        cmd.CommandText = "SELECT COUNT(*) FROM app_users WHERE username=$actor COLLATE NOCASE AND role='manager' AND is_active=1";
-        cmd.Parameters.AddWithValue("$actor", actor.Trim());
-        if (Convert.ToInt32(cmd.ExecuteScalar()) != 1)
-            throw new UnauthorizedAccessException("فقط مدیر فعال مجاز به تغییر روش‌های پرداخت است.");
+        cmd.CommandText = "SELECT username FROM app_users WHERE id=$id AND username=$username COLLATE NOCASE AND role='manager' AND is_active=1";
+        cmd.Parameters.AddWithValue("$id", actor.UserId);
+        cmd.Parameters.AddWithValue("$username", actor.Username);
+        var persistedUsername = cmd.ExecuteScalar() as string;
+        if (string.IsNullOrWhiteSpace(persistedUsername))
+            throw new UnauthorizedAccessException("نشست مدیر معتبر یا فعال نیست.");
+        return persistedUsername;
     }
 
     private static PaymentMethod Read(SqliteDataReader r) => new(r.GetString(0), r.GetString(1), r.GetString(2), r.GetInt32(3) == 1, r.GetInt32(4), r.GetInt32(5) == 1);
@@ -125,7 +129,6 @@ public sealed class PaymentMethodService(PosDatabase database)
         if (value.Length is < 2 or > 60) throw new ArgumentException("عنوان روش پرداخت باید بین ۲ تا ۶۰ نویسه باشد.");
         return value;
     }
-    private static void ValidateActor(string actor) { if (string.IsNullOrWhiteSpace(actor)) throw new ArgumentException("ثبت‌کننده تغییرات مشخص نیست.", nameof(actor)); }
     private static void Audit(SqliteConnection db, SqliteTransaction tx, string actor, string action, string id, object details)
     {
         using var cmd = db.CreateCommand(); cmd.Transaction = tx;

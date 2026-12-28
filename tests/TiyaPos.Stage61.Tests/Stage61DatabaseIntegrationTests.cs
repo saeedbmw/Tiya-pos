@@ -69,19 +69,22 @@ public sealed class Stage61DatabaseIntegrationTests
         {
             CreateContext(database);
             var registry = new PaymentMethodService(database);
-
+            var sellerSession = LoadSession(database, "qa-stage61");
+            var managerSession = LoadSession(database, "qa-manager");
             Assert.Throws<UnauthorizedAccessException>(() =>
-                registry.AddProviderCreditMethod("روش غیرمجاز", "qa-stage61"));
-
-            var provider = registry.AddProviderCreditMethod("روش مدیریتی", "qa-manager");
+                registry.AddProviderCreditMethod("روش غیرمجاز", sellerSession));
+            var forgedManagerClaim = sellerSession with { Role = "manager" };
+            Assert.Throws<UnauthorizedAccessException>(() =>
+                registry.AddProviderCreditMethod("نشست جعلی", forgedManagerClaim));
+            var provider = registry.AddProviderCreditMethod("روش مدیریتی", managerSession);
             var originalOrder = registry.GetAll().Single(x => x.MethodId == provider.MethodId).SortOrder;
 
             Assert.Throws<UnauthorizedAccessException>(() =>
-                registry.Rename(provider.MethodId, "تغییر غیرمجاز", "qa-stage61"));
+                registry.Rename(provider.MethodId, "تغییر غیرمجاز", sellerSession));
             Assert.Throws<UnauthorizedAccessException>(() =>
-                registry.SetActive(provider.MethodId, false, "qa-stage61"));
+                registry.SetActive(provider.MethodId, false, sellerSession));
             Assert.Throws<UnauthorizedAccessException>(() =>
-                registry.Move(provider.MethodId, -1, "qa-stage61"));
+                registry.Move(provider.MethodId, -1, sellerSession));
 
             var unchanged = registry.GetAll().Single(x => x.MethodId == provider.MethodId);
             Assert.Equal("روش مدیریتی", unchanged.Title);
@@ -89,12 +92,16 @@ public sealed class Stage61DatabaseIntegrationTests
             Assert.Equal(originalOrder, unchanged.SortOrder);
             Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE entity_type='payment_method';"));
 
-            registry.Rename(provider.MethodId, "عنوان مدیر", "qa-manager");
-            registry.SetActive(provider.MethodId, false, "qa-manager");
-            registry.SetActive(provider.MethodId, true, "qa-manager");
-            registry.Move(provider.MethodId, -1, "qa-manager");
+            registry.Rename(provider.MethodId, "عنوان مدیر", managerSession);
+            registry.SetActive(provider.MethodId, false, managerSession);
+            registry.SetActive(provider.MethodId, true, managerSession);
+            registry.Move(provider.MethodId, -1, managerSession);
 
             Assert.Equal("عنوان مدیر", registry.GetAll().Single(x => x.MethodId == provider.MethodId).Title);
+            Assert.Equal(5L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE entity_type='payment_method';"));
+            Execute(database, "UPDATE app_users SET is_active=0 WHERE username='qa-manager';");
+            Assert.Throws<UnauthorizedAccessException>(() =>
+                registry.Rename(provider.MethodId, "مدیر غیرفعال", managerSession));
             Assert.Equal(5L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE entity_type='payment_method';"));
         });
     }
@@ -106,7 +113,7 @@ public sealed class Stage61DatabaseIntegrationTests
         {
             var (userId, customerId, shiftId) = CreateContext(database);
             var methods = new PaymentMethodService(database);
-            var provider = methods.AddProviderCreditMethod("دیجی‌پی آزمون", "qa-manager");
+            var provider = methods.AddProviderCreditMethod("دیجی‌پی آزمون", managerSession);
             var variant = LoadVariant(database, 1);
             Assert.True(variant.SalePriceToman >= 3);
 
@@ -184,8 +191,8 @@ public sealed class Stage61DatabaseIntegrationTests
         {
             var (_, customerId, shiftId) = CreateContext(database);
             var registry = new PaymentMethodService(database);
-            var firstProvider = registry.AddProviderCreditMethod("دیجی‌پی ترکیبی", "qa-manager");
-            var secondProvider = registry.AddProviderCreditMethod("اسنپ‌پی ترکیبی", "qa-manager");
+            var firstProvider = registry.AddProviderCreditMethod("دیجی‌پی ترکیبی", managerSession);
+            var secondProvider = registry.AddProviderCreditMethod("اسنپ‌پی ترکیبی", managerSession);
             var variant = LoadVariant(database, 1);
             Assert.True(variant.SalePriceToman > 10);
 
@@ -272,8 +279,8 @@ public sealed class Stage61DatabaseIntegrationTests
         {
             var (_, _, shiftId) = CreateContext(database);
             var registry = new PaymentMethodService(database);
-            var provider = registry.AddProviderCreditMethod("اسنپ‌پی آزمون", "qa-manager");
-            registry.SetActive(provider.MethodId, false, "qa-manager");
+            var provider = registry.AddProviderCreditMethod("اسنپ‌پی آزمون", managerSession);
+            registry.SetActive(provider.MethodId, false, managerSession);
             var variant = LoadVariant(database, 3);
 
             Assert.Throws<InvalidOperationException>(() => new SalesService(database).CommitSale(
@@ -295,8 +302,8 @@ public sealed class Stage61DatabaseIntegrationTests
         {
             var (_, customerId, shiftId) = CreateContext(database);
             var registry = new PaymentMethodService(database);
-            var first = registry.AddProviderCreditMethod("دیجی‌پی گزارش", "qa-manager");
-            var second = registry.AddProviderCreditMethod("اسنپ‌پی گزارش", "qa-manager");
+            var first = registry.AddProviderCreditMethod("دیجی‌پی گزارش", managerSession);
+            var second = registry.AddProviderCreditMethod("اسنپ‌پی گزارش", managerSession);
             var variant = LoadVariant(database, 1);
             Assert.True(variant.SalePriceToman > 3);
             var allocations = new[]
@@ -308,7 +315,7 @@ public sealed class Stage61DatabaseIntegrationTests
             new SalesService(database).CommitSale(
                 [new CartLine { Variant = variant }], 0, allocations,
                 "stage61-report-provider-breakdown", customerId, shiftId, "qa-stage61");
-            registry.Rename(first.MethodId, "دیجی‌پی با عنوان جدید", "qa-manager");
+            registry.Rename(first.MethodId, "دیجی‌پی با عنوان جدید", managerSession);
 
             var actor = new UserSession(0, "qa-manager", "QA Manager", "manager");
             var reports = new ReportsService(database);
@@ -468,6 +475,17 @@ public sealed class Stage61DatabaseIntegrationTests
         shift.Parameters.AddWithValue("$user", userId);
         var shiftId = Convert.ToInt64(shift.ExecuteScalar());
         return (userId, customerId, shiftId);
+    }
+
+    private static UserSession LoadSession(PosDatabase database, string username)
+    {
+        using var db = database.OpenConnection();
+        using var cmd = db.CreateCommand();
+        cmd.CommandText = "SELECT id,username,display_name,role FROM app_users WHERE username=$username COLLATE NOCASE AND is_active=1";
+        cmd.Parameters.AddWithValue("$username", username);
+        using var reader = cmd.ExecuteReader();
+        Assert.True(reader.Read(), $"Active test user '{username}' not found.");
+        return new UserSession(reader.GetInt64(0), reader.GetString(1), reader.GetString(2), reader.GetString(3));
     }
 
     private static ProductVariant LoadVariant(PosDatabase database, long id)
