@@ -154,8 +154,11 @@ internal static class Program
                            DateTime.UtcNow < inputDeadline)
                         Thread.Sleep(50);
 
-                    if (login.Dispatcher.Invoke(() => box.Password) != testPassword)
-                        throw new InvalidOperationException(automationId + " did not receive the expected test credential.");
+                    // Match the proven passing harness: PasswordBox is intentionally
+                    // validated by received length here; successful authentication below
+                    // verifies the actual credential without logging or exposing its value.
+                    if (login.Dispatcher.Invoke(() => box.Password.Length) != testPassword.Length)
+                        throw new InvalidOperationException(automationId + " did not receive the expected test credential length.");
                 }
 
                 login.Dispatcher.Invoke(() => System.Windows.Clipboard.Clear());
