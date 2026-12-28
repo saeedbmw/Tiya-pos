@@ -191,6 +191,48 @@ public sealed class PosDatabase
           note TEXT NOT NULL, actor TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
         );
         CREATE INDEX IF NOT EXISTS ix_customer_ledger_customer ON customer_ledger(customer_id, created_at DESC);
+        -- Stage60 recovery and card evidence; intentionally excludes return/exchange schema.
+        CREATE TABLE IF NOT EXISTS manual_payment_recovery_approvals (
+        cache_key TEXT PRIMARY KEY,
+        payload_sha256 TEXT NOT NULL,
+        operation_key TEXT NOT NULL UNIQUE,
+        bank_reference TEXT NOT NULL COLLATE NOCASE UNIQUE,
+        card_amount_toman INTEGER NOT NULL CHECK(card_amount_toman > 0),
+        payments_json TEXT NOT NULL,
+        total_toman INTEGER NOT NULL CHECK(total_toman > 0),
+        manager_user_id INTEGER NOT NULL REFERENCES app_users(id),
+        manager_username TEXT NOT NULL,
+        review_note TEXT NOT NULL CHECK(length(trim(review_note)) BETWEEN 10 AND 1000),
+        approved_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE TABLE IF NOT EXISTS verified_card_sale_evidence (
+        sale_id INTEGER PRIMARY KEY REFERENCES sales(id) ON DELETE RESTRICT,
+        provider_transaction_id TEXT NOT NULL COLLATE BINARY UNIQUE,
+        operation_key TEXT NOT NULL COLLATE BINARY UNIQUE,
+        amount_toman INTEGER NOT NULL CHECK(amount_toman > 0),
+        recorded_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE TABLE IF NOT EXISTS manual_card_sale_evidence (
+        sale_id INTEGER PRIMARY KEY REFERENCES sales(id) ON DELETE RESTRICT,
+        operation_key TEXT NOT NULL COLLATE BINARY UNIQUE,
+        bank_reference TEXT NOT NULL COLLATE BINARY UNIQUE,
+        amount_toman INTEGER NOT NULL CHECK(amount_toman > 0),
+        recorded_by TEXT NOT NULL,
+        recorded_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE TABLE IF NOT EXISTS sale_recovery_audit (
+        sale_id INTEGER PRIMARY KEY REFERENCES sales(id) ON DELETE RESTRICT,
+        tag TEXT NOT NULL CHECK(tag='بازیابی'),
+        source_type TEXT NOT NULL CHECK(source_type IN ('saved_cart','crash_snapshot')),
+        source_id TEXT NOT NULL,
+        actor_user_id INTEGER NOT NULL REFERENCES app_users(id),
+        actor_username TEXT NOT NULL,
+        actor_role TEXT NOT NULL CHECK(actor_role IN ('manager','seller')),
+        reason TEXT NOT NULL CHECK(length(trim(reason)) BETWEEN 3 AND 1000),
+        recovered_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE INDEX IF NOT EXISTS ix_sale_recovery_tag_date ON sale_recovery_audit(tag,recovered_at DESC);
+        CREATE INDEX IF NOT EXISTS ix_sale_recovery_actor ON sale_recovery_audit(actor_username,recovered_at DESC);
         """;
         cmd.ExecuteNonQuery();
         using (var paymentColumns = db.CreateCommand())
