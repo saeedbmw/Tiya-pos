@@ -32,7 +32,7 @@ public sealed class AuthService
         using var count = db.CreateCommand(); count.Transaction = tx; count.CommandText = "SELECT COUNT(*) FROM app_users";
         if (Convert.ToInt64(count.ExecuteScalar()) != 0) throw new InvalidOperationException("حساب اولیه قبلاً ساخته شده است.");
         InsertUser(db, tx, username, displayName, password, "manager");
-        Audit(db, tx, username, "initial_manager_created", "app_user", username, "راه‌اندازی حساب مدیر اصلی");
+        Audit(db, tx, username.Trim(), "initial_manager_created", "app_user", username.Trim(), "راه‌اندازی حساب مدیر اصلی");
         tx.Commit();
     }
 
