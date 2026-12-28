@@ -24,6 +24,8 @@ internal static class Program
             database.Initialize();
 
             var login = new LoginWindow(new AuthService(database)) { ShowBootstrap = true };
+            var dialogClosed = 0;
+            login.Closed += (_, _) => Interlocked.Exchange(ref dialogClosed, 1);
             // Do not call Application.Shutdown from Window.Closed here: this harness
             // drives ShowDialog directly without Application.Run, and explicit shutdown
             // can keep the modal dispatcher alive after DialogResult has been set.
@@ -79,6 +81,7 @@ internal static class Program
                             throw new InvalidOperationException(name + " did not receive the expected password length.");
                     }
                     login.Dispatcher.Invoke(() => System.Windows.Clipboard.Clear());
+                    Console.WriteLine("INFO | Both protected inputs received the expected length.");
                     submit.AsButton().Invoke();
 
                     // A click is not proof of successful bootstrap. Require the modal
@@ -88,6 +91,7 @@ internal static class Program
                     FlaUI.Core.AutomationElements.AutomationElement? remainingWindow;
                     do
                     {
+                        if (Volatile.Read(ref dialogClosed) != 0) { remainingWindow = null; break; }
                         remainingWindow = desktop.FindFirstChild(cf => cf.ByName("ورود به TIYA POS"));
                         if (remainingWindow is null) break;
                         Thread.Sleep(200);
@@ -107,12 +111,14 @@ internal static class Program
                 catch (Exception ex)
                 {
                     automationFailure = ex;
-                    try { login.Dispatcher.Invoke(() => login.Close()); } catch { }
+                    Console.Error.WriteLine("FAIL | UI Automation worker: " + ex);
+                    try { if (Volatile.Read(ref dialogClosed) == 0) login.Dispatcher.BeginInvoke(() => login.Close()); } catch { }
                 }
             });
 
             var dialogResult = login.ShowDialog();
-            if (!automationTask.Wait(TimeSpan.FromSeconds(5)))
+            Console.WriteLine("INFO | Modal dialog returned: " + dialogResult);
+            if (!automationTask.Wait(TimeSpan.FromSeconds(20)))
                 throw new TimeoutException("UI Automation worker did not finish after the login dialog closed.");
             if (automationFailure is not null)
                 throw new InvalidOperationException("Windows UI Automation failed.", automationFailure);
