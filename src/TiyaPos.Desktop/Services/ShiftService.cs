@@ -40,10 +40,16 @@ public sealed class ShiftService(PosDatabase database)
         using var cmd = db.CreateCommand();
         cmd.CommandText = """
         SELECT s.id,s.opening_cash_toman,s.opened_at,
-          COALESCE(SUM(CASE WHEN p.method='نقدی' THEN p.amount_toman ELSE 0 END),0),
-          COALESCE(SUM(CASE WHEN p.method='کارتخوان' THEN p.amount_toman ELSE 0 END),0),
-          COALESCE(SUM(CASE WHEN p.method='نسیه' THEN p.amount_toman ELSE 0 END),0)
-        FROM shift_sessions s LEFT JOIN sales x ON x.shift_id=s.id LEFT JOIN sale_payments p ON p.sale_id=x.id
+          COALESCE(SUM(CASE WHEN COALESCE(pm.method_group, CASE p.method
+            WHEN 'نقدی' THEN 'cash' WHEN 'کارتخوان' THEN 'card'
+            WHEN 'نسیه' THEN 'store_credit' ELSE 'other' END)='cash' THEN p.amount_toman ELSE 0 END),0),
+          COALESCE(SUM(CASE WHEN COALESCE(pm.method_group, CASE p.method
+            WHEN 'نقدی' THEN 'cash' WHEN 'کارتخوان' THEN 'card'
+            WHEN 'نسیه' THEN 'store_credit' ELSE 'other' END)='card' THEN p.amount_toman ELSE 0 END),0),
+          COALESCE(SUM(CASE WHEN COALESCE(pm.method_group, CASE p.method
+            WHEN 'نقدی' THEN 'cash' WHEN 'کارتخوان' THEN 'card'
+            WHEN 'نسیه' THEN 'store_credit' ELSE 'other' END)='store_credit' THEN p.amount_toman ELSE 0 END),0)
+        FROM shift_sessions s LEFT JOIN sales x ON x.shift_id=s.id LEFT JOIN sale_payments p ON p.sale_id=x.id LEFT JOIN payment_methods pm ON pm.method_id=p.method_id
         WHERE s.id=$id GROUP BY s.id
         """;
         cmd.Parameters.AddWithValue("$id", shiftId);
@@ -73,10 +79,16 @@ public sealed class ShiftService(PosDatabase database)
         using var read=db.CreateCommand(); read.Transaction=tx;
         read.CommandText="""
         SELECT s.opening_cash_toman,
-          COALESCE(SUM(CASE WHEN p.method='نقدی' THEN p.amount_toman ELSE 0 END),0),
-          COALESCE(SUM(CASE WHEN p.method='کارتخوان' THEN p.amount_toman ELSE 0 END),0),
-          COALESCE(SUM(CASE WHEN p.method='نسیه' THEN p.amount_toman ELSE 0 END),0)
-        FROM shift_sessions s LEFT JOIN sales x ON x.shift_id=s.id LEFT JOIN sale_payments p ON p.sale_id=x.id
+          COALESCE(SUM(CASE WHEN COALESCE(pm.method_group, CASE p.method
+            WHEN 'نقدی' THEN 'cash' WHEN 'کارتخوان' THEN 'card'
+            WHEN 'نسیه' THEN 'store_credit' ELSE 'other' END)='cash' THEN p.amount_toman ELSE 0 END),0),
+          COALESCE(SUM(CASE WHEN COALESCE(pm.method_group, CASE p.method
+            WHEN 'نقدی' THEN 'cash' WHEN 'کارتخوان' THEN 'card'
+            WHEN 'نسیه' THEN 'store_credit' ELSE 'other' END)='card' THEN p.amount_toman ELSE 0 END),0),
+          COALESCE(SUM(CASE WHEN COALESCE(pm.method_group, CASE p.method
+            WHEN 'نقدی' THEN 'cash' WHEN 'کارتخوان' THEN 'card'
+            WHEN 'نسیه' THEN 'store_credit' ELSE 'other' END)='store_credit' THEN p.amount_toman ELSE 0 END),0)
+        FROM shift_sessions s LEFT JOIN sales x ON x.shift_id=s.id LEFT JOIN sale_payments p ON p.sale_id=x.id LEFT JOIN payment_methods pm ON pm.method_id=p.method_id
         WHERE s.id=$id AND s.user_id=$u AND s.status='open' GROUP BY s.id
         """; read.Parameters.AddWithValue("$id",shiftId);read.Parameters.AddWithValue("$u",actor.UserId);
         using var r=read.ExecuteReader(); if(!r.Read()) throw new InvalidOperationException("شیفت باز برای بستن پیدا نشد.");

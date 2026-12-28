@@ -2392,6 +2392,47 @@ public sealed class Stage61DatabaseIntegrationTests
         });
     }
 
+    [Fact]
+    public void Shift_payment_totals_follow_stable_groups_after_system_method_renames()
+    {
+        WithDatabase(database =>
+        {
+            var (_, customerId, shiftId) = CreateContext(database);
+            var manager = LoadSession(database, "qa-manager");
+            var seller = LoadSession(database, "qa-stage61");
+            var registry = new PaymentMethodService(database);
+            registry.Rename("cash", "وجه نقدی جدید", manager);
+            registry.Rename("card", "کارت بانکی جدید", manager);
+            registry.Rename("store_credit", "بدهی فروشگاه", manager);
+
+            var variant = LoadVariant(database, 1);
+            var sales = new SalesService(database);
+            sales.CommitSale([new CartLine { Variant = variant }], 0,
+                [new PaymentAllocation("وجه نقدی جدید", variant.SalePriceToman, "cash")],
+                "stage61-shift-renamed-cash", customerId, shiftId, "qa-stage61");
+            sales.CommitSale([new CartLine { Variant = variant }], 0,
+                [new PaymentAllocation("کارت بانکی جدید", variant.SalePriceToman, "card")],
+                "stage61-shift-renamed-card", customerId, shiftId, "qa-stage61");
+            sales.CommitSale([new CartLine { Variant = variant }], 0,
+                [new PaymentAllocation("بدهی فروشگاه", variant.SalePriceToman, "store_credit")],
+                "stage61-shift-renamed-credit", customerId, shiftId, "qa-stage61");
+
+            var shifts = new ShiftService(database);
+            var snapshot = shifts.GetSnapshot(shiftId);
+            Assert.NotNull(snapshot);
+            Assert.Equal(variant.SalePriceToman, snapshot.CashSales);
+            Assert.Equal(variant.SalePriceToman, snapshot.CardSales);
+            Assert.Equal(variant.SalePriceToman, snapshot.CreditSales);
+            Assert.Equal(variant.SalePriceToman, snapshot.ExpectedCash);
+
+            var closed = shifts.CloseShift(seller, shiftId, variant.SalePriceToman);
+            Assert.Equal(variant.SalePriceToman, closed.CashSales);
+            Assert.Equal(variant.SalePriceToman, closed.CardSales);
+            Assert.Equal(variant.SalePriceToman, closed.CreditSales);
+            Assert.Equal(variant.SalePriceToman, closed.ExpectedCash);
+        });
+    }
+
     private static (long UserId, long CustomerId, long ShiftId) CreateContext(PosDatabase database)
     {
         using var db = database.OpenConnection();
