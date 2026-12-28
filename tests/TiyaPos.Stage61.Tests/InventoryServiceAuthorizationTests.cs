@@ -163,6 +163,68 @@ public sealed class InventoryServiceAuthorizationTests
         });
     }
 
+
+    [Fact]
+    public void Add_supplier_writes_audit_record_with_database_authenticated_actor()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+            var id = service.AddSupplier("تأمین‌کننده ممیزی", "09120000000", null);
+            Assert.Equal(1L, Scalar(database, $"SELECT COUNT(*) FROM audit_log WHERE actor='qa-manager' AND action='supplier.created' AND entity_type='supplier' AND entity_id='{id}'"));
+        });
+    }
+
+    [Fact]
+    public void Add_product_writes_audit_record_for_created_variant()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+            service.AddProduct("کالای ممیزی", null, "AUTH-AUDIT-PRODUCT-001", "۴۰", "آبی", 2500, 1200, 3, 1);
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE actor='qa-manager' AND action='product.created' AND entity_type='variant' AND entity_id=(SELECT id FROM variants WHERE barcode='AUTH-AUDIT-PRODUCT-001')"));
+        });
+    }
+
+    [Fact]
+    public void Supplier_creation_rolls_back_when_audit_insert_fails()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            Execute(database, "CREATE TRIGGER reject_supplier_audit BEFORE INSERT ON audit_log WHEN NEW.action='supplier.created' BEGIN SELECT RAISE(ABORT,'audit failure'); END");
+            var service = new InventoryService(database, manager);
+            Assert.Throws<SqliteException>(() => service.AddSupplier("تأمین‌کننده بدون ممیزی", null, null));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM suppliers WHERE name='تأمین‌کننده بدون ممیزی'"));
+        });
+    }
+
+    [Fact]
+    public void Product_creation_and_opening_stock_roll_back_when_audit_insert_fails()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            Execute(database, "CREATE TRIGGER reject_product_audit BEFORE INSERT ON audit_log WHEN NEW.action='product.created' BEGIN SELECT RAISE(ABORT,'audit failure'); END");
+            var service = new InventoryService(database, manager);
+            Assert.Throws<SqliteException>(() => service.AddProduct("کالای بدون ممیزی", null, "AUTH-AUDIT-ROLLBACK-001", null, null, 2500, 1200, 4, 1));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM products WHERE name='کالای بدون ممیزی'"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM variants WHERE barcode='AUTH-AUDIT-ROLLBACK-001'"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE variant_id IN (SELECT id FROM variants WHERE barcode='AUTH-AUDIT-ROLLBACK-001')"));
+        });
+    }
+
+    [Fact]
+    public void Manager_session_with_mismatched_database_identity_is_rejected()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var mismatched = manager with { Username = "qa-stage61" };
+            var service = new InventoryService(database, mismatched);
+            Assert.Throws<UnauthorizedAccessException>(() => service.Search());
+            Assert.Throws<UnauthorizedAccessException>(() => service.AddSupplier("تأمین‌کننده جعل هویت", null, null));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM suppliers WHERE name='تأمین‌کننده جعل هویت'"));
+        });
+    }
+
     private static void WithDatabase(Action<PosDatabase, UserSession, UserSession> action)
     {
         var path = Path.Combine(Path.GetTempPath(), $"tiya-stage61-inventory-auth-{Guid.NewGuid():N}.db");
