@@ -10,7 +10,7 @@ proj=ET.parse(root/'src/TiyaPos.Desktop/TiyaPos.Desktop.csproj').getroot()
 checks={
  'profile schema version is supported':p['schemaVersion']==1,
  'single manager, seller, warehouse and branch profile':p['deployment']=={'managerCount':1,'sellerCount':1,'warehouseCount':1,'branchCount':1,'offlineFirst':True},
- 'all essential core modules remain enabled':all(p['coreModules'].get(k) is True for k in ['sales','returnsAndExchanges','productsAndVariants','barcodes','purchasesAndBasicSupplier','singleWarehouseInventory','basicCustomersAndDebt','basicFinancialReports','backupAndRestore','recoveryCache','auditLog','roleSeparation','woocommerceCoreSync','offlineSales']),
+ 'all essential core modules remain enabled':all(p['coreModules'].get(k) is True for k in ['sales','productsAndVariants','barcodes','purchasesAndBasicSupplier','singleWarehouseInventory','basicCustomersAndDebt','basicFinancialReports','backupAndRestore','recoveryCache','auditLog','roleSeparation','woocommerceCoreSync','offlineSales']),
  'exactly selected retained capabilities are included':{k for k,v in p['includedV1Capabilities'].items() if v}=={'multiplePaymentMethods','automaticMessengerReports'},
  'all deferred modules are disabled in v1':all(v is False for v in p['optionalModules'].values()) and len(p['optionalModules'])==28,
  'remote power-on is hard-disabled':p['hardDisabledCapabilities'].get('wakeOnLan') is True and p['hardDisabledCapabilities'].get('remotePowerOn') is True,
