@@ -92,9 +92,10 @@ internal static class Program
                     do
                     {
                         if (Volatile.Read(ref dialogClosed) != 0) { remainingWindow = null; break; }
-                        remainingWindow = desktop.FindFirstChild(cf => cf.ByName("ورود به TIYA POS"));
-                        if (remainingWindow is null) break;
-                        Thread.Sleep(200);
+                        // Do not issue a synchronous UIA tree query against a modal
+                        // window while its dispatcher may be closing. The WPF Closed
+                        // event is the authoritative lifetime signal for this known window.
+                        Thread.Sleep(100);
                     } while (DateTime.UtcNow < closeDeadline);
 
                     if (remainingWindow is not null)
