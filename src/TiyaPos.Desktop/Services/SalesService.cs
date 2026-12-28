@@ -169,10 +169,20 @@ public sealed class SalesService(PosDatabase database)
         using var cmd = db.CreateCommand(); cmd.Transaction = tx;
         cmd.CommandText = "SELECT variant_id,quantity,unit_price_toman,line_total_toman FROM sale_lines WHERE sale_id=$sale";
         cmd.Parameters.AddWithValue("$sale", saleId);
-        var actual = new List<(long Variant, int Qty, long Price, long Total)>();
-        using (var r = cmd.ExecuteReader()) while (r.Read()) actual.Add((r.GetInt64(0), r.GetInt32(1), r.GetInt64(2), r.GetInt64(3)));
-        var expected = lines.Select(x => (Variant: x.Variant.Id, Qty: x.Quantity, Price: x.UnitPrice, Total: x.LineTotal)).ToList();
-        return actual.Count == expected.Count && actual.OrderBy(x => x.Variant).ThenBy(x => x.Qty).SequenceEqual(expected.OrderBy(x => x.Variant).ThenBy(x => x.Qty));
+        cmd.CommandText = "SELECT variant_id,product_name_snapshot,barcode_snapshot,size_snapshot,color_snapshot,quantity,unit_price_toman,line_total_toman FROM sale_lines WHERE sale_id=$sale";
+        var actual = new List<(long Variant, string Name, string Barcode, string? Size, string? Color, int Qty, long Price, long Total)>();
+        using (var r = cmd.ExecuteReader())
+            while (r.Read()) actual.Add((r.GetInt64(0), r.GetString(1), r.GetString(2),
+                r.IsDBNull(3) ? null : r.GetString(3), r.IsDBNull(4) ? null : r.GetString(4),
+                r.GetInt32(5), r.GetInt64(6), r.GetInt64(7)));
+        var expected = lines.Select(x => (Variant: x.Variant.Id, Name: x.Name, Barcode: x.Variant.Barcode,
+            Size: x.Variant.Size, Color: x.Variant.Color, Qty: x.Quantity, Price: x.UnitPrice, Total: x.LineTotal)).ToList();
+        static IOrderedEnumerable<(long Variant, string Name, string Barcode, string? Size, string? Color, int Qty, long Price, long Total)> OrderLines(
+            IEnumerable<(long Variant, string Name, string Barcode, string? Size, string? Color, int Qty, long Price, long Total)> values)
+            => values.OrderBy(x => x.Variant).ThenBy(x => x.Qty).ThenBy(x => x.Price)
+                .ThenBy(x => x.Name, StringComparer.Ordinal).ThenBy(x => x.Barcode, StringComparer.Ordinal)
+                .ThenBy(x => x.Size, StringComparer.Ordinal).ThenBy(x => x.Color, StringComparer.Ordinal);
+        return actual.Count == expected.Count && OrderLines(actual).SequenceEqual(OrderLines(expected));
     }
 
     private static bool ExistingPaymentsMatch(SqliteConnection db, SqliteTransaction tx, long saleId,
