@@ -291,16 +291,36 @@ openCartService.Delete(openCartId);
 Require(!openCartService.ListOpen().Any(x => x.Id == openCartId), "Resumed open cart was not removed.");
 Console.WriteLine("RECOVERY CACHE AND OPEN CART SMOKE PASSED: persisted draft, guarded clear, five-minute checkpoint setting and open-cart reload.");
 
-var paymentRowsBeforeMigration = Scalar(db, "SELECT COUNT(*) FROM sale_payments");
-using (var legacySchema = db.OpenConnection())
+// Exercise the legacy schema upgrade in an isolated database. Dropping provider columns
+// from the active operations database would intentionally erase modern provider snapshots
+// and invalidate the invoice/backup checks that follow.
+var migrationPreviousDbPath = Environment.GetEnvironmentVariable("TIYA_DB_PATH");
+var migrationDbPath = Path.Combine(Path.GetDirectoryName(db.DatabasePath)!, "legacy-payment-migration.db");
+Environment.SetEnvironmentVariable("TIYA_DB_PATH", migrationDbPath);
+var migrationDb = new PosDatabase();
+migrationDb.Initialize();
+var migrationAuth = new AuthService(migrationDb);
+migrationAuth.CreateInitialManager("migration-admin", "مدیر مهاجرت", "migration-password-123");
+var migrationManager = migrationAuth.Authenticate("migration-admin", "migration-password-123").Session!;
+var migrationInventory = new InventoryService(migrationDb);
+var migrationRow = migrationInventory.Search("TIYA-DEMO-001").Single();
+var migrationVariant = new ProductVariant(migrationRow.VariantId, migrationRow.ProductId, migrationRow.ProductName,
+    migrationRow.Barcode, migrationRow.Size, migrationRow.Color, migrationRow.SalePrice, migrationRow.Stock);
+var migrationShift = new ShiftService(migrationDb).OpenShift(migrationManager, 0, "شیفت مهاجرت");
+new SalesService(migrationDb).CommitSale(
+    [new CartLine { Variant = migrationVariant }], 0,
+    [new PaymentAllocation("نقدی", migrationVariant.SalePriceToman)],
+    "legacy-payment-migration-sale", null, migrationShift, migrationManager.Username);
+var paymentRowsBeforeMigration = Scalar(migrationDb, "SELECT COUNT(*) FROM sale_payments");
+using (var legacySchema = migrationDb.OpenConnection())
 {
     using var cmd = legacySchema.CreateCommand();
     cmd.CommandText = "DROP INDEX IF EXISTS ix_sale_payments_provider; ALTER TABLE sale_payments DROP COLUMN provider_key; ALTER TABLE sale_payments DROP COLUMN provider_name;";
     cmd.ExecuteNonQuery();
 }
-db.Initialize();
+migrationDb.Initialize();
 var migratedPaymentColumns = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-using (var schema = db.OpenConnection())
+using (var schema = migrationDb.OpenConnection())
 {
     using var cmd = schema.CreateCommand();
     cmd.CommandText = "PRAGMA table_info(sale_payments)";
@@ -308,7 +328,8 @@ using (var schema = db.OpenConnection())
     while (reader.Read()) migratedPaymentColumns.Add(reader.GetString(1));
 }
 Require(migratedPaymentColumns.Contains("provider_key") && migratedPaymentColumns.Contains("provider_name"), "Legacy sale_payments schema was not upgraded.");
-Require(Scalar(db, "SELECT COUNT(*) FROM sale_payments") == paymentRowsBeforeMigration, "Payment migration lost historical payment rows.");
+Require(Scalar(migrationDb, "SELECT COUNT(*) FROM sale_payments") == paymentRowsBeforeMigration, "Payment migration lost historical payment rows.");
+Environment.SetEnvironmentVariable("TIYA_DB_PATH", migrationPreviousDbPath);
 
 var settingsBeforeLegacyRead = settingsService.Load();
 var legacySettingsJson = System.Text.Json.JsonSerializer.Serialize(new
