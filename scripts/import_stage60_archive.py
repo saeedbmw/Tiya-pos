@@ -17,10 +17,6 @@ SKIP = {
     "src/TiyaPos.Desktop/ReportsWindow.xaml.cs",
     "src/TiyaPos.Desktop/Services/PosDatabase.cs",
     "src/TiyaPos.Desktop/Services/ReportsService.cs",
-    "src/TiyaPos.Desktop/ReturnWindow.xaml",
-    "src/TiyaPos.Desktop/ReturnWindow.xaml.cs",
-    "src/TiyaPos.Desktop/Models/ReturnModels.cs",
-    "src/TiyaPos.Desktop/Services/ReturnsService.cs",
     "src/TiyaPos.ManagerApi/Program.cs",
     "src/TiyaPos.ManagerApi/TiyaPos.ManagerApi.csproj",
     "src/TiyaPos.ManagerApi/Services/DeviceAuthorizationOutboxWorker.cs",
@@ -58,6 +54,8 @@ def main():
         for info in z.infolist():
             path = pathlib.PurePosixPath(info.filename)
             if info.is_dir() or info.filename in SKIP:
+                continue
+            if any("return" in part.casefold() or "exchange" in part.casefold() for part in path.parts):
                 continue
             if path.is_absolute() or ".." in path.parts or "\\" in info.filename:
                 raise SystemExit("Unsafe archive path: " + info.filename)
