@@ -292,6 +292,41 @@ public sealed class Stage61DatabaseIntegrationTests
     }
 
     [Fact]
+    public void Store_credit_sales_without_an_active_customer_roll_back_every_persisted_change()
+    {
+        WithDatabase(database =>
+        {
+            var (_, customerId, shiftId) = CreateContext(database);
+            var variant = LoadVariant(database, 1);
+            var sales = new SalesService(database);
+            var payment = new[]
+            {
+                new PaymentAllocation("نسیه", variant.SalePriceToman, "store_credit")
+            };
+            var initialStock = (long)variant.StockQuantity;
+            var initialAuditCount = Scalar(database, "SELECT COUNT(*) FROM audit_log;");
+
+            var missingCustomer = Assert.Throws<InvalidOperationException>(() => sales.CommitSale(
+                [new CartLine { Variant = variant }], 0, payment,
+                "stage61-store-credit-missing-customer", shiftId: shiftId, createdBy: "qa-stage61"));
+            Assert.Contains("مشتری", missingCustomer.Message);
+
+            Execute(database, "UPDATE customers SET is_active=0 WHERE id=" + customerId + ";");
+            var inactiveCustomer = Assert.Throws<InvalidOperationException>(() => sales.CommitSale(
+                [new CartLine { Variant = variant }], 0, payment,
+                "stage61-store-credit-inactive-customer", customerId, shiftId, "qa-stage61"));
+            Assert.Contains("مشتری", inactiveCustomer.Message);
+
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM sales WHERE operation_key IN ('stage61-store-credit-missing-customer','stage61-store-credit-inactive-customer');"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM sale_payments WHERE sale_id IN (SELECT id FROM sales WHERE operation_key IN ('stage61-store-credit-missing-customer','stage61-store-credit-inactive-customer'));"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM customer_ledger WHERE entry_type='debt';"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE movement_type='sale';"));
+            Assert.Equal(initialStock, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1;"));
+            Assert.Equal(initialAuditCount, Scalar(database, "SELECT COUNT(*) FROM audit_log;"));
+        });
+    }
+
+    [Fact]
     public void Mixed_provider_and_store_credit_payment_is_idempotent_and_keeps_ledgers_separate()
     {
         WithDatabase(database =>
