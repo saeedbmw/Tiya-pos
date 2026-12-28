@@ -101,6 +101,7 @@ internal static class Program
 
             Console.WriteLine("SUMMARY | 10/10 Stage61 WPF bootstrap, role and manager-navigation checks passed.");
             Console.WriteLine("SCOPE | Real Windows UI Automation of Stage60-reference bootstrap, manager sales shell, seller sales shell and role-based navigation. No printer or physical payment terminal connected.");
+            application.Shutdown(); // ShutdownMode.OnExplicitShutdown requires an explicit exit after all smoke windows close.
             return 0;
         }
         catch (Exception ex)
