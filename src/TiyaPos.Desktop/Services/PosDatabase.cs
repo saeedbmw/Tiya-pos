@@ -377,7 +377,7 @@ public sealed class PosDatabase
         {
             using var drop = db.CreateCommand();
             drop.Transaction = tx;
-            drop.CommandText = "DROP TABLE " + QuoteSqliteIdentifier(table) + ";
+            drop.CommandText = "DROP TABLE " + QuoteSqliteIdentifier(table);
             drop.ExecuteNonQuery();
         }
         using (var check = db.CreateCommand())
