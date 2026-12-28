@@ -62,10 +62,10 @@ internal static class Program
                     // PasswordBox is not a standard text box. Select all before typing
                     // so focus or retained text cannot append to either password.
                     password.Focus();
-                    Keyboard.Press(FlaUI.Core.WindowsAPI.VirtualKeyShort.CONTROL, FlaUI.Core.WindowsAPI.VirtualKeyShort.KEY_A);
+                    Keyboard.TypeSimultaneously(FlaUI.Core.WindowsAPI.VirtualKeyShort.CONTROL, FlaUI.Core.WindowsAPI.VirtualKeyShort.KEY_A);
                     Keyboard.Type(testPassword);
                     confirm.Focus();
-                    Keyboard.Press(FlaUI.Core.WindowsAPI.VirtualKeyShort.CONTROL, FlaUI.Core.WindowsAPI.VirtualKeyShort.KEY_A);
+                    Keyboard.TypeSimultaneously(FlaUI.Core.WindowsAPI.VirtualKeyShort.CONTROL, FlaUI.Core.WindowsAPI.VirtualKeyShort.KEY_A);
                     Keyboard.Type(testPassword);
                     submit.AsButton().Invoke();
 
