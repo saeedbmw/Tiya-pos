@@ -88,7 +88,7 @@ internal static class Program
                     // login window to disappear; otherwise report the UI validation text
                     // and let the catch block close the window instead of hanging CI.
                     var closeDeadline = DateTime.UtcNow.AddSeconds(12);
-                    FlaUI.Core.AutomationElements.AutomationElement? remainingWindow;
+                    FlaUI.Core.AutomationElements.AutomationElement? remainingWindow = window;
                     do
                     {
                         if (Volatile.Read(ref dialogClosed) != 0) { remainingWindow = null; break; }
