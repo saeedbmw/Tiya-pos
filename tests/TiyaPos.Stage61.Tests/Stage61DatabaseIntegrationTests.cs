@@ -722,10 +722,12 @@ public sealed class Stage61DatabaseIntegrationTests
             var first = registry.AddProviderCreditMethod("دیجی‌پی گزارش", managerSession);
             var second = registry.AddProviderCreditMethod("اسنپ‌پی گزارش", managerSession);
             var variant = LoadVariant(database, 1);
-            Assert.True(variant.SalePriceToman > 3);
+            Assert.True(variant.SalePriceToman > 4);
+            const long storeCredit = 1;
             var allocations = new[]
             {
-                new PaymentAllocation("نقدی", variant.SalePriceToman - 3, "cash"),
+                new PaymentAllocation("نقدی", variant.SalePriceToman - 4, "cash"),
+                new PaymentAllocation("نسیه", storeCredit, "store_credit"),
                 new PaymentAllocation(first.Title, 1, first.MethodId),
                 new PaymentAllocation(second.Title, 2, second.MethodId)
             };
@@ -739,7 +741,9 @@ public sealed class Stage61DatabaseIntegrationTests
             var today = DateOnly.FromDateTime(DateTime.UtcNow);
             var summary = reports.GetSummary(today, today, actor);
             Assert.Equal(3L, summary.ProviderCredit);
-            Assert.Equal(variant.SalePriceToman - 3, summary.Cash);
+            Assert.Equal(storeCredit, summary.Credit);
+            Assert.Equal(variant.SalePriceToman - 4, summary.Cash);
+            Assert.Equal(storeCredit, Scalar(database, "SELECT SUM(amount_toman) FROM customer_ledger WHERE entry_type='debt';"));
             Assert.Equal(1L, reports.GetTopProducts(today, today, actor).Single().Quantity);
 
             var breakdown = reports.GetPaymentBreakdown(today, today, actor);
@@ -747,6 +751,8 @@ public sealed class Stage61DatabaseIntegrationTests
                 && x.Title == first.Title && x.Amount == 1);
             Assert.Contains(breakdown, x => x.MethodId == second.MethodId && x.MethodGroup == "provider_credit"
                 && x.Title == second.Title && x.Amount == 2);
+            Assert.Contains(breakdown, x => x.MethodId == "store_credit" && x.MethodGroup == "store_credit"
+                && x.Title == "نسیه" && x.Amount == storeCredit);
         });
     }
 
