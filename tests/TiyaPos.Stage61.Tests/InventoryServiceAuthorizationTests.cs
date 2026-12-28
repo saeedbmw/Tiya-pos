@@ -331,6 +331,101 @@ public sealed class InventoryServiceAuthorizationTests
         });
     }
 
+
+    [Fact]
+    public void Manual_stock_adjustment_rolls_back_quantity_and_movement_when_audit_insert_fails()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+            var before = Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1");
+            Execute(database, "CREATE TRIGGER reject_stock_adjust_audit BEFORE INSERT ON audit_log WHEN NEW.action='stock_adjusted' BEGIN SELECT RAISE(ABORT,'audit failure'); END");
+
+            Assert.Throws<SqliteException>(() => service.AdjustStock(1, 3, "آزمون شکست ممیزی"));
+
+            Assert.Equal(before, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE movement_type='adjustment'"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='stock_adjusted'"));
+        });
+    }
+
+    [Fact]
+    public void Stocktake_rolls_back_session_counted_quantity_and_movement_when_audit_insert_fails()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+            var before = Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1");
+            Execute(database, "CREATE TRIGGER reject_stocktake_audit BEFORE INSERT ON audit_log WHEN NEW.action='stocktake_completed' BEGIN SELECT RAISE(ABORT,'audit failure'); END");
+
+            Assert.Throws<SqliteException>(() => service.RecordStocktake(1, checked((int)before + 4), "آزمون شکست ممیزی", "stocktake-audit-rollback-stage61"));
+
+            Assert.Equal(before, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM stocktake_sessions WHERE operation_key='stocktake-audit-rollback-stage61'"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM stocktake_lines"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE movement_type='stocktake'"));
+        });
+    }
+
+    [Fact]
+    public void Moving_stock_to_defective_rolls_back_both_quantities_and_records_when_audit_insert_fails()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+            var healthyBefore = Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1");
+            var defectiveBefore = Scalar(database, "SELECT defective_quantity FROM variants WHERE id=1");
+            Execute(database, "CREATE TRIGGER reject_defective_move_audit BEFORE INSERT ON audit_log WHEN NEW.action='stock_moved_to_defective' BEGIN SELECT RAISE(ABORT,'audit failure'); END");
+
+            Assert.Throws<SqliteException>(() => service.MoveToDefective(1, 2, "آزمون شکست ممیزی"));
+
+            Assert.Equal(healthyBefore, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1"));
+            Assert.Equal(defectiveBefore, Scalar(database, "SELECT defective_quantity FROM variants WHERE id=1"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM defective_movements"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE movement_type='defective_out'"));
+        });
+    }
+
+    [Fact]
+    public void Disposing_defective_stock_rolls_back_quantity_and_disposal_record_when_audit_insert_fails()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+            service.MoveToDefective(1, 2, "آماده‌سازی کالای معیوب");
+            var defectiveBefore = Scalar(database, "SELECT defective_quantity FROM variants WHERE id=1");
+            Execute(database, "CREATE TRIGGER reject_defective_dispose_audit BEFORE INSERT ON audit_log WHEN NEW.action='defective_disposed' BEGIN SELECT RAISE(ABORT,'audit failure'); END");
+
+            Assert.Throws<SqliteException>(() => service.DisposeDefective(1, 1, "آزمون شکست ممیزی"));
+
+            Assert.Equal(defectiveBefore, Scalar(database, "SELECT defective_quantity FROM variants WHERE id=1"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM defective_movements WHERE movement_type='to_defective'"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM defective_movements WHERE movement_type='disposed'"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='defective_disposed'"));
+        });
+    }
+
+    [Fact]
+    public void Purchase_receipt_rolls_back_supplier_ledger_stock_and_receipt_when_audit_insert_fails()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+            var supplierId = service.AddSupplier("تأمین‌کننده شکست رسید", null, null);
+            var stockBefore = Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1");
+            Execute(database, "CREATE TRIGGER reject_purchase_audit BEFORE INSERT ON audit_log WHEN NEW.action='purchase_received' BEGIN SELECT RAISE(ABORT,'audit failure'); END");
+
+            Assert.Throws<SqliteException>(() => service.ReceivePurchase(supplierId, "INV-AUDIT-ROLLBACK",
+                [new PurchaseLineInput(1, 3, 1400)], "آزمون شکست ممیزی", "purchase-audit-rollback-stage61"));
+
+            Assert.Equal(stockBefore, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM purchase_receipts WHERE operation_key='purchase-audit-rollback-stage61'"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM purchase_receipt_lines"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE movement_type='purchase'"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM supplier_ledger WHERE supplier_id=" + supplierId));
+        });
+    }
+
     private static void WithDatabase(Action<PosDatabase, UserSession, UserSession> action)
     {
         var path = Path.Combine(Path.GetTempPath(), $"tiya-stage61-inventory-auth-{Guid.NewGuid():N}.db");
