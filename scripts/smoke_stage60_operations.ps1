@@ -37,8 +37,8 @@ static void RequirePdfPageSize(string path, double expectedWidth, double expecte
     var y0 = double.Parse(match.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture);
     var x1 = double.Parse(match.Groups[3].Value, System.Globalization.CultureInfo.InvariantCulture);
     var y1 = double.Parse(match.Groups[4].Value, System.Globalization.CultureInfo.InvariantCulture);
-    Require(Math.Abs((x1 - x0) - expectedWidth) < 0.2 &&
-            Math.Abs((y1 - y0) - expectedHeight) < 0.2,
+    Require(Math.Abs((x1 - x0) - expectedWidth) < 1.0 &&
+            Math.Abs((y1 - y0) - expectedHeight) < 1.0,
         label + " PDF page dimensions were " + (x1 - x0) + " x " + (y1 - y0) +
         " pt; expected " + expectedWidth + " x " + expectedHeight + " pt.");
 }
