@@ -10,6 +10,9 @@ public sealed class SalesService(PosDatabase database)
 
     public string CommitSale(IReadOnlyCollection<CartLine> lines, long discountToman, IReadOnlyList<TiyaPos.PaymentAllocation> payments, string operationKey, long? customerId = null, long? shiftId = null, string createdBy = "local-operator")
     {
+        // Fail closed until card evidence is integrated into the transaction.
+        if (payments.Any(x => x.Method == "کارتخوان"))
+            throw new InvalidOperationException("پرداخت کارتخوان تا زمان یکپارچه‌سازی شواهد پرداخت در دسترس نیست؛ فروش ثبت نشد.");
         if (lines.Count == 0) throw new InvalidOperationException("سبد خرید خالی است.");
         if (string.IsNullOrWhiteSpace(operationKey) || operationKey.Length > 128) throw new InvalidOperationException("شناسه یکتای عملیات فروش معتبر نیست.");
         if (payments.Count == 0 || payments.Any(x => x.AmountToman < 0 || string.IsNullOrWhiteSpace(x.Method) ||
