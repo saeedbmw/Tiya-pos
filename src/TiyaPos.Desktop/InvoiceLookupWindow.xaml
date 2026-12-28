@@ -1,0 +1,18 @@
+<Window x:Class="TiyaPos.InvoiceLookupWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="چاپ مجدد فاکتور" Width="520" Height="260" MinWidth="460" MinHeight="240"
+        WindowStartupLocation="CenterOwner" ResizeMode="NoResize"
+        FlowDirection="RightToLeft" Background="#F7F5F3" FontFamily="Vazirmatn">
+  <Grid Margin="22">
+    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+    <TextBlock Text="ساخت PDF و چاپ مجدد" FontSize="18" FontWeight="Bold" Foreground="#4D4146"/>
+    <TextBlock Grid.Row="1" Text="شماره فاکتور ثبت‌شده را وارد کنید." Margin="0,12,0,6" Foreground="#756A6F"/>
+    <TextBox x:Name="InvoiceNumberBox" Grid.Row="2" Height="40" VerticalContentAlignment="Center" FontSize="14"/>
+    <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Bottom">
+      <Button Content="ساخت و بازکردن PDF" Click="Generate_Click" Background="#B77D91" Foreground="White" Padding="16,8" Margin="0,0,8,0"/>
+      <Button Content="بستن" Click="Close_Click" Padding="16,8"/>
+    </StackPanel>
+    <TextBlock x:Name="StatusText" Grid.Row="3" VerticalAlignment="Top" Margin="0,8,0,0" Foreground="#756A6F" TextWrapping="Wrap"/>
+  </Grid>
+</Window>

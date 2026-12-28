@@ -432,6 +432,37 @@ Expect<InvalidDataException>(() => backupService.Restore(emptyBackupPath, manage
 Require(ScalarText(db, "SELECT p.name FROM products p JOIN variants v ON v.product_id=p.id WHERE v.barcode='TIYA-OPS-001'") == originalProductName,
     "Rejected invalid restore changed the live database.");
 Require(ScalarText(db, "PRAGMA integrity_check") == "ok", "Live database integrity failed after rejected restore.");
+
+var invoicePdf = new InvoicePdfService(db);
+var mixedInvoiceDocument = invoicePdf.LoadInvoice(mixedInvoice);
+Require(mixedInvoiceDocument.InvoiceNumber == mixedInvoice && mixedInvoiceDocument.Lines.Count == 1,
+    "Invoice document did not load the saved invoice and its line items.");
+Require(mixedInvoiceDocument.CustomerName == "مشتری آزمون" && mixedInvoiceDocument.CustomerMobile == "09120000002",
+    "Invoice PDF customer snapshot was not loaded correctly.");
+Require(mixedInvoiceDocument.TotalToman == 1900 && mixedInvoiceDocument.DiscountToman == 100,
+    "Invoice PDF totals are incorrect.");
+var providerInvoiceDocument = invoicePdf.LoadInvoice(providerInvoice);
+Require(providerInvoiceDocument.Payments.Any(x => x.Method == "دیجی‌پی" && x.AmountToman == 600) &&
+        providerInvoiceDocument.Payments.Any(x => x.Method == "اسنپ‌پی" && x.AmountToman == 400),
+    "Dynamic credit provider names or payment amounts were lost from the invoice.");
+var pdfPath = Path.Combine(Path.GetDirectoryName(db.DatabasePath)!, "invoice-acceptance.pdf");
+var generatedPdf = invoicePdf.GeneratePdf(mixedInvoice, pdfPath);
+Require(File.Exists(generatedPdf) && new FileInfo(generatedPdf).Length > 1000,
+    "Invoice PDF file was not generated or is unexpectedly small.");
+var pdfBytes = File.ReadAllBytes(generatedPdf);
+Require(System.Text.Encoding.ASCII.GetString(pdfBytes, 0, Math.Min(8, pdfBytes.Length)).StartsWith("%PDF-"),
+    "Invoice output does not have a PDF file signature.");
+var pdfTail = System.Text.Encoding.ASCII.GetString(pdfBytes, Math.Max(0, pdfBytes.Length - 32), Math.Min(32, pdfBytes.Length));
+Require(pdfTail.Contains("%%EOF"), "Invoice PDF is missing its EOF marker.");
+Require(System.Text.Encoding.ASCII.GetString(pdfBytes).Contains("/Type /Page"),
+    "Invoice PDF does not contain a page object.");
+var reprintedPdf = invoicePdf.GeneratePdf(mixedInvoice, Path.Combine(Path.GetDirectoryName(db.DatabasePath)!, "invoice-reprint.pdf"));
+Require(File.Exists(reprintedPdf) && new FileInfo(reprintedPdf).Length > 1000,
+    "Reprinting an existing invoice did not produce a PDF.");
+Expect<KeyNotFoundException>(() => invoicePdf.GeneratePdf("T000000000000000"),
+    "PDF service generated an invoice for an unknown invoice number.");
+Console.WriteLine("INVOICE PDF INTEGRATION PASSED: Persian RTL PDF file, invoice/customer/line/payment data, dynamic provider labels, totals, page structure and reprint.");
+
 Console.WriteLine("BACKUP/RESTORE INTEGRATION PASSED: SQLite backup, manifest, content verification, restore round-trip, emergency snapshot, audit event and invalid-source rejection.");
 
 Console.WriteLine("OPERATIONS SMOKE PASSED: purchase, supplier ledger, cash/card/provider-credit sales, customer debt/deposit, stock, shifts, reports, role boundaries, legacy migration, SQLite integrity, concurrent sale idempotency and process-crash transaction recovery.");

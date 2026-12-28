@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Windows;
@@ -196,9 +197,23 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
             if (_activeShiftId is null) throw new InvalidOperationException("برای ثبت فروش ابتدا باید شیفت خود را از دکمه «شیفت و صندوق» باز کنید.");
             var paidTotal = Total;
             var invoice = _sales.CommitSale(Cart.ToArray(), Discount, payments, _operationKey, SelectedCustomer?.Id, _activeShiftId, App.CurrentUser.Username);
+            string? invoicePdfPath = null;
+            string? invoicePdfError = null;
+            try { invoicePdfPath = new InvoicePdfService(_database).GeneratePdf(invoice); }
+            catch (Exception pdfException) { invoicePdfError = pdfException.Message; }
             if (_openCartId is not null) _openCarts.Delete(_openCartId);
             _openCartId = null; Cart.Clear(); Discount = 0; _recovery.Clear(_recoveryKey); RefreshOpenCarts(); _operationKey = Guid.NewGuid().ToString("N"); Search(); SelectedCustomer = null; Status = $"فاکتور {invoice} با موفقیت ثبت شد.";
             MessageBox.Show($"فاکتور {invoice} ثبت شد.\nمبلغ: {Money(paidTotal)} تومان\nروش‌ها: {string.Join("، ", payments.Select(x => $"{x.Method}: {Money(x.AmountToman)}"))}", "ثبت فروش", MessageBoxButton.OK, MessageBoxImage.Information);
+            if (invoicePdfPath is not null)
+            {
+                try { Process.Start(new ProcessStartInfo(invoicePdfPath) { UseShellExecute = true }); }
+                catch (Exception openException) { Status = $"فاکتور ثبت شد و PDF ساخته شد، اما بازکردن فایل ناموفق بود: {openException.Message}"; }
+            }
+            else if (invoicePdfError is not null)
+            {
+                Status = $"فروش ثبت شد، اما ساخت PDF فاکتور ناموفق بود: {invoicePdfError}";
+                MessageBox.Show(Status, "خطا در ساخت PDF فاکتور", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
         }
         catch (Exception ex) { Status = ex.Message; MessageBox.Show(ex.Message, "ثبت فروش ناموفق", MessageBoxButton.OK, MessageBoxImage.Warning); }
     }

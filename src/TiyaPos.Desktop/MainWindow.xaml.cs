@@ -71,4 +71,10 @@ public partial class MainWindow : Window
         dialog.ShowDialog();
     }
 
+    private void ReprintInvoice_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new InvoiceLookupWindow(new TiyaPos.Services.InvoicePdfService(App.Database)) { Owner = this };
+        dialog.ShowDialog();
+    }
+
 }
