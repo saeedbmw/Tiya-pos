@@ -286,6 +286,37 @@ public sealed class Stage61DatabaseIntegrationTests
     }
 
     [Fact]
+    public void Financial_reports_reject_integer_aggregate_overflow_with_actionable_errors()
+    {
+        WithDatabase(database =>
+        {
+            CreateContext(database);
+            Execute(database, """
+                INSERT INTO sales(operation_key,invoice_number,subtotal_toman,discount_toman,total_toman,payment_method,received_toman)
+                VALUES
+                  ('report-overflow-a','RPT-OVERFLOW-A',9223372036854775807,0,9223372036854775807,'نقدی',9223372036854775807),
+                  ('report-overflow-b','RPT-OVERFLOW-B',1,0,1,'نقدی',1);
+                INSERT INTO sale_payments(sale_id,method_id,method,amount_toman,status)
+                SELECT id,'cash','نقدی',subtotal_toman,'ثبت_شده'
+                FROM sales WHERE operation_key IN ('report-overflow-a','report-overflow-b');
+                """);
+
+            var manager = LoadSession(database, "qa-manager");
+            var reports = new ReportsService(database);
+            var from = DateOnly.FromDateTime(DateTime.UtcNow);
+            var to = from;
+
+            var summaryError = Assert.Throws<InvalidOperationException>(() =>
+                reports.GetSummary(from, to, manager));
+            Assert.Contains("محدوده عددی", summaryError.Message, StringComparison.Ordinal);
+
+            var paymentError = Assert.Throws<InvalidOperationException>(() =>
+                reports.GetPaymentBreakdown(from, to, manager));
+            Assert.Contains("محدوده عددی", paymentError.Message, StringComparison.Ordinal);
+        });
+    }
+
+    [Fact]
     public void Sales_amount_aggregation_rejects_overflow_and_accepts_valid_totals()
     {
         Assert.False(SalesService.TrySumAmounts(new[] { long.MaxValue, 1L }, out var total));

@@ -54,14 +54,26 @@ public sealed class ReportsService(PosDatabase database)
         """;
         cmd.Parameters.AddWithValue("$from", from.ToString("yyyy-MM-dd"));
         cmd.Parameters.AddWithValue("$to", to.ToString("yyyy-MM-dd"));
-        using var r = cmd.ExecuteReader(); r.Read();
-        var salesCount=r.GetInt64(0); var gross=r.GetInt64(1); var discounts=r.GetInt64(2);
-        var net=r.GetInt64(3); var cash=r.GetInt64(4); var card=r.GetInt64(5);
-        var credit=r.GetInt64(6); var providerCredit=r.GetInt64(7);
-        var cost=r.GetInt64(8); var expenses=r.GetInt64(9);
-        var estimatedGross=net-cost; var estimatedNet=estimatedGross-expenses;
-        return new ReportSummary(salesCount,gross,discounts,net,cash,card,credit,providerCredit,cost,estimatedGross,expenses,estimatedNet,
-            r.GetInt64(10),r.GetInt64(11),r.GetInt64(12));
+        try
+        {
+            using var r = cmd.ExecuteReader();
+            if (!r.Read()) throw new InvalidOperationException("اطلاعات خلاصه گزارش در دسترس نیست.");
+            var salesCount=r.GetInt64(0); var gross=r.GetInt64(1); var discounts=r.GetInt64(2);
+            var net=r.GetInt64(3); var cash=r.GetInt64(4); var card=r.GetInt64(5);
+            var credit=r.GetInt64(6); var providerCredit=r.GetInt64(7);
+            var cost=r.GetInt64(8); var expenses=r.GetInt64(9);
+            var estimatedGross=checked(net-cost); var estimatedNet=checked(estimatedGross-expenses);
+            return new ReportSummary(salesCount,gross,discounts,net,cash,card,credit,providerCredit,cost,estimatedGross,expenses,estimatedNet,
+                r.GetInt64(10),r.GetInt64(11),r.GetInt64(12));
+        }
+        catch (SqliteException ex) when (IsIntegerAggregateOverflow(ex))
+        {
+            throw new InvalidOperationException("مجموع مبالغ گزارش از محدوده عددی قابل پشتیبانی بیشتر است؛ بازه گزارش را محدودتر کنید.", ex);
+        }
+        catch (OverflowException ex)
+        {
+            throw new InvalidOperationException("محاسبه سود و زیان گزارش از محدوده عددی قابل پشتیبانی بیشتر است.", ex);
+        }
     }
 
     public IReadOnlyList<RankedProduct> GetTopProducts(DateOnly from, DateOnly to, UserSession actor, int limit=10)
@@ -76,7 +88,17 @@ public sealed class ReportsService(PosDatabase database)
         ORDER BY 3 DESC,4 DESC LIMIT $limit
         """;
         cmd.Parameters.AddWithValue("$from",from.ToString("yyyy-MM-dd"));cmd.Parameters.AddWithValue("$to",to.ToString("yyyy-MM-dd"));cmd.Parameters.AddWithValue("$limit",Math.Clamp(limit,1,100));
-        using var r=cmd.ExecuteReader();var rows=new List<RankedProduct>();while(r.Read())rows.Add(new(r.GetString(0),r.GetString(1),r.GetInt64(2),r.GetInt64(3)));return rows;
+        try
+        {
+            using var r=cmd.ExecuteReader();
+            var rows=new List<RankedProduct>();
+            while(r.Read()) rows.Add(new(r.GetString(0),r.GetString(1),r.GetInt64(2),r.GetInt64(3)));
+            return rows;
+        }
+        catch (SqliteException ex) when (IsIntegerAggregateOverflow(ex))
+        {
+            throw new InvalidOperationException("مجموع مقادیر محصولات در بازه گزارش از محدوده عددی قابل پشتیبانی بیشتر است؛ بازه گزارش را محدودتر کنید.", ex);
+        }
     }
 
     public IReadOnlyList<PaymentBreakdownRow> GetPaymentBreakdown(DateOnly from, DateOnly to, UserSession actor)
@@ -103,11 +125,18 @@ public sealed class ReportsService(PosDatabase database)
             """;
         cmd.Parameters.AddWithValue("$from", from.ToString("yyyy-MM-dd"));
         cmd.Parameters.AddWithValue("$to", to.ToString("yyyy-MM-dd"));
-        using var reader = cmd.ExecuteReader();
-        var rows = new List<PaymentBreakdownRow>();
-        while (reader.Read())
-            rows.Add(new PaymentBreakdownRow(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetInt64(3)));
-        return rows;
+        try
+        {
+            using var reader = cmd.ExecuteReader();
+            var rows = new List<PaymentBreakdownRow>();
+            while (reader.Read())
+                rows.Add(new PaymentBreakdownRow(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetInt64(3)));
+            return rows;
+        }
+        catch (SqliteException ex) when (IsIntegerAggregateOverflow(ex))
+        {
+            throw new InvalidOperationException("مجموع پرداخت‌ها در بازه گزارش از محدوده عددی قابل پشتیبانی بیشتر است؛ بازه گزارش را محدودتر کنید.", ex);
+        }
     }
 
     public IReadOnlyList<LowStockItem> GetLowStock(UserSession actor)
@@ -137,6 +166,10 @@ public sealed class ReportsService(PosDatabase database)
         using(var cmd=db.CreateCommand()){cmd.Transaction=tx;cmd.CommandText="INSERT INTO expenses(category,amount_toman,payment_method,description,created_by) VALUES($c,$a,$m,$d,$u); SELECT last_insert_rowid();";cmd.Parameters.AddWithValue("$c",category.Trim());cmd.Parameters.AddWithValue("$a",amount);cmd.Parameters.AddWithValue("$m",paymentMethod);cmd.Parameters.AddWithValue("$d",(object?)description??DBNull.Value);cmd.Parameters.AddWithValue("$u",actor.Username);expenseId = Convert.ToInt64(cmd.ExecuteScalar());}
         using(var log=db.CreateCommand()){log.Transaction=tx;log.CommandText="INSERT INTO audit_log(actor,action,entity_type,entity_id,details_json) VALUES($u,'expense.created','expense',$id,$d)";log.Parameters.AddWithValue("$u",actor.Username);log.Parameters.AddWithValue("$id",expenseId.ToString());log.Parameters.AddWithValue("$d",System.Text.Json.JsonSerializer.Serialize(new{category,amount,paymentMethod,description}));log.ExecuteNonQuery();}tx.Commit();
     }
+
+    private static bool IsIntegerAggregateOverflow(SqliteException exception) =>
+        exception.SqliteErrorCode == 1 &&
+        exception.Message.Contains("integer overflow", StringComparison.OrdinalIgnoreCase);
 
     private void RequireManager(UserSession actor)
     {
