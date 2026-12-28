@@ -191,6 +191,28 @@ public sealed class Stage61DatabaseIntegrationTests
     }
 
     [Fact]
+    public void Renaming_unknown_payment_method_reports_not_found_before_title_validation_without_audit_side_effects()
+    {
+        WithDatabase(database =>
+        {
+            CreateContext(database);
+            var manager = LoadSession(database, "qa-manager");
+            var registry = new PaymentMethodService(database);
+            var auditBefore = Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE entity_type='payment_method';");
+
+            var duplicateTitle = Assert.Throws<InvalidOperationException>(() =>
+                registry.Rename("missing-payment-method", "نقدی", manager));
+            Assert.Equal("روش پرداخت پیدا نشد.", duplicateTitle.Message);
+
+            var invalidTitle = Assert.Throws<InvalidOperationException>(() =>
+                registry.Rename("missing-payment-method", "X", manager));
+            Assert.Equal("روش پرداخت پیدا نشد.", invalidTitle.Message);
+
+            Assert.Equal(auditBefore, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE entity_type='payment_method';"));
+        });
+    }
+
+    [Fact]
     public void Fully_discounted_sale_commits_without_payment_allocations_and_replays_idempotently()
     {
         WithDatabase(database =>
