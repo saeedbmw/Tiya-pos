@@ -2,7 +2,6 @@ using System.IO;
 using System.Reflection;
 using System.Windows;
 using System.Windows.Threading;
-using System.Windows.Controls;
 using FlaUI.Core.AutomationElements;
 using FlaUI.Core.Definitions;
 using FlaUI.Core.Input;
@@ -142,8 +141,8 @@ internal static class Program
                 // with the secure values still present.
                 login.Dispatcher.Invoke(() =>
                 {
-                    var button = (Button)login.FindName("SubmitButton");
-                    button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, button));
+                    var button = (System.Windows.Controls.Button)login.FindName("SubmitButton");
+                    button.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent, button));
                 });
 
                 var closeDeadline = DateTime.UtcNow.AddSeconds(12);
