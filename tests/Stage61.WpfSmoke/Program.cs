@@ -118,25 +118,15 @@ internal static class Program
                 const string password = "Stage61!Automation#2026";
                 foreach (var name in new[] { "PasswordBox", "ConfirmBox" })
                 {
-                    var box = login.Dispatcher.Invoke(() =>
-                    {
-                        var control = (System.Windows.Controls.PasswordBox)login.FindName(name);
-                        control.Focus();
-                        control.SelectAll();
-                        Clipboard.SetText(password);
-                        return control;
-                    });
-                    FlaUI.Core.Input.Keyboard.TypeSimultaneously(
-                        FlaUI.Core.WindowsAPI.VirtualKeyShort.CONTROL,
-                        FlaUI.Core.WindowsAPI.VirtualKeyShort.KEY_V);
-                    var deadline = DateTime.UtcNow.AddSeconds(3);
-                    while (login.Dispatcher.Invoke(() => box.Password.Length) != password.Length && DateTime.UtcNow < deadline)
-                        Thread.Sleep(50);
-                    if (login.Dispatcher.Invoke(() => box.Password.Length) != password.Length)
+                    var protectedInput = RequireDescendant(window, name);
+                    protectedInput.Click();
+                    FlaUI.Core.Input.Keyboard.Type(password);
+                    var enteredLength = login.Dispatcher.Invoke(() =>
+                        ((System.Windows.Controls.PasswordBox)login.FindName(name)).Password.Length);
+                    if (enteredLength != password.Length)
                         throw new InvalidOperationException(name + " did not receive the expected password length.");
                 }
-                login.Dispatcher.Invoke(Clipboard.Clear);
-                Trace("INFO | Bootstrap fields populated; submitting");
+                Trace("INFO | Bootstrap fields populated through direct keyboard input; submitting");
                 submit.AsButton().Invoke();
                 var closeDeadline = DateTime.UtcNow.AddSeconds(12);
                 while (Volatile.Read(ref closed) == 0 && DateTime.UtcNow < closeDeadline) Thread.Sleep(100);
