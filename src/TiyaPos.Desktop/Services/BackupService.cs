@@ -90,8 +90,10 @@ public sealed class BackupService(PosDatabase database)
     public string CreateOnDemandBackup(string? directory = null)
     {
         var folder = string.IsNullOrWhiteSpace(directory) ? DefaultBackupDirectory : Path.GetFullPath(directory.Trim());
-        return CreateBackup(Path.Combine(folder, CreateManualBackupFileName()),
-            new UserSession(0, "system", "System", "manager"), automatic: true);
+        var fileName = CreateManualBackupFileName();
+        var uniqueName = Path.GetFileNameWithoutExtension(fileName) + "_" + Guid.NewGuid().ToString("N") + Path.GetExtension(fileName);
+        return CreateBackup(Path.Combine(folder, uniqueName),
+            new UserSession(0, "system", "System", "manager"), automatic: false);
     }
 
     public IReadOnlyList<BackupInfo> ListBackups(string? directory = null)
