@@ -66,6 +66,48 @@ public sealed class BackupServiceTests
     }
 
     [Fact]
+    public void Restore_rolls_back_to_emergency_snapshot_when_restore_audit_fails()
+    {
+        WithDatabase((database, root) =>
+        {
+            var backupPath = Path.Combine(root, "external", "restore-audit-failure.db");
+            var service = new BackupService(database);
+            service.CreateBackup(backupPath, Manager());
+            Execute(database, "UPDATE products SET name='LIVE-STATE-TO-PRESERVE' WHERE id=(SELECT MIN(id) FROM products)");
+            var liveName = ScalarText(database, "SELECT name FROM products ORDER BY id LIMIT 1");
+            ExecuteRaw(backupPath, """
+                CREATE TRIGGER reject_restore_audit
+                BEFORE INSERT ON audit_log
+                WHEN NEW.action='backup.restore'
+                BEGIN SELECT RAISE(ABORT, 'simulated restore audit failure'); END;
+                """);
+
+            Assert.Throws<SqliteException>(() => service.Restore(backupPath, Manager()));
+
+            Assert.Equal(liveName, ScalarText(database, "SELECT name FROM products ORDER BY id LIMIT 1"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='backup.restore'"));
+            var emergency = Assert.Single(Directory.GetFiles(service.DefaultBackupDirectory, "TIYA_BEFORE_RESTORE_*.db"));
+            Assert.Equal(liveName, ScalarText(new PosDatabase(emergency), "SELECT name FROM products ORDER BY id LIMIT 1"));
+            Assert.Equal("ok", Integrity(database.DatabasePath));
+        });
+    }
+
+    [Fact]
+    public void Create_on_demand_backup_rejects_seller_without_publishing_files_or_audit()
+    {
+        WithDatabase((database, root) =>
+        {
+            var folder = Path.Combine(root, "on-demand");
+            var service = new BackupService(database);
+
+            Assert.Throws<UnauthorizedAccessException>(() => service.CreateOnDemandBackup(Seller(), folder));
+
+            Assert.False(Directory.Exists(folder));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action LIKE 'backup.%'"));
+        });
+    }
+
+    [Fact]
     public void Restore_rejects_corrupt_backup_before_touching_live_database()
     {
         WithDatabase((database, root) =>
