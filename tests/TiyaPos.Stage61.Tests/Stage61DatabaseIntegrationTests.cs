@@ -3963,4 +3963,129 @@ public sealed class Stage61DatabaseIntegrationTests
         });
     }
 
+
+    [Fact]
+    public void Cancellation_stock_overflow_rejects_entire_transaction_without_partial_effects()
+    {
+        WithDatabase(database =>
+        {
+            var (_, customerId, shiftId) = CreateContext(database);
+            var seller = LoadSession(database, "qa-stage61");
+            var variant = LoadVariant(database, 1);
+            var invoice = new SalesService(database).CommitSale(
+                [new CartLine { Variant = variant, Quantity = 2 }], 0,
+                [new PaymentAllocation("کارتخوان", variant.SalePriceToman * 2, "card")],
+                "stage61-cancel-stock-overflow", customerId, shiftId, seller.Username);
+
+            Execute(database, "UPDATE variants SET stock_quantity=2147483646 WHERE id=1;");
+
+            Assert.Throws<InvalidOperationException>(() =>
+                new SalesService(database).CancelInvoice(invoice, seller, "آزمون سرریز موجودی"));
+
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM sales WHERE invoice_number='" + invoice + "' AND cancelled_at IS NOT NULL;"));
+            Assert.Equal(2147483646L, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1;"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE movement_type='sale_cancelled' AND reference_id=(SELECT id FROM sales WHERE invoice_number='" + invoice + "');"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='sale.cancelled';"));
+        });
+    }
+
+    [Fact]
+    public void Cancelled_sale_is_excluded_from_shift_totals_and_top_products_but_active_sale_remains()
+    {
+        WithDatabase(database =>
+        {
+            var (_, customerId, shiftId) = CreateContext(database);
+            var seller = LoadSession(database, "qa-stage61");
+            var manager = LoadSession(database, "qa-manager");
+            var variant = LoadVariant(database, 1);
+            var sales = new SalesService(database);
+            var cancelledInvoice = sales.CommitSale(
+                [new CartLine { Variant = variant }], 0,
+                [new PaymentAllocation("کارتخوان", variant.SalePriceToman, "card")],
+                "stage61-cancel-report-first", customerId, shiftId, seller.Username);
+            sales.CommitSale(
+                [new CartLine { Variant = variant }], 0,
+                [new PaymentAllocation("کارتخوان", variant.SalePriceToman, "card")],
+                "stage61-cancel-report-second", customerId, shiftId, seller.Username);
+
+            sales.CancelInvoice(cancelledInvoice, seller, "فاکتور آزمایشی");
+
+            var snapshot = Assert.IsType<ShiftSnapshot>(new ShiftService(database).GetSnapshot(shiftId, seller));
+            Assert.Equal(variant.SalePriceToman, snapshot.CardSales);
+            Assert.Equal(0, snapshot.CashSales);
+            var today = DateOnly.FromDateTime(DateTime.UtcNow);
+            var top = Assert.Single(new ReportsService(database).GetTopProducts(today, today, manager));
+            Assert.Equal(1, top.Quantity);
+            Assert.Equal(variant.SalePriceToman, top.NetRevenue);
+        });
+    }
+
+    [Fact]
+    public void Legacy_database_migration_adds_cancellation_columns_and_preserves_existing_sales()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"tiya-stage61-legacy-sales-{Guid.NewGuid():N}.db");
+        try
+        {
+            var connectionString = new SqliteConnectionStringBuilder
+            {
+                DataSource = path,
+                ForeignKeys = true,
+                Mode = SqliteOpenMode.ReadWriteCreate
+            }.ToString();
+            using (var connection = new SqliteConnection(connectionString))
+            {
+                connection.Open();
+                using var command = connection.CreateCommand();
+                command.CommandText = """
+                    CREATE TABLE sales (
+                        id INTEGER PRIMARY KEY,
+                        operation_key TEXT NOT NULL UNIQUE,
+                        invoice_number TEXT NOT NULL UNIQUE,
+                        subtotal_toman INTEGER NOT NULL,
+                        discount_toman INTEGER NOT NULL,
+                        total_toman INTEGER NOT NULL,
+                        payment_method TEXT NOT NULL,
+                        received_toman INTEGER NOT NULL DEFAULT 0,
+                        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                        created_by TEXT NOT NULL DEFAULT 'local-operator'
+                    );
+                    INSERT INTO sales(operation_key,invoice_number,subtotal_toman,discount_toman,total_toman,
+                        payment_method,received_toman,created_by)
+                    VALUES('legacy-operation-61','LEGACY-61-001',125000,5000,120000,'کارتخوان',120000,'legacy-seller');
+                    """;
+                command.ExecuteNonQuery();
+            }
+
+            var database = new PosDatabase(path);
+            database.Initialize();
+
+            using var db = database.OpenConnection();
+            using var columns = db.CreateCommand();
+            columns.CommandText = "PRAGMA table_info(sales)";
+            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            using (var reader = columns.ExecuteReader())
+                while (reader.Read()) names.Add(reader.GetString(1));
+
+            Assert.Contains("cancelled_at", names);
+            Assert.Contains("cancelled_by", names);
+            Assert.Contains("cancellation_reason", names);
+            using var preserved = db.CreateCommand();
+            preserved.CommandText = "SELECT invoice_number,operation_key,total_toman,cancelled_at FROM sales WHERE id=1";
+            using var row = preserved.ExecuteReader();
+            Assert.True(row.Read());
+            Assert.Equal("LEGACY-61-001", row.GetString(0));
+            Assert.Equal("legacy-operation-61", row.GetString(1));
+            Assert.Equal(120000, row.GetInt64(2));
+            Assert.True(row.IsDBNull(3));
+        }
+        finally
+        {
+            foreach (var suffix in new[] { "", "-wal", "-shm" })
+            {
+                var candidate = path + suffix;
+                if (File.Exists(candidate)) File.Delete(candidate);
+            }
+        }
+    }
+
 }
