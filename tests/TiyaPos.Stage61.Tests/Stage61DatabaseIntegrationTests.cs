@@ -4676,9 +4676,8 @@ public sealed class Stage61DatabaseIntegrationTests
                 [new PaymentAllocation("کارت‌به‌کارت", variant.SalePriceToman, "card_transfer")],
                 "stage61-card-transfer-no-reference", customerId, shiftId, seller.Username);
 
-            Assert.Equal(1L, Scalar(database,
-                "SELECT COUNT(*) FROM sale_payments WHERE sale_id=(SELECT id FROM sales WHERE invoice_number='" +
-                invoice + "') AND reference IS NULL;"));
+            Assert.Equal(0L, Scalar(database,
+                "SELECT COUNT(*) FROM pragma_table_info('sale_payments') WHERE name='reference';"));
             var details = ScalarText(database,
                 "SELECT details_json FROM audit_log WHERE action='sale.created' AND entity_id=(SELECT id FROM sales WHERE invoice_number='" +
                 invoice + "')");
@@ -4702,9 +4701,8 @@ public sealed class Stage61DatabaseIntegrationTests
                 "stage61-cancel-card-transfer-no-reference", customerId, shiftId, seller.Username);
 
             Assert.Equal(invoice, sales.CancelInvoice(invoice, seller, "لغو طبق درخواست مشتری"));
-            Assert.Equal(1L, Scalar(database,
-                "SELECT COUNT(*) FROM sale_payments WHERE sale_id=(SELECT id FROM sales WHERE invoice_number='" +
-                invoice + "') AND reference IS NULL;"));
+            Assert.Equal(0L, Scalar(database,
+                "SELECT COUNT(*) FROM pragma_table_info('sale_payments') WHERE name='reference';"));
 
             var details = ScalarText(database,
                 "SELECT details_json FROM audit_log WHERE action='sale.cancelled' AND entity_id=(SELECT id FROM sales WHERE invoice_number='" +
@@ -4715,6 +4713,80 @@ public sealed class Stage61DatabaseIntegrationTests
             Assert.Equal(new[] { "invoice", "reason", "restoredLines", "reversedCustomerDebtToman" }, keys);
             Assert.DoesNotContain("card", details, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain("reference", details, StringComparison.OrdinalIgnoreCase);
+        });
+    }
+
+    [Fact]
+    public void Payment_schema_migration_removes_legacy_reference_and_preserves_current_payment_data()
+    {
+        WithDatabase(database =>
+        {
+            var (_, customerId, shiftId) = CreateContext(database);
+            var seller = LoadSession(database, "qa-stage61");
+            var variant = LoadVariant(database, 1);
+            var invoice = new SalesService(database).CommitSale(
+                [new CartLine { Variant = variant }], 0,
+                [new PaymentAllocation("کارت‌به‌کارت", variant.SalePriceToman, "card_transfer")],
+                "stage61-payment-reference-migration-current", customerId, shiftId, seller.Username);
+            var saleId = Scalar(database, "SELECT id FROM sales WHERE invoice_number='" + invoice + "';");
+            Execute(database, """
+                DROP TABLE sale_payments;
+                CREATE TABLE sale_payments (
+                    id INTEGER PRIMARY KEY, sale_id INTEGER NOT NULL REFERENCES sales(id) ON DELETE RESTRICT,
+                    method_id TEXT, method TEXT NOT NULL, amount_toman INTEGER NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'ثبت_دستی', reference TEXT,
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+                INSERT INTO sale_payments(id,sale_id,method_id,method,amount_toman,status,reference)
+                VALUES(901, """ + saleId + """,'card_transfer','کارت‌به‌کارت',12345,'ثبت_شده','4111111111111111');
+                """);
+
+            database.Initialize();
+
+            Assert.Equal(0L, Scalar(database,
+                "SELECT COUNT(*) FROM pragma_table_info('sale_payments') WHERE name='reference';"));
+            Assert.Equal(1L, Scalar(database,
+                "SELECT COUNT(*) FROM sale_payments WHERE id=901 AND method_id='card_transfer' AND amount_toman=12345 AND status='ثبت_شده';"));
+            Assert.Equal(0L, Scalar(database,
+                "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='sale_payments_v3';"));
+            Assert.Equal(1L, Scalar(database,
+                "SELECT COUNT(*) FROM pragma_table_info('supplier_payments') WHERE name='reference';"));
+        });
+    }
+
+    [Fact]
+    public void Payment_schema_migration_upgrades_legacy_rows_without_method_id_and_discards_reference()
+    {
+        WithDatabase(database =>
+        {
+            var (_, customerId, shiftId) = CreateContext(database);
+            var seller = LoadSession(database, "qa-stage61");
+            var variant = LoadVariant(database, 1);
+            var invoice = new SalesService(database).CommitSale(
+                [new CartLine { Variant = variant }], 0,
+                [new PaymentAllocation("نقدی", variant.SalePriceToman, "cash")],
+                "stage61-payment-reference-migration-legacy", customerId, shiftId, seller.Username);
+            var saleId = Scalar(database, "SELECT id FROM sales WHERE invoice_number='" + invoice + ";");
+            Execute(database, """
+                DROP TABLE sale_payments;
+                CREATE TABLE sale_payments (
+                    id INTEGER PRIMARY KEY, sale_id INTEGER NOT NULL REFERENCES sales(id) ON DELETE RESTRICT,
+                    method TEXT NOT NULL, amount_toman INTEGER NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'ثبت_دستی', reference TEXT,
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+                INSERT INTO sale_payments(id,sale_id,method,amount_toman,status,reference)
+                VALUES(902, """ + saleId + """,'نقدی',23456,'ثبت_شده','4111111111111111');
+                """);
+
+            database.Initialize();
+
+            Assert.Equal(0L, Scalar(database,
+                "SELECT COUNT(*) FROM pragma_table_info('sale_payments') WHERE name='reference';"));
+            Assert.Equal(1L, Scalar(database,
+                "SELECT COUNT(*) FROM sale_payments WHERE id=902 AND method_id='cash' AND method='نقدی' AND amount_toman=23456 AND status='ثبت_شده';"));
+            Assert.Equal(0L, Scalar(database,
+                "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='sale_payments_v3';"));
         });
     }
 

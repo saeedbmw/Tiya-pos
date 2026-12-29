@@ -196,7 +196,7 @@ public sealed class PosDatabase
           method_id TEXT, method TEXT NOT NULL,
           amount_toman INTEGER NOT NULL CHECK(amount_toman >= 0),
           status TEXT NOT NULL DEFAULT 'ثبت_دستی',
-          reference TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+          created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
         );
         CREATE INDEX IF NOT EXISTS ix_sale_payments_sale ON sale_payments(sale_id);
         CREATE TABLE IF NOT EXISTS customers (
@@ -362,23 +362,27 @@ public sealed class PosDatabase
     private static void MigratePaymentSchemas(SqliteConnection db)
     {
         using var tx = db.BeginTransaction();
-        if (!HasColumn(db, tx, "sale_payments", "method_id"))
+        var hasMethodId = HasColumn(db, tx, "sale_payments", "method_id");
+        var hasReference = HasColumn(db, tx, "sale_payments", "reference");
+        if (!hasMethodId || hasReference)
         {
             using var migrate = db.CreateCommand(); migrate.Transaction = tx;
-            migrate.CommandText = """
-                CREATE TABLE sale_payments_v2 (
+            var methodIdExpression = hasMethodId
+                ? "method_id"
+                : "CASE method WHEN 'نقدی' THEN 'cash' WHEN 'کارتخوان' THEN 'card' WHEN 'نسیه' THEN 'store_credit' ELSE NULL END";
+            migrate.CommandText = $"""
+                CREATE TABLE sale_payments_v3 (
                   id INTEGER PRIMARY KEY, sale_id INTEGER NOT NULL REFERENCES sales(id) ON DELETE RESTRICT,
                   method_id TEXT, method TEXT NOT NULL,
                   amount_toman INTEGER NOT NULL CHECK(amount_toman >= 0),
-                  status TEXT NOT NULL DEFAULT 'ثبت_دستی', reference TEXT,
+                  status TEXT NOT NULL DEFAULT 'ثبت_دستی',
                   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
                 );
-                INSERT INTO sale_payments_v2(id,sale_id,method_id,method,amount_toman,status,reference,created_at)
-                SELECT id,sale_id,
-                  CASE method WHEN 'نقدی' THEN 'cash' WHEN 'کارتخوان' THEN 'card' WHEN 'نسیه' THEN 'store_credit' ELSE NULL END,
-                  method,amount_toman,status,reference,created_at FROM sale_payments;
+                INSERT INTO sale_payments_v3(id,sale_id,method_id,method,amount_toman,status,created_at)
+                SELECT id,sale_id,{methodIdExpression},method,amount_toman,status,created_at
+                FROM sale_payments;
                 DROP TABLE sale_payments;
-                ALTER TABLE sale_payments_v2 RENAME TO sale_payments;
+                ALTER TABLE sale_payments_v3 RENAME TO sale_payments;
                 CREATE INDEX IF NOT EXISTS ix_sale_payments_sale ON sale_payments(sale_id);
                 """;
             migrate.ExecuteNonQuery();

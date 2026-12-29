@@ -1,7 +1,0 @@
-<Window x:Class="TiyaPos.AmountEntryWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="ثبت مبلغ" Width="390" Height="300" WindowStartupLocation="CenterOwner" ResizeMode="NoResize" Background="#F7F4F2" FlowDirection="RightToLeft" FontFamily="Vazirmatn">
- <Grid Margin="20"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-  <TextBlock x:Name="PromptText" FontSize="17" FontWeight="SemiBold" Margin="0,0,0,14"/>
-  <TextBox x:Name="AmountBox" Grid.Row="1" Height="42" FontSize="18" VerticalContentAlignment="Center" ToolTip="مبلغ به تومان"/>
-  <ComboBox x:Name="MethodBox" Grid.Row="2" Height="40" Margin="0,12,0,0" Visibility="Collapsed" SelectedIndex="0"><ComboBoxItem Content="نقدی"/><ComboBoxItem Content="کارتخوان"/><ComboBoxItem Content="کارت‌به‌کارت"/></ComboBox><StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Left" Margin="0,16,0,0"><Button Content="ثبت" Width="90" Height="38" Background="#B98291" Foreground="White" Click="Confirm_Click"/><Button Content="انصراف" Width="90" Height="38" Margin="8,0,0,0" Click="Cancel_Click"/></StackPanel>
- </Grid>
-</Window>
