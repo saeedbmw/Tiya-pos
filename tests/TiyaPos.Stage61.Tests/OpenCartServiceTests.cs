@@ -112,6 +112,7 @@ public sealed class OpenCartServiceTests
         WithDatabase(database =>
         {
             Execute(database, """
+                DROP INDEX IF EXISTS ix_open_carts_updated;
                 ALTER TABLE open_carts RENAME TO open_carts_with_customer;
                 CREATE TABLE open_carts (
                     id TEXT PRIMARY KEY, label TEXT NOT NULL, cart_json TEXT NOT NULL,
@@ -119,14 +120,15 @@ public sealed class OpenCartServiceTests
                     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
                 );
                 INSERT INTO open_carts(id,label,cart_json,discount_toman,updated_at)
-                    SELECT id,label,cart_json,discount_toman,updated_at FROM open_carts_with_customer;
+                    VALUES('legacy-cart','فاکتور قدیمی','[]',0,CURRENT_TIMESTAMP);
                 DROP TABLE open_carts_with_customer;
                 """);
 
             database.Initialize();
 
             Assert.Contains("customer_id", TableColumns(database, "open_carts"));
-            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM open_carts"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM open_carts WHERE id='legacy-cart' AND customer_id IS NULL"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name='ix_open_carts_updated'"));
         });
     }
 
