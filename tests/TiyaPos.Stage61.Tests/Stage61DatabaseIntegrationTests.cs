@@ -3519,6 +3519,41 @@ public sealed class Stage61DatabaseIntegrationTests
     }
 
     [Fact]
+    public void Sale_audit_failure_rolls_back_invoice_payments_stock_and_operation_key()
+    {
+        WithDatabase(database =>
+        {
+            var (_, customerId, shiftId) = CreateContext(database);
+            var variant = LoadVariant(database, 1);
+            var initialStock = variant.StockQuantity;
+            Execute(database, """
+                CREATE TRIGGER reject_sale_audit
+                BEFORE INSERT ON audit_log
+                WHEN NEW.action='sale.created'
+                BEGIN
+                    SELECT RAISE(ABORT, 'sale audit unavailable');
+                END;
+                """);
+
+            var sales = new SalesService(database);
+            const string operationKey = "stage61-sale-audit-rollback-001";
+            var payments = new[] { new PaymentAllocation("نقدی", variant.SalePriceToman, "cash") };
+
+            Assert.Throws<SqliteException>(() => sales.CommitSale(
+                [new CartLine { Variant = variant }], 0, payments,
+                operationKey, customerId, shiftId, "qa-stage61"));
+
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM sales WHERE operation_key='stage61-sale-audit-rollback-001';"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM sale_payments WHERE sale_id IN (SELECT id FROM sales WHERE operation_key='stage61-sale-audit-rollback-001');"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM sale_lines WHERE sale_id IN (SELECT id FROM sales WHERE operation_key='stage61-sale-audit-rollback-001');"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE reference_type='sale' AND reference_id IN (SELECT id FROM sales WHERE operation_key='stage61-sale-audit-rollback-001');"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM customer_ledger WHERE entry_type='debt' AND sale_id IN (SELECT id FROM sales WHERE operation_key='stage61-sale-audit-rollback-001');"));
+            Assert.Equal(initialStock, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1;"));
+            Assert.Null(sales.FindCommittedInvoiceByOperationKey(operationKey));
+        });
+    }
+
+    [Fact]
     public void Sales_replay_returns_committed_invoice_after_stock_reaches_zero_without_new_movements()
     {
         WithDatabase(database =>
