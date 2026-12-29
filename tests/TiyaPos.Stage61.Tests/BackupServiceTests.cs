@@ -74,7 +74,6 @@ public sealed class BackupServiceTests
         {
             ExecuteRaw(database.DatabasePath, "PRAGMA journal_mode=WAL;");
             var backupPath = Path.Combine(root, "blocked", "must-not-publish.db");
-            var originalName = ScalarText(database, "SELECT name FROM products ORDER BY id LIMIT 1");
             var connectionString = new SqliteConnectionStringBuilder
             {
                 DataSource = database.DatabasePath,
