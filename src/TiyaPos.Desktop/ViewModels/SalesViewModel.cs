@@ -28,7 +28,7 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
     private string _status = "آماده ثبت فروش";
     private string _operationKey = Guid.NewGuid().ToString("N");
     private CustomerRecord? _selectedCustomer;
-    public CustomerRecord? SelectedCustomer { get => _selectedCustomer; private set { _selectedCustomer = value; OnPropertyChanged(); OnPropertyChanged(nameof(CustomerDisplay)); } }
+    public CustomerRecord? SelectedCustomer { get => _selectedCustomer; private set { _selectedCustomer = value; OnPropertyChanged(); OnPropertyChanged(nameof(CustomerDisplay)); SaveRecoverySnapshot(); } }
     public string CustomerDisplay => SelectedCustomer is null ? "بدون مشتری انتخاب‌شده" : $"{SelectedCustomer.FullName} | {SelectedCustomer.Mobile}";
     private readonly CustomerService _customerService;
     private readonly ShiftService _shiftService;
@@ -165,8 +165,9 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
             }
             var saved = _openCarts.LoadWithCustomer(SelectedOpenCart.Id);
             if (saved is null) { RefreshOpenCarts(); Status = "فاکتور انتخاب‌شده دیگر وجود ندارد."; return; }
+            _openCartId = saved.Value.Id;
             foreach (var line in saved.Value.Lines) Cart.Add(line);
-            _openCartId = saved.Value.Id; Discount = Math.Min(saved.Value.Discount, Subtotal);
+            Discount = Math.Min(saved.Value.Discount, Subtotal);
             SelectedCustomer = saved.Value.CustomerId is long customerId ? _customerService.GetById(customerId) : null;
             RefreshOpenCarts();
             Status = "فاکتور انتخاب‌شده بازیابی شد. نسخه ذخیره‌شده تا ثبت موفق فروش حفظ می‌شود.";
@@ -209,7 +210,7 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
     }
 
     internal sealed record RecoveryLine(long VariantId, int Quantity);
-    internal sealed record SalesRecoveryPayload(List<RecoveryLine> Lines, long DiscountToman, string? OperationKey = null, long? CustomerId = null);
+    internal sealed record SalesRecoveryPayload(List<RecoveryLine> Lines, long DiscountToman, string? OperationKey = null, long? CustomerId = null, string? OpenCartId = null);
 
     internal static string ResolveRecoveryOperationKey(string? operationKey) =>
         !string.IsNullOrWhiteSpace(operationKey) && operationKey.Length <= 128
@@ -222,7 +223,7 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
         try
         {
             if (Cart.Count == 0) { _recovery.Clear(_recoveryKey); return; }
-            var payload = new SalesRecoveryPayload(Cart.Select(x => new RecoveryLine(x.Variant.Id, x.Quantity)).ToList(), Discount, _operationKey, SelectedCustomer?.Id);
+            var payload = new SalesRecoveryPayload(Cart.Select(x => new RecoveryLine(x.Variant.Id, x.Quantity)).ToList(), Discount, _operationKey, SelectedCustomer?.Id, _openCartId);
             _recovery.Save(_recoveryKey, "sales-cart", payload);
         }
         catch (Exception ex) { Status = "ذخیره موقت عملیات ناموفق بود: " + ex.Message; }
@@ -248,6 +249,7 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
             var answer = MessageBox.Show("یک سبد فروش نیمه‌تمام از اجرای قبلی پیدا شد. آیا بازیابی شود؟", "بازیابی عملیات نیمه‌تمام", MessageBoxButton.YesNo, MessageBoxImage.Question);
             if (answer != MessageBoxResult.Yes) { _recovery.Clear(_recoveryKey); _operationKey = ResolveRecoveryOperationKey(null); return; }
             _operationKey = ResolveRecoveryOperationKey(payload.OperationKey);
+            _openCartId = payload.OpenCartId;
             _restoringRecovery = true;
             SelectedCustomer = payload.CustomerId is long customerId ? _customerService.GetById(customerId) : null;
             using var db = _database.OpenConnection();

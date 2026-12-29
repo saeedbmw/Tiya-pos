@@ -9,18 +9,20 @@ namespace TiyaPos.Stage61.Tests;
 public sealed class Stage61DatabaseIntegrationTests
 {
     [Fact]
-    public void Sales_recovery_payload_preserves_operation_key_and_legacy_payload_gets_a_fresh_key()
+    public void Sales_recovery_payload_preserves_operation_customer_and_open_cart_identity_and_legacy_payload_remains_compatible()
     {
         const string operationKey = "stage61-recovery-operation-key-001";
         const long customerId = 987;
+        const string openCartId = "stage61-open-cart-recovery-001";
         var payload = new TiyaPos.ViewModels.SalesViewModel.SalesRecoveryPayload(
-            [new TiyaPos.ViewModels.SalesViewModel.RecoveryLine(42, 2)], 150, operationKey, customerId);
+            [new TiyaPos.ViewModels.SalesViewModel.RecoveryLine(42, 2)], 150, operationKey, customerId, openCartId);
         var json = System.Text.Json.JsonSerializer.Serialize(payload);
         var restored = System.Text.Json.JsonSerializer.Deserialize<TiyaPos.ViewModels.SalesViewModel.SalesRecoveryPayload>(json);
 
         Assert.NotNull(restored);
         Assert.Equal(operationKey, restored.OperationKey);
         Assert.Equal(customerId, restored.CustomerId);
+        Assert.Equal(openCartId, restored.OpenCartId);
         Assert.Equal(operationKey, TiyaPos.ViewModels.SalesViewModel.ResolveRecoveryOperationKey(restored.OperationKey));
 
         var legacy = System.Text.Json.JsonSerializer.Deserialize<TiyaPos.ViewModels.SalesViewModel.SalesRecoveryPayload>(
@@ -28,6 +30,7 @@ public sealed class Stage61DatabaseIntegrationTests
         Assert.NotNull(legacy);
         Assert.Null(legacy.OperationKey);
         Assert.Null(legacy.CustomerId);
+        Assert.Null(legacy.OpenCartId);
         var generated = TiyaPos.ViewModels.SalesViewModel.ResolveRecoveryOperationKey(legacy.OperationKey);
         Assert.Equal(32, generated.Length);
         Assert.NotEqual(operationKey, generated);
