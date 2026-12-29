@@ -49,7 +49,7 @@ public sealed class InventoryPurchaseRecoveryTests
 
             var restartedCache = new RecoveryCacheService(database);
             var restored = restartedCache.Deserialize<PurchaseDraft>(Assert.IsType<RecoverySnapshot>(restartedCache.Get(cacheKey)));
-            Assert.Equal(latest, restored);
+            AssertPurchaseDraftEqual(latest, restored);
             Assert.Equal(operationKey, restored!.OperationKey);
             Assert.Equal(2, restored.Lines.Length);
         });
@@ -117,7 +117,7 @@ public sealed class InventoryPurchaseRecoveryTests
             Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM supplier_ledger WHERE entry_type='purchase'"));
             Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE reference_type='purchase'"));
             Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='purchase_received'"));
-            Assert.Equal(draft, restartedCache.Deserialize<PurchaseDraft>(Assert.IsType<RecoverySnapshot>(restartedCache.Get(cacheKey))));
+            AssertPurchaseDraftEqual(draft, restartedCache.Deserialize<PurchaseDraft>(Assert.IsType<RecoverySnapshot>(restartedCache.Get(cacheKey))));
         });
     }
 
@@ -137,8 +137,18 @@ public sealed class InventoryPurchaseRecoveryTests
 
             Assert.False(cache.ClearIfMatches(cacheKey, "inventory-workflow", stale));
             var retained = cache.Deserialize<PurchaseDraft>(Assert.IsType<RecoverySnapshot>(cache.Get(cacheKey)));
-            Assert.Equal(newer, retained);
+            AssertPurchaseDraftEqual(newer, retained);
         });
+    }
+
+    private static void AssertPurchaseDraftEqual(PurchaseDraft expected, PurchaseDraft? actual)
+    {
+        Assert.NotNull(actual);
+        Assert.Equal(expected.SupplierId, actual!.SupplierId);
+        Assert.Equal(expected.InvoiceNumber, actual.InvoiceNumber);
+        Assert.Equal(expected.Note, actual.Note);
+        Assert.Equal(expected.Lines, actual.Lines);
+        Assert.Equal(expected.OperationKey, actual.OperationKey);
     }
 
     private static void WithDatabase(Action<PosDatabase, UserSession> action)
