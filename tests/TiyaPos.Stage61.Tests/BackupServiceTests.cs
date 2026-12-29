@@ -120,13 +120,10 @@ public sealed class BackupServiceTests
         }
         finally
         {
-            using var pool = new SqliteConnection(new SqliteConnectionStringBuilder
-            {
-                DataSource = databasePath,
-                Mode = SqliteOpenMode.ReadWriteCreate,
-                Pooling = false
-            }.ToString());
-            SqliteConnection.ClearPool(pool);
+            // PosDatabase and BackupService use pooled SQLite connections. Clear
+            // every pool after the action so Windows releases database/WAL handles
+            // before the isolated temporary directory is removed.
+            SqliteConnection.ClearAllPools();
             if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
         }
     }
