@@ -4161,4 +4161,57 @@ public sealed class Stage61DatabaseIntegrationTests
         }
     }
 
+
+    [Theory]
+    [InlineData(2)]
+    [InlineData(4)]
+    public void Concurrent_cancellation_attempts_restore_stock_and_write_audit_exactly_once(int concurrentAttempts)
+    {
+        WithDatabase(database =>
+        {
+            var (_, customerId, shiftId) = CreateContext(database);
+            var seller = LoadSession(database, "qa-stage61");
+            var variant = LoadVariant(database, 1);
+            var initialStock = variant.StockQuantity;
+            var invoice = new SalesService(database).CommitSale(
+                [new CartLine { Variant = variant, Quantity = 2 }], 0,
+                [new PaymentAllocation("کارتخوان", variant.SalePriceToman * 2, "card")],
+                "stage61-concurrent-cancel-" + concurrentAttempts, customerId, shiftId, seller.Username);
+
+            using var startGate = new Barrier(concurrentAttempts);
+            var attempts = Enumerable.Range(0, concurrentAttempts)
+                .Select(index => Task.Run(() =>
+                {
+                    if (!startGate.SignalAndWait(TimeSpan.FromSeconds(15)))
+                        return (Succeeded: false, Error: (Exception?)new TimeoutException("Concurrent cancellation start gate timed out."));
+                    try
+                    {
+                        var result = new SalesService(database).CancelInvoice(invoice, seller, "لغو هم‌زمان برای آزمون");
+                        return (Succeeded: true, Error: (Exception?)null);
+                    }
+                    catch (Exception error)
+                    {
+                        return (Succeeded: false, Error: error);
+                    }
+                }))
+                .ToArray();
+
+            var outcomes = Task.WhenAll(attempts).GetAwaiter().GetResult();
+            Assert.Single(outcomes.Where(x => x.Succeeded));
+            Assert.Equal(concurrentAttempts - 1, outcomes.Count(x => !x.Succeeded));
+            Assert.DoesNotContain(outcomes, x => x.Error is TimeoutException);
+
+            Assert.Equal(1L, Scalar(database,
+                "SELECT COUNT(*) FROM sales WHERE invoice_number='" + invoice + "' AND cancelled_at IS NOT NULL;"));
+            Assert.Equal(initialStock, Scalar(database,
+                "SELECT stock_quantity FROM variants WHERE id=1;"));
+            Assert.Equal(1L, Scalar(database,
+                "SELECT COUNT(*) FROM stock_movements WHERE movement_type='sale_cancelled' AND reference_type='sale' AND reference_id=(SELECT id FROM sales WHERE invoice_number='" + invoice + "');"));
+            Assert.Equal(2L, Scalar(database,
+                "SELECT SUM(quantity_delta) FROM stock_movements WHERE movement_type='sale_cancelled' AND reference_type='sale' AND reference_id=(SELECT id FROM sales WHERE invoice_number='" + invoice + "');"));
+            Assert.Equal(1L, Scalar(database,
+                "SELECT COUNT(*) FROM audit_log WHERE action='sale.cancelled' AND entity_id=(SELECT id FROM sales WHERE invoice_number='" + invoice + "');"));
+        });
+    }
+
 }
