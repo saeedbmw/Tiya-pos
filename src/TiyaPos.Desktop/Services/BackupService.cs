@@ -62,22 +62,36 @@ public sealed class BackupService(PosDatabase database)
         }
     }
 
-    public string CreateAutomaticDailyBackup()
+    public string CreateAutomaticDailyBackup() => CreateAutomaticScheduledBackup("daily");
+
+    public string CreateAutomaticScheduledBackup(string frequency, string? directory = null)
     {
-        Directory.CreateDirectory(DefaultBackupDirectory);
+        frequency = (frequency ?? string.Empty).Trim().ToLowerInvariant();
+        if (frequency is not ("daily" or "weekly" or "monthly")) throw new ArgumentException("بازه پشتیبان‌گیری نامعتبر است.", nameof(frequency));
+        var folder = string.IsNullOrWhiteSpace(directory) ? DefaultBackupDirectory : Path.GetFullPath(directory.Trim());
+        Directory.CreateDirectory(folder);
         var now = DateTime.Now;
-        var today = PersianDateStamp(now);
-        var existing = Directory.GetFiles(DefaultBackupDirectory, $"TIYA_AUTO_{today}_*.db")
-            .OrderByDescending(File.GetLastWriteTimeUtc);
-        foreach (var candidate in existing)
+        var calendar = new PersianCalendar();
+        var periodKey = frequency switch
         {
+            "daily" => PersianDateStamp(now),
+            "weekly" => PersianDateStamp(now.Date.AddDays(-(((int)now.DayOfWeek + 6) % 7))),
+            _ => $"{calendar.GetYear(now):0000}{calendar.GetMonth(now):00}"
+        };
+        var prefix = frequency == "daily" ? $"TIYA_AUTO_{periodKey}" : $"TIYA_AUTO_{frequency.ToUpperInvariant()}_{periodKey}";
+        foreach (var candidate in Directory.GetFiles(folder, prefix + "_*.db").OrderByDescending(File.GetLastWriteTimeUtc))
             if (IsValidBackup(candidate)) return candidate;
-        }
-        var path = Path.Combine(DefaultBackupDirectory, $"TIYA_AUTO_{today}_{now:HHmmss}_{Guid.NewGuid():N}.db");
-        var systemActor = new UserSession(0, "system", "System", "manager");
-        CreateBackup(path, systemActor, automatic: true);
-        PruneAutomaticBackups();
+        var path = Path.Combine(folder, $"{prefix}_{now:HHmmss}_{Guid.NewGuid():N}.db");
+        CreateBackup(path, new UserSession(0, "system", "System", "manager"), automatic: true);
+        PruneAutomaticBackups(folder);
         return path;
+    }
+
+    public string CreateOnDemandBackup(string? directory = null)
+    {
+        var folder = string.IsNullOrWhiteSpace(directory) ? DefaultBackupDirectory : Path.GetFullPath(directory.Trim());
+        return CreateBackup(Path.Combine(folder, CreateManualBackupFileName()),
+            new UserSession(0, "system", "System", "manager"), automatic: true);
     }
 
     public IReadOnlyList<BackupInfo> ListBackups(string? directory = null)
@@ -182,9 +196,9 @@ public sealed class BackupService(PosDatabase database)
         }
     }
 
-    private void PruneAutomaticBackups()
+    private void PruneAutomaticBackups(string directory)
     {
-        var files = Directory.GetFiles(DefaultBackupDirectory, "TIYA_AUTO_*.db").OrderByDescending(File.GetLastWriteTimeUtc).ToList();
+        var files = Directory.GetFiles(directory, "TIYA_AUTO_*.db").OrderByDescending(File.GetLastWriteTimeUtc).ToList();
         foreach (var old in files.Skip(AutomaticRetention))
         {
             try { File.Delete(old); var manifest = old + ".json"; if (File.Exists(manifest)) File.Delete(manifest); } catch { /* retain if in use */ }

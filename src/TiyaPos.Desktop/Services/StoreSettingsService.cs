@@ -14,7 +14,10 @@ public sealed record StoreSettings(
     int SchemaVersion = 2,
     long Revision = 0,
     string ReceiptPrinterName = "",
-    int ReceiptPaperWidthMm = 80);
+    int ReceiptPaperWidthMm = 80,
+    bool BackupScheduleEnabled = true,
+    string BackupFrequency = "daily",
+    string BackupDirectory = "");
 
 /// <summary>Versioned, additive settings storage. Secrets are deliberately excluded.</summary>
 public sealed class StoreSettingsService(PosDatabase database)
@@ -62,6 +65,8 @@ public sealed class StoreSettingsService(PosDatabase database)
         if (settings.ReceiptPrinterName is null || settings.ReceiptPrinterName.Trim().Length > 256)
             throw new ArgumentException("نام چاپگر رسید نباید بیشتر از ۲۵۶ نویسه باشد.", nameof(settings));
         _ = ReceiptPrintingService.NormalizePaperWidth(settings.ReceiptPaperWidthMm);
+        if (settings.BackupFrequency is not ("daily" or "weekly" or "monthly")) throw new ArgumentException("بازه پشتیبان‌گیری نامعتبر است.", nameof(settings));
+        if (settings.BackupDirectory is null || settings.BackupDirectory.Trim().Length > 1024) throw new ArgumentException("مسیر پوشه پشتیبان نامعتبر است.", nameof(settings));
 
         if (expectedRevision < 0 || expectedRevision == long.MaxValue)
             throw new ArgumentOutOfRangeException(nameof(expectedRevision));
@@ -87,6 +92,7 @@ public sealed class StoreSettingsService(PosDatabase database)
             StoreName = settings.StoreName.Trim(),
             ReceiptTitle = settings.ReceiptTitle.Trim(),
             ReceiptPrinterName = settings.ReceiptPrinterName.Trim(),
+            BackupDirectory = settings.BackupDirectory.Trim(),
             SchemaVersion = 2,
             Revision = revision
         };
@@ -110,7 +116,7 @@ public sealed class StoreSettingsService(PosDatabase database)
             audit.Transaction = tx;
             audit.CommandText = "INSERT INTO audit_log(actor,action,entity_type,entity_id,details_json) VALUES($actor,'store_settings.updated','store_settings','store',$details)";
             audit.Parameters.AddWithValue("$actor", actorName);
-            audit.Parameters.AddWithValue("$details", JsonSerializer.Serialize(new { revision, normalized.StoreName, normalized.ReceiptTitle, normalized.CurrencyDisplay, normalized.LowStockThreshold, normalized.CashEnabled, normalized.CardEnabled, normalized.DebtEnabled, normalized.ReceiptPrinterName, normalized.ReceiptPaperWidthMm }));
+            audit.Parameters.AddWithValue("$details", JsonSerializer.Serialize(new { revision, normalized.StoreName, normalized.ReceiptTitle, normalized.CurrencyDisplay, normalized.LowStockThreshold, normalized.CashEnabled, normalized.CardEnabled, normalized.DebtEnabled, normalized.ReceiptPrinterName, normalized.ReceiptPaperWidthMm, normalized.BackupScheduleEnabled, normalized.BackupFrequency, normalized.BackupDirectory }));
             audit.ExecuteNonQuery();
         }
         tx.Commit();

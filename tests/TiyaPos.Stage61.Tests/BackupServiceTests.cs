@@ -273,6 +273,65 @@ public sealed class BackupServiceTests
     }
 
     [Fact]
+    public void Create_automatic_weekly_backup_is_idempotent_and_uses_jalali_week_key()
+    {
+        WithDatabase((database, root) => {
+            var folder = Path.Combine(root, "weekly"); var service = new BackupService(database);
+            var first = service.CreateAutomaticScheduledBackup("weekly", folder);
+            var second = service.CreateAutomaticScheduledBackup("weekly", folder);
+            var parts = Path.GetFileNameWithoutExtension(first).Split('_');
+            Assert.Equal(first, second); Assert.Equal("WEEKLY", parts[2]);
+            Assert.Equal(JalaliDate(DateTime.Now.Date.AddDays(-(((int)DateTime.Now.DayOfWeek + 6) % 7))), parts[3]);
+            Assert.True(File.Exists(first + ".json"));
+        });
+    }
+
+    [Fact]
+    public void Create_automatic_monthly_backup_is_idempotent_and_uses_jalali_month_key()
+    {
+        WithDatabase((database, root) => {
+            var folder = Path.Combine(root, "monthly"); var service = new BackupService(database);
+            var first = service.CreateAutomaticScheduledBackup("monthly", folder);
+            var second = service.CreateAutomaticScheduledBackup("monthly", folder);
+            var calendar = new PersianCalendar(); var parts = Path.GetFileNameWithoutExtension(first).Split('_');
+            Assert.Equal(first, second); Assert.Equal("MONTHLY", parts[2]);
+            Assert.Equal($"{calendar.GetYear(DateTime.Now):0000}{calendar.GetMonth(DateTime.Now):00}", parts[3]);
+        });
+    }
+
+    [Fact]
+    public void Create_automatic_daily_backup_uses_configured_directory()
+    {
+        WithDatabase((database, root) => {
+            var folder = Path.Combine(root, "external-drive");
+            var path = new BackupService(database).CreateAutomaticScheduledBackup("daily", folder);
+            Assert.StartsWith(Path.GetFullPath(folder), path, StringComparison.OrdinalIgnoreCase);
+            Assert.True(File.Exists(path)); Assert.True(File.Exists(path + ".json"));
+        });
+    }
+
+    [Fact]
+    public void Create_automatic_scheduled_backup_rejects_unknown_frequency()
+    {
+        WithDatabase((database, root) => {
+            var folder = Path.Combine(root, "invalid-frequency");
+            Assert.Throws<ArgumentException>(() => new BackupService(database).CreateAutomaticScheduledBackup("hourly", folder));
+            Assert.False(Directory.Exists(folder));
+        });
+    }
+
+    [Fact]
+    public void Create_on_demand_backup_always_creates_a_fresh_snapshot()
+    {
+        WithDatabase((database, root) => {
+            var folder = Path.Combine(root, "on-demand"); var service = new BackupService(database);
+            var first = service.CreateOnDemandBackup(folder); var second = service.CreateOnDemandBackup(folder);
+            Assert.NotEqual(first, second); Assert.True(File.Exists(first)); Assert.True(File.Exists(second));
+            Assert.True(File.Exists(first + ".json")); Assert.True(File.Exists(second + ".json"));
+        });
+    }
+
+    [Fact]
     public void Restore_missing_file_fails_without_creating_emergency_backup_or_audit()
     {
         WithDatabase((database, root) =>
