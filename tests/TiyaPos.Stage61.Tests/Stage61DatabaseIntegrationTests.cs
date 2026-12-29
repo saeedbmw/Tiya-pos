@@ -282,6 +282,74 @@ public sealed class Stage61DatabaseIntegrationTests
     }
 
     [Fact]
+    public void Dynamic_provider_payment_methods_support_more_than_four_definitions_without_a_fixed_limit()
+    {
+        WithDatabase(database =>
+        {
+            CreateContext(database);
+            var manager = LoadSession(database, "qa-manager");
+            var registry = new PaymentMethodService(database);
+            var titles = Enumerable.Range(1, 8).Select(index => "ارائه‌دهنده آزمایشی " + index).ToArray();
+
+            var created = titles.Select(title => registry.AddProviderCreditMethod(title, manager)).ToArray();
+            var providerMethods = registry.GetActive()
+                .Where(method => method.MethodGroup == "provider_credit")
+                .ToArray();
+
+            Assert.Equal(8, created.Length);
+            Assert.Equal(8, providerMethods.Length);
+            Assert.Equal(8, providerMethods.Select(method => method.MethodId).Distinct().Count());
+            Assert.Equal(titles, providerMethods.Select(method => method.Title).ToArray());
+            Assert.All(providerMethods, method =>
+            {
+                Assert.StartsWith("provider-credit:", method.MethodId);
+                Assert.True(method.IsActive);
+                Assert.False(method.IsSystem);
+            });
+        });
+    }
+
+    [Fact]
+    public void Dynamic_provider_payment_methods_preserve_manager_order_and_keep_deactivated_history()
+    {
+        WithDatabase(database =>
+        {
+            CreateContext(database);
+            var manager = LoadSession(database, "qa-manager");
+            var registry = new PaymentMethodService(database);
+            var first = registry.AddProviderCreditMethod("ترتیب ارائه‌دهنده اول", manager);
+            var second = registry.AddProviderCreditMethod("ترتیب ارائه‌دهنده دوم", manager);
+            var third = registry.AddProviderCreditMethod("ترتیب ارائه‌دهنده سوم", manager);
+
+            var beforeMove = registry.GetActive()
+                .Where(method => method.MethodGroup == "provider_credit")
+                .Select(method => method.MethodId)
+                .ToArray();
+            Assert.Equal(new[] { first.MethodId, second.MethodId, third.MethodId }, beforeMove);
+
+            registry.Move(third.MethodId, -1, manager);
+            var afterMove = registry.GetActive()
+                .Where(method => method.MethodGroup == "provider_credit")
+                .Select(method => method.MethodId)
+                .ToArray();
+            Assert.Equal(new[] { first.MethodId, third.MethodId, second.MethodId }, afterMove);
+
+            registry.SetActive(third.MethodId, false, manager);
+            var activeProviderIds = registry.GetActive()
+                .Where(method => method.MethodGroup == "provider_credit")
+                .Select(method => method.MethodId)
+                .ToArray();
+            var historical = Assert.Single(registry.GetAll().Where(method => method.MethodId == third.MethodId));
+
+            Assert.Equal(new[] { first.MethodId, second.MethodId }, activeProviderIds);
+            Assert.Equal("ترتیب ارائه‌دهنده سوم", historical.Title);
+            Assert.Equal("provider_credit", historical.MethodGroup);
+            Assert.False(historical.IsActive);
+            Assert.Equal(third.MethodId, historical.MethodId);
+        });
+    }
+
+    [Fact]
     public void Deactivating_unknown_payment_method_reports_not_found_even_when_only_one_method_is_active()
     {
         WithDatabase(database =>
