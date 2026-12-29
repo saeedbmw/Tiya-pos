@@ -529,7 +529,7 @@ public sealed class BackupServiceTests
             foreach (var path in manualPaths)
                 service.CreateBackup(path, Manager(), automatic: false);
 
-            service.CreateAutomaticDailyBackup();
+            service.CreateAutomaticScheduledBackup("daily", folder);
 
             var listed = service.ListBackups(folder);
             Assert.Equal(30, listed.Count(item => item.IsAutomatic));
