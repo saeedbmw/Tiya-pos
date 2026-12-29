@@ -578,6 +578,7 @@ public sealed class BackupServiceTests
             service.CreateBackup(backupPath, Manager());
             var originalName = ScalarText(new PosDatabase(backupPath), "SELECT name FROM products ORDER BY id LIMIT 1");
             Execute(database, "UPDATE products SET name='NEW-LIVE-STATE' WHERE id=(SELECT MIN(id) FROM products)");
+            File.Delete(backupPath + ".json");
             Directory.CreateDirectory(backupPath + ".json");
 
             Assert.Throws<IOException>(() => service.CreateBackup(backupPath, Manager()));
