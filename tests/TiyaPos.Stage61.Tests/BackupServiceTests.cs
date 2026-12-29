@@ -815,6 +815,86 @@ public sealed class BackupServiceTests
         });
     }
 
+    [Fact]
+    public void List_backups_uses_manifest_metadata_for_custom_named_automatic_backup()
+    {
+        WithDatabase((database, root) =>
+        {
+            var path = Path.Combine(root, "listed", "before-restore.db");
+            var service = new BackupService(database);
+            service.CreateBackup(path, Manager(), automatic: true);
+
+            var item = Assert.Single(service.ListBackups(Path.GetDirectoryName(path)!));
+
+            Assert.True(item.IsAutomatic);
+        });
+    }
+
+    [Fact]
+    public void List_backups_uses_manifest_metadata_for_manual_backup_with_automatic_prefix()
+    {
+        WithDatabase((database, root) =>
+        {
+            var path = Path.Combine(root, "listed", "TIYA_AUTO_manual-name.db");
+            var service = new BackupService(database);
+            service.CreateBackup(path, Manager(), automatic: false);
+
+            var item = Assert.Single(service.ListBackups(Path.GetDirectoryName(path)!));
+
+            Assert.False(item.IsAutomatic);
+        });
+    }
+
+    [Fact]
+    public void List_backups_falls_back_to_filename_for_legacy_backup_without_manifest()
+    {
+        WithDatabase((database, root) =>
+        {
+            var folder = Path.Combine(root, "legacy");
+            Directory.CreateDirectory(folder);
+            var path = Path.Combine(folder, "TIYA_AUTO_legacy.db");
+            File.WriteAllText(path, "legacy backup");
+            
+            var item = Assert.Single(new BackupService(database).ListBackups(folder));
+
+            Assert.True(item.IsAutomatic);
+        });
+    }
+
+    [Fact]
+    public void List_backups_falls_back_to_filename_when_manifest_is_malformed()
+    {
+        WithDatabase((database, root) =>
+        {
+            var folder = Path.Combine(root, "malformed-manifest");
+            Directory.CreateDirectory(folder);
+            var path = Path.Combine(folder, "TIYA_AUTO_damaged-sidecar.db");
+            File.WriteAllText(path, "legacy backup");
+            File.WriteAllText(path + ".json", "{ malformed");
+
+            var item = Assert.Single(new BackupService(database).ListBackups(folder));
+
+            Assert.True(item.IsAutomatic);
+        });
+    }
+
+    [Fact]
+    public void List_backups_marks_emergency_restore_snapshot_as_automatic()
+    {
+        WithDatabase((database, root) =>
+        {
+            var service = new BackupService(database);
+            var source = Path.Combine(root, "source", "known-good.db");
+            service.CreateBackup(source, Manager());
+            service.Restore(source, Manager());
+
+            var emergency = Assert.Single(service.ListBackups(service.DefaultBackupDirectory));
+
+            Assert.StartsWith("TIYA_BEFORE_RESTORE_", Path.GetFileName(emergency.Path));
+            Assert.True(emergency.IsAutomatic);
+        });
+    }
+
     private static string JalaliDate(DateTime localTime)
     {
         var calendar = new PersianCalendar();
