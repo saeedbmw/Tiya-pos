@@ -70,6 +70,67 @@ public sealed class OpenCartServiceTests
     }
 
     [Fact]
+    public void Save_and_load_with_customer_preserve_customer_identity()
+    {
+        WithDatabase(database =>
+        {
+            SeedVariant(database, 1, 101, 5);
+            Execute(database, "INSERT INTO customers(mobile,full_name) VALUES('09120000001','مشتری آزمون')");
+            var customerId = Scalar(database, "SELECT id FROM customers WHERE mobile='09120000001'");
+            var service = new OpenCartService(database);
+
+            var id = service.Save([Line(1, 5, 2)], 125, customerId: customerId);
+            var loaded = Assert.IsType<(string Id, List<CartLine> Lines, long Discount, long? CustomerId)>(service.LoadWithCustomer(id));
+
+            Assert.Equal(customerId, loaded.CustomerId);
+            Assert.Equal(125, loaded.Discount);
+            Assert.Equal(2, loaded.Lines.Single().Quantity);
+        });
+    }
+
+    [Fact]
+    public void Save_rejects_missing_or_inactive_customer_without_writes()
+    {
+        WithDatabase(database =>
+        {
+            SeedVariant(database, 1, 101, 5);
+            Execute(database, "INSERT INTO customers(mobile,full_name,is_active) VALUES('09120000002','مشتری غیرفعال',0)");
+            var inactiveId = Scalar(database, "SELECT id FROM customers WHERE mobile='09120000002'");
+            var service = new OpenCartService(database);
+
+            Assert.Throws<InvalidOperationException>(() => service.Save([Line(1, 5, 1)], 0, customerId: inactiveId));
+            Assert.Throws<InvalidOperationException>(() => service.Save([Line(1, 5, 1)], 0, customerId: 999999));
+
+            Assert.Empty(service.ListOpen());
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='cart.saved'"));
+        });
+    }
+
+    [Fact]
+    public void Initialize_migrates_existing_open_cart_table_with_nullable_customer_id()
+    {
+        WithDatabase(database =>
+        {
+            Execute(database, """
+                ALTER TABLE open_carts RENAME TO open_carts_with_customer;
+                CREATE TABLE open_carts (
+                    id TEXT PRIMARY KEY, label TEXT NOT NULL, cart_json TEXT NOT NULL,
+                    discount_toman INTEGER NOT NULL DEFAULT 0 CHECK(discount_toman >= 0),
+                    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+                INSERT INTO open_carts(id,label,cart_json,discount_toman,updated_at)
+                    SELECT id,label,cart_json,discount_toman,updated_at FROM open_carts_with_customer;
+                DROP TABLE open_carts_with_customer;
+                """);
+
+            database.Initialize();
+
+            Assert.Contains("customer_id", TableColumns(database, "open_carts"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM open_carts"));
+        });
+    }
+
+    [Fact]
     public void Save_assigns_independent_ids_to_distinct_open_carts()
     {
         WithDatabase(database =>
@@ -612,6 +673,17 @@ public sealed class OpenCartServiceTests
         cmd.CommandText = sql;
         foreach (var parameter in parameters) cmd.Parameters.AddWithValue(parameter.Name, parameter.Value);
         return Convert.ToString(cmd.ExecuteScalar()) ?? "";
+    }
+
+    private static IReadOnlyList<string> TableColumns(PosDatabase database, string table)
+    {
+        using var db = database.OpenConnection();
+        using var cmd = db.CreateCommand();
+        cmd.CommandText = $"PRAGMA table_info({table})";
+        using var reader = cmd.ExecuteReader();
+        var columns = new List<string>();
+        while (reader.Read()) columns.Add(reader.GetString(1));
+        return columns;
     }
 
     private static void WithDatabase(Action<PosDatabase> action)

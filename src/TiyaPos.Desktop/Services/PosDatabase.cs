@@ -203,6 +203,21 @@ public sealed class PosDatabase
         CREATE INDEX IF NOT EXISTS ix_customer_ledger_customer ON customer_ledger(customer_id, created_at DESC);
         """;
         cmd.ExecuteNonQuery();
+        // Preserve the customer attached to suspended carts on databases created by earlier builds.
+        using (var openCartColumns = db.CreateCommand())
+        {
+            openCartColumns.CommandText = "PRAGMA table_info(open_carts)";
+            using var reader = openCartColumns.ExecuteReader();
+            var hasCustomerId = false;
+            while (reader.Read()) if (reader.GetString(1) == "customer_id") hasCustomerId = true;
+            reader.Close();
+            if (!hasCustomerId)
+            {
+                using var alter = db.CreateCommand();
+                alter.CommandText = "ALTER TABLE open_carts ADD COLUMN customer_id INTEGER REFERENCES customers(id)";
+                alter.ExecuteNonQuery();
+            }
+        }
         using (var salesColumns = db.CreateCommand())
         {
             salesColumns.CommandText = "PRAGMA table_info(sales)";

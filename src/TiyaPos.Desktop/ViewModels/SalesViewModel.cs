@@ -139,8 +139,8 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
     {
         try
         {
-            _openCartId = _openCarts.Save(Cart.ToArray(), Discount, _openCartId);
-            Cart.Clear(); Discount = 0; _openCartId = null; _recovery.Clear(_recoveryKey);
+            _openCartId = _openCarts.Save(Cart.ToArray(), Discount, _openCartId, SelectedCustomer?.Id);
+            Cart.Clear(); Discount = 0; SelectedCustomer = null; _openCartId = null; _recovery.Clear(_recoveryKey);
             RefreshOpenCarts(); Status = "فاکتور باز ذخیره شد؛ هر زمان می‌توانید آن را بازیابی کنید.";
         }
         catch (Exception ex) { Status = ex.Message; }
@@ -161,12 +161,13 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
             if (Cart.Count > 0)
             {
                 if (_openCartId is null) { Status = "ابتدا فاکتور جاری را ذخیره کنید تا اطلاعات آن از بین نرود."; return; }
-                _openCartId = _openCarts.Save(Cart.ToArray(), Discount, _openCartId);
+                _openCartId = _openCarts.Save(Cart.ToArray(), Discount, _openCartId, SelectedCustomer?.Id);
             }
-            var saved = _openCarts.Load(SelectedOpenCart.Id);
+            var saved = _openCarts.LoadWithCustomer(SelectedOpenCart.Id);
             if (saved is null) { RefreshOpenCarts(); Status = "فاکتور انتخاب‌شده دیگر وجود ندارد."; return; }
             foreach (var line in saved.Value.Lines) Cart.Add(line);
             _openCartId = saved.Value.Id; Discount = Math.Min(saved.Value.Discount, Subtotal);
+            SelectedCustomer = saved.Value.CustomerId is long customerId ? _customerService.GetById(customerId) : null;
             RefreshOpenCarts();
             Status = "فاکتور انتخاب‌شده بازیابی شد. نسخه ذخیره‌شده تا ثبت موفق فروش حفظ می‌شود.";
         }
