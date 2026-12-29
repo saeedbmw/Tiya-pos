@@ -1,4 +1,5 @@
 using System.IO;
+using System.Globalization;
 using Microsoft.Data.Sqlite;
 using System.Text.Json;
 
@@ -58,14 +59,15 @@ public sealed class BackupService(PosDatabase database)
     public string CreateAutomaticDailyBackup()
     {
         Directory.CreateDirectory(DefaultBackupDirectory);
-        var today = DateTime.Now.ToString("yyyyMMdd");
+        var now = DateTime.Now;
+        var today = PersianDateStamp(now);
         var existing = Directory.GetFiles(DefaultBackupDirectory, $"TIYA_AUTO_{today}_*.db")
             .OrderByDescending(File.GetLastWriteTimeUtc);
         foreach (var candidate in existing)
         {
             if (IsValidBackup(candidate)) return candidate;
         }
-        var path = Path.Combine(DefaultBackupDirectory, $"TIYA_AUTO_{today}_{DateTime.Now:HHmmss}_{Guid.NewGuid():N}.db");
+        var path = Path.Combine(DefaultBackupDirectory, $"TIYA_AUTO_{today}_{now:HHmmss}_{Guid.NewGuid():N}.db");
         var systemActor = new UserSession(0, "system", "System", "manager");
         CreateBackup(path, systemActor, automatic: true);
         PruneAutomaticBackups();
@@ -94,7 +96,8 @@ public sealed class BackupService(PosDatabase database)
             ValidateDatabase(source);
         }
         // Always create an emergency snapshot of the current database before restore.
-        var emergency = Path.Combine(DefaultBackupDirectory, $"TIYA_BEFORE_RESTORE_{DateTime.Now:yyyyMMdd_HHmmss}_{Guid.NewGuid():N}.db");
+        var restoreTime = DateTime.Now;
+        var emergency = Path.Combine(DefaultBackupDirectory, $"TIYA_BEFORE_RESTORE_{PersianDateStamp(restoreTime)}_{restoreTime:HHmmss}_{Guid.NewGuid():N}.db");
         CreateBackup(emergency, actor, automatic: true);
         using var backup = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = fullPath, Mode = SqliteOpenMode.ReadOnly }.ToString());
         backup.Open();
@@ -108,6 +111,12 @@ public sealed class BackupService(PosDatabase database)
                 throw new InvalidDataException("پس از بازیابی، بررسی سلامت پایگاه داده موفق نبود. نسخه اضطراری در پوشه پشتیبان موجود است.");
         }
         WriteAudit(actor.Username, "backup.restore", $"source={fullPath}; emergency={emergency}");
+    }
+
+    private static string PersianDateStamp(DateTime localTime)
+    {
+        var calendar = new PersianCalendar();
+        return $"{calendar.GetYear(localTime):0000}{calendar.GetMonth(localTime):00}{calendar.GetDayOfMonth(localTime):00}";
     }
 
     private static readonly string[] RequiredTables =
