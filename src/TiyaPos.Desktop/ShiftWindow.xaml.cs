@@ -43,7 +43,7 @@ public partial class ShiftWindow : Window
                 try
                 {
                     var backupSettings = new StoreSettingsService(App.Database).Load();
-                    var backupPath = new BackupService(App.Database).CreateOnDemandBackup(backupSettings.BackupDirectory);
+                    var backupPath = new BackupService(App.Database).CreateOnDemandBackup(_user, backupSettings.BackupDirectory);
                     MessageBox.Show("نسخه پشتیبان آماده است:\\n" + backupPath, "پشتیبان‌گیری", MessageBoxButton.OK, MessageBoxImage.Information);
                 }
                 catch (Exception backupError)
