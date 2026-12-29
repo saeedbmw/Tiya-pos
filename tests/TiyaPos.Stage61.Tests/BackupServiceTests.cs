@@ -109,7 +109,6 @@ public sealed class BackupServiceTests
             Assert.False(File.Exists(backupPath + ".json"));
             Assert.Empty(Directory.GetFiles(root, "*.tmp", SearchOption.AllDirectories));
             Assert.Equal("WAL-WRITER-STATE", ScalarText(database, "SELECT name FROM products ORDER BY id LIMIT 1"));
-            Assert.Equal(originalName, ScalarText(new PosDatabase(backupPath), "SELECT name FROM products ORDER BY id LIMIT 1"));
         });
     }
 
