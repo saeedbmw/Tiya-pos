@@ -273,6 +273,27 @@ public sealed class BackupServiceTests
     }
 
     [Fact]
+    public void Create_automatic_daily_backup_does_not_reuse_manual_snapshot_with_automatic_prefix()
+    {
+        WithDatabase((database, root) =>
+        {
+            var service = new BackupService(database);
+            var folder = Path.Combine(root, "manual-prefix-reuse");
+            var manual = Path.Combine(folder, $"TIYA_AUTO_{JalaliDate(DateTime.Now)}_100000_manual.db");
+            service.CreateBackup(manual, Manager(), automatic: false);
+
+            var scheduled = service.CreateAutomaticScheduledBackup("daily", folder);
+            var repeated = service.CreateAutomaticScheduledBackup("daily", folder);
+
+            Assert.NotEqual(manual, scheduled);
+            Assert.Equal(scheduled, repeated);
+            Assert.True(File.Exists(manual));
+            Assert.False(Assert.Single(service.ListBackups(folder), item => item.Path == manual).IsAutomatic);
+            Assert.True(Assert.Single(service.ListBackups(folder), item => item.Path == scheduled).IsAutomatic);
+        });
+    }
+
+    [Fact]
     public void Create_automatic_weekly_backup_is_idempotent_and_uses_jalali_week_key()
     {
         WithDatabase((database, root) => {
@@ -467,18 +488,56 @@ public sealed class BackupServiceTests
                 File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddDays(-i));
             }
 
-            var manualPath = Path.Combine(folder, "manual-keep.db");
-            File.WriteAllText(manualPath, "manual");
             var service = new BackupService(database);
+            var manualPath = Path.Combine(folder, $"TIYA_AUTO_{JalaliDate(DateTime.Now)}_000000_manual.db");
+            service.CreateBackup(manualPath, Manager(), automatic: false);
+            File.SetLastWriteTimeUtc(manualPath, DateTime.UtcNow.AddDays(1));
 
             service.CreateAutomaticDailyBackup();
 
-            var automatic = Directory.GetFiles(folder, "TIYA_AUTO_*.db");
+            var automatic = service.ListBackups(folder).Where(item => item.IsAutomatic).ToArray();
             Assert.Equal(30, automatic.Length);
-            Assert.All(automatic, path => Assert.True(File.Exists(path)));
+            Assert.All(automatic, item => Assert.True(File.Exists(item.Path)));
             Assert.True(File.Exists(manualPath));
-            Assert.DoesNotContain(Directory.GetFiles(folder, "TIYA_AUTO_*.db"),
-                path => !File.Exists(path + ".json"));
+            Assert.False(Assert.Single(service.ListBackups(folder), item => item.Path == manualPath).IsAutomatic);
+            Assert.Equal(31, Directory.GetFiles(folder, "TIYA_AUTO_*.db").Length);
+        });
+    }
+
+    [Fact]
+    public void Automatic_backup_retention_preserves_multiple_manual_snapshots_with_automatic_prefix()
+    {
+        WithDatabase((database, root) =>
+        {
+            var folder = Path.Combine(root, "Backups-with-manual-prefixes");
+            Directory.CreateDirectory(folder);
+            for (var i = 1; i <= 32; i++)
+            {
+                var date = DateTime.Now.Date.AddDays(-i).ToString("yyyyMMdd");
+                var path = Path.Combine(folder, $"TIYA_AUTO_{date}_120000.db");
+                File.WriteAllText(path, $"automatic-{i}");
+                File.WriteAllText(path + ".json", "{}");
+                File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddDays(-i));
+            }
+
+            var service = new BackupService(database);
+            var manualPaths = new[]
+            {
+                Path.Combine(folder, "TIYA_AUTO_manual-one.db"),
+                Path.Combine(folder, "TIYA_AUTO_manual-two.db")
+            };
+            foreach (var path in manualPaths)
+                service.CreateBackup(path, Manager(), automatic: false);
+
+            service.CreateAutomaticDailyBackup();
+
+            var listed = service.ListBackups(folder);
+            Assert.Equal(30, listed.Count(item => item.IsAutomatic));
+            Assert.All(manualPaths, path =>
+            {
+                Assert.True(File.Exists(path));
+                Assert.False(Assert.Single(listed, item => item.Path == path).IsAutomatic);
+            });
         });
     }
 
