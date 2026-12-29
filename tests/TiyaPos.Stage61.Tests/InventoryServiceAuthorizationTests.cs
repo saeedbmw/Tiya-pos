@@ -1393,6 +1393,37 @@ public sealed class InventoryServiceAuthorizationTests
 
 
     [Fact]
+    public void AdjustStock_replay_with_same_key_does_not_duplicate_stock_movement()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+            const string key = "stock-adjust-replay-stage61";
+            service.AdjustStock(1, 2, "اصلاح شمارش", key);
+            service.AdjustStock(1, 2, "اصلاح شمارش", key);
+            Assert.Equal(8L, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM stock_adjustments WHERE operation_key='stock-adjust-replay-stage61'"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE movement_type='adjustment'"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='stock_adjusted'"));
+        });
+    }
+
+    [Fact]
+    public void AdjustStock_rejects_reused_key_with_changed_payload_without_side_effects()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+            const string key = "stock-adjust-changed-stage61";
+            service.AdjustStock(1, 2, "اصلاح شمارش", key);
+            Assert.Throws<InvalidOperationException>(() => service.AdjustStock(1, 3, "اصلاح شمارش", key));
+            Assert.Equal(8L, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM stock_adjustments WHERE operation_key='stock-adjust-changed-stage61'"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE movement_type='adjustment'"));
+        });
+    }
+
+    [Fact]
     public void AdjustStock_rejects_int32_overflow_without_writes()
     {
         WithDatabase((database, _, manager) =>

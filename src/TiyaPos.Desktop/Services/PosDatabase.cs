@@ -126,6 +126,11 @@ public sealed class PosDatabase
           quantity_delta INTEGER NOT NULL, reference_type TEXT, reference_id INTEGER, note TEXT,
           created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, created_by TEXT NOT NULL DEFAULT 'local-operator'
         );
+        CREATE TABLE IF NOT EXISTS stock_adjustments (
+          operation_key TEXT PRIMARY KEY, variant_id INTEGER NOT NULL REFERENCES variants(id),
+          quantity_delta INTEGER NOT NULL CHECK(quantity_delta <> 0), reason TEXT NOT NULL,
+          created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, created_by TEXT NOT NULL DEFAULT 'local-operator'
+        );
         CREATE TABLE IF NOT EXISTS app_users (
           id INTEGER PRIMARY KEY, username TEXT NOT NULL UNIQUE, display_name TEXT NOT NULL,
           password_hash TEXT NOT NULL DEFAULT '', role TEXT NOT NULL CHECK(role IN ('manager','seller')),
