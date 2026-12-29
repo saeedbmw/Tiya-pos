@@ -80,10 +80,10 @@ public sealed class SalesService(PosDatabase database)
             using (var stock = db.CreateCommand())
             {
                 stock.Transaction = tx;
-                stock.CommandText = "UPDATE variants SET stock_quantity=stock_quantity+$qty WHERE id=$id";
+                stock.CommandText = "UPDATE variants SET stock_quantity=stock_quantity+$qty WHERE id=$id AND stock_quantity <= 2147483647 - $qty";
                 stock.Parameters.AddWithValue("$qty", line.Quantity);
                 stock.Parameters.AddWithValue("$id", line.VariantId);
-                if (stock.ExecuteNonQuery() != 1) throw new InvalidOperationException($"تنوع کالای «{line.Name}» برای بازگرداندن موجودی پیدا نشد.");
+                if (stock.ExecuteNonQuery() != 1) throw new InvalidOperationException($"بازگرداندن موجودی «{line.Name}» ممکن نیست؛ کالا پیدا نشد یا تعداد موجودی از محدوده قابل پشتیبانی عبور می‌کند.");
             }
             using var movement = db.CreateCommand();
             movement.Transaction = tx;
