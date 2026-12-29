@@ -3955,6 +3955,78 @@ public sealed class Stage61DatabaseIntegrationTests
     }
 
     [Fact]
+    public void Cancelling_mixed_payment_invoice_preserves_original_payments_reverses_only_store_credit_and_excludes_all_cancelled_amounts_from_reports()
+    {
+        WithDatabase(database =>
+        {
+            var (_, customerId, shiftId) = CreateContext(database);
+            var seller = LoadSession(database, "qa-stage61");
+            var manager = LoadSession(database, "qa-manager");
+            var variant = LoadVariant(database, 1);
+            Assert.True(variant.SalePriceToman > 5);
+            var initialStock = variant.StockQuantity;
+            const long storeCredit = 3;
+            const long cardTransfer = 2;
+            var cash = variant.SalePriceToman - storeCredit - cardTransfer;
+            var sales = new SalesService(database);
+
+            var cancelledInvoice = sales.CommitSale(
+                [new CartLine { Variant = variant }], 0,
+                [
+                    new PaymentAllocation("نقدی", cash, "cash"),
+                    new PaymentAllocation("کارت‌به‌کارت", cardTransfer, "card_transfer"),
+                    new PaymentAllocation("نسیه", storeCredit, "store_credit")
+                ],
+                "stage61-cancel-mixed-payment", customerId, shiftId, seller.Username);
+
+            var activeInvoice = sales.CommitSale(
+                [new CartLine { Variant = variant }], 0,
+                [new PaymentAllocation("کارت‌به‌کارت", variant.SalePriceToman, "card_transfer")],
+                "stage61-active-card-transfer-after-mixed-cancel", customerId, shiftId, seller.Username);
+
+            Assert.Equal(cancelledInvoice, sales.CancelInvoice(
+                cancelledInvoice, seller, "لغو فاکتور با پرداخت ترکیبی"));
+
+            var cancelledSaleId = Scalar(database,
+                "SELECT id FROM sales WHERE invoice_number='" + cancelledInvoice + "';");
+            Assert.Equal(1L, Scalar(database,
+                "SELECT COUNT(*) FROM sales WHERE id=" + cancelledSaleId +
+                " AND cancelled_at IS NOT NULL AND cancellation_reason='لغو فاکتور با پرداخت ترکیبی';"));
+            Assert.Equal(3L, Scalar(database,
+                "SELECT COUNT(*) FROM sale_payments WHERE sale_id=" + cancelledSaleId + ";"));
+            Assert.Equal(variant.SalePriceToman, Scalar(database,
+                "SELECT SUM(amount_toman) FROM sale_payments WHERE sale_id=" + cancelledSaleId + ";"));
+            Assert.Equal(cash, Scalar(database,
+                "SELECT amount_toman FROM sale_payments WHERE sale_id=" + cancelledSaleId + " AND method_id='cash';"));
+            Assert.Equal(cardTransfer, Scalar(database,
+                "SELECT amount_toman FROM sale_payments WHERE sale_id=" + cancelledSaleId + " AND method_id='card_transfer';"));
+            Assert.Equal(storeCredit, Scalar(database,
+                "SELECT amount_toman FROM sale_payments WHERE sale_id=" + cancelledSaleId + " AND method_id='store_credit';"));
+
+            Assert.Equal(storeCredit, Scalar(database,
+                "SELECT COALESCE(SUM(CASE WHEN entry_type='debt' THEN amount_toman ELSE 0 END),0) " +
+                "FROM customer_ledger WHERE sale_id=" + cancelledSaleId + ";"));
+            Assert.Equal(storeCredit, Scalar(database,
+                "SELECT COALESCE(SUM(CASE WHEN entry_type='payment' THEN amount_toman ELSE 0 END),0) " +
+                "FROM customer_ledger WHERE sale_id=" + cancelledSaleId + ";"));
+            Assert.Equal(initialStock - 1L, Scalar(database,
+                "SELECT stock_quantity FROM variants WHERE id=" + variant.Id + ";"));
+            Assert.Equal(1L, Scalar(database,
+                "SELECT COUNT(*) FROM audit_log WHERE action='sale.cancelled' AND entity_id='" +
+                cancelledSaleId + "' AND actor='" + seller.Username + "';"));
+
+            var today = DateOnly.FromDateTime(DateTime.UtcNow);
+            var breakdown = Assert.Single(new ReportsService(database).GetPaymentBreakdown(today, today, manager));
+            Assert.Equal("card_transfer", breakdown.MethodId);
+            Assert.Equal(variant.SalePriceToman, breakdown.AmountToman);
+
+            var cardTransfers = Assert.Single(new ReportsService(database).GetCardTransferSales(today, today, manager));
+            Assert.Equal(activeInvoice, cardTransfers.InvoiceNumber);
+            Assert.Equal(variant.SalePriceToman, cardTransfers.AmountToman);
+        });
+    }
+
+    [Fact]
     public void Cancellation_rolls_back_status_stock_movements_customer_ledger_and_audit_when_audit_insert_fails()
     {
         WithDatabase(database =>
