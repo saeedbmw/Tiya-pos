@@ -30,7 +30,6 @@ public partial class InventoryWindow : Window
         foreach(var box in new[]{ProductName,Category,Barcode,Size,Color,SalePrice,PurchasePrice,OpeningStock,MinimumStock,SupplierName,SupplierMobile,SupplierNote,PurchaseQuantity,PurchaseUnitCost,SupplierInvoice,AdjustmentDelta,AdjustmentReason,CountedQuantity,StocktakeNote,DefectiveQuantity,DefectiveReason,SupplierPaymentAmount,SupplierCashPercent,SupplierPaymentReference,SupplierCheckDueDate,SupplierCheckImagePath}) box.TextChanged += DraftField_Changed;
         _purchaseLines.CollectionChanged += (_,_) => SaveRecovery();
         SupplierCombo.SelectionChanged += (_,_)=>SaveRecovery();
-        SupplierPaymentMethod.SelectionChanged += (_,_)=>SaveRecovery();
         _recoveryTimer=new DispatcherTimer { Interval=_recovery.CheckpointInterval }; _recoveryTimer.Tick += (_,_)=>SaveRecovery(); _recoveryTimer.Start();
         RestoreRecovery();
         Closed += (_,_)=>{SaveRecovery();_recoveryTimer.Stop();};
