@@ -1,8 +1,5 @@
 name: Stage61 Backup Restore Tests
 on:
-  push:
-    branches:
-      - test/stage61-backup-restore-coverage
   pull_request:
     branches:
       - feature/stage61-credit-return-ledger
