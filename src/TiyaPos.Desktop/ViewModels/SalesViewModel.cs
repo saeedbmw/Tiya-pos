@@ -59,7 +59,7 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
 
     public SalesViewModel(PosDatabase database)
     {
-        _database = database; _sales = new SalesService(database); _openCarts = new OpenCartService(database); _recovery = new RecoveryCacheService(database); _recoveryKey = $"sales-cart-user-{App.CurrentUser.UserId}"; _customerService = new CustomerService(database); _shiftService = new ShiftService(database); _activeShiftId = _shiftService.GetOpenShiftId(App.CurrentUser.UserId);
+        _database = database; _sales = new SalesService(database); _openCarts = new OpenCartService(database); _recovery = new RecoveryCacheService(database); _recoveryKey = $"sales-cart-user-{App.CurrentUser.UserId}"; _customerService = new CustomerService(database); _shiftService = new ShiftService(database); _activeShiftId = _shiftService.GetOpenShiftId(App.CurrentUser);
         AddProductCommand = new RelayCommand(p => ChooseVariant((ProductGroup)p!));
         IncreaseCommand = new RelayCommand(p => ChangeQuantity((CartLine)p!, 1));
         DecreaseCommand = new RelayCommand(p => ChangeQuantity((CartLine)p!, -1));
@@ -192,7 +192,7 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
     {
         try
         {
-            _activeShiftId = _shiftService.GetOpenShiftId(App.CurrentUser.UserId);
+            _activeShiftId = _shiftService.GetOpenShiftId(App.CurrentUser);
             if (_activeShiftId is null) throw new InvalidOperationException("برای ثبت فروش ابتدا باید شیفت خود را از دکمه «شیفت و صندوق» باز کنید.");
             var paidTotal = Total;
             var invoice = _sales.CommitSale(Cart.ToArray(), Discount, payments, _operationKey, SelectedCustomer?.Id, _activeShiftId, App.CurrentUser.Username);
