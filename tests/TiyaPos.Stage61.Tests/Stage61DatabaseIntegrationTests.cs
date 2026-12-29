@@ -4665,4 +4665,69 @@ public sealed class Stage61DatabaseIntegrationTests
         });
     }
 
+    [Fact]
+    public void Card_transfer_report_preserves_multiple_persisted_transfer_allocations_for_one_invoice()
+    {
+        WithDatabase(database =>
+        {
+            var (_, customerId, shiftId) = CreateContext(database);
+            var seller = LoadSession(database, "qa-stage61");
+            var manager = LoadSession(database, "qa-manager");
+            var variant = LoadVariant(database, 1);
+            var invoice = new SalesService(database).CommitSale(
+                [new CartLine { Variant = variant }], 0,
+                [new PaymentAllocation("کارت‌به‌کارت", variant.SalePriceToman, "card_transfer")],
+                "stage61-card-transfer-multiple-persisted-allocations", customerId, shiftId, seller.Username);
+            var saleId = Scalar(database,
+                "SELECT id FROM sales WHERE invoice_number='" + invoice + "';");
+
+            // Seed a second persisted transfer allocation to exercise report behavior for
+            // historical/imported data; normal sale entry rejects duplicate method IDs.
+            Execute(database,
+                "INSERT INTO sale_payments(sale_id,method_id,method,amount_toman,status) VALUES (" +
+                saleId + ",'card_transfer','کارت‌به‌کارت',123,'ثبت_شده');");
+
+            var today = DateOnly.FromDateTime(DateTime.UtcNow);
+            var rows = new ReportsService(database).GetCardTransferSales(today, today, manager);
+
+            Assert.Equal(2, rows.Count);
+            Assert.All(rows, row => Assert.Equal(invoice, row.InvoiceNumber));
+            Assert.Equal(new long[] { variant.SalePriceToman, 123L },
+                rows.Select(row => row.AmountToman).ToArray());
+        });
+    }
+
+    [Fact]
+    public void Card_transfer_report_orders_equal_timestamp_sales_by_descending_persisted_sale_id()
+    {
+        WithDatabase(database =>
+        {
+            var (_, customerId, shiftId) = CreateContext(database);
+            var seller = LoadSession(database, "qa-stage61");
+            var manager = LoadSession(database, "qa-manager");
+            var variant = LoadVariant(database, 1);
+            var sales = new SalesService(database);
+
+            var firstInvoice = sales.CommitSale(
+                [new CartLine { Variant = variant }], 0,
+                [new PaymentAllocation("کارت‌به‌کارت", variant.SalePriceToman, "card_transfer")],
+                "stage61-card-transfer-equal-time-first", customerId, shiftId, seller.Username);
+            var secondInvoice = sales.CommitSale(
+                [new CartLine { Variant = variant }], 0,
+                [new PaymentAllocation("کارت‌به‌کارت", variant.SalePriceToman, "card_transfer")],
+                "stage61-card-transfer-equal-time-second", customerId, shiftId, seller.Username);
+
+            Execute(database,
+                "UPDATE sales SET created_at='2026-01-17 12:00:00' " +
+                "WHERE invoice_number IN ('" + firstInvoice + "','" + secondInvoice + "');");
+
+            var rows = new ReportsService(database).GetCardTransferSales(
+                new DateOnly(2026, 1, 17), new DateOnly(2026, 1, 17), manager);
+
+            Assert.Equal(2, rows.Count);
+            Assert.Equal(new[] { secondInvoice, firstInvoice },
+                rows.Select(row => row.InvoiceNumber).ToArray());
+        });
+    }
+
 }
