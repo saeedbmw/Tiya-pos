@@ -4644,12 +4644,7 @@ public sealed class Stage61DatabaseIntegrationTests
                 ],
                 "stage61-card-transfer-mixed-second-day", customerId, shiftId, seller.Username);
 
-            Execute(database, """
-                UPDATE sales SET created_at='2026-01-15 12:00:00'
-                WHERE invoice_number='""" + firstInvoice + """';
-                UPDATE sales SET created_at='2026-01-16 12:00:00'
-                WHERE invoice_number='""" + secondInvoice + """';
-                """);
+            Execute(database, $"UPDATE sales SET created_at='2026-01-15 12:00:00' WHERE invoice_number='{firstInvoice}'; UPDATE sales SET created_at='2026-01-16 12:00:00' WHERE invoice_number='{secondInvoice}';");
 
             var reports = new ReportsService(database);
             var firstDay = new DateOnly(2026, 1, 15);
