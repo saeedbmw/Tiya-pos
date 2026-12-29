@@ -2439,7 +2439,7 @@ public sealed class Stage61DatabaseIntegrationTests
                 "stage61-shift-renamed-credit", customerId, shiftId, "qa-stage61");
 
             var shifts = new ShiftService(database);
-            var snapshot = shifts.GetSnapshot(shiftId);
+            var snapshot = shifts.GetSnapshot(shiftId, seller);
             Assert.NotNull(snapshot);
             Assert.Equal(variant.SalePriceToman, snapshot.CashSales);
             Assert.Equal(variant.SalePriceToman, snapshot.CardSales);
