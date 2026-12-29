@@ -1,0 +1,31 @@
+name: Stage61 Backup Restore Tests
+on:
+  push:
+    branches:
+      - test/stage61-backup-restore-coverage
+  pull_request:
+    branches:
+      - feature/stage61-credit-return-ledger
+    paths:
+      - 'src/**'
+      - 'tests/TiyaPos.Stage61.Tests/**'
+      - '.github/workflows/stage61-backup-tests.yml'
+permissions:
+  contents: read
+concurrency:
+  group: tiya-pos-stage61-backup-tests-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  backup-restore-tests:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Run Stage61 backup and restore test suite
+        shell: pwsh
+        run: |
+          dotnet test ./tests/TiyaPos.Stage61.Tests/TiyaPos.Stage61.Tests.csproj --configuration Release --verbosity normal --logger "trx;LogFileName=stage61-backup-restore.trx"
+          if ($LASTEXITCODE -ne 0) { throw "Stage61 backup/restore tests failed" }
