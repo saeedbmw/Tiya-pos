@@ -29,10 +29,7 @@ public sealed class BackupService(PosDatabase database)
                 using var destination = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = temp, Mode = SqliteOpenMode.ReadWriteCreate, ForeignKeys = true, Pooling = false }.ToString());
                 destination.Open();
                 source.BackupDatabase(destination);
-                using var integrity = destination.CreateCommand(); integrity.CommandText = "PRAGMA integrity_check;";
-                var result = Convert.ToString(integrity.ExecuteScalar());
-                if (!string.Equals(result, "ok", StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidDataException("بررسی سلامت نسخه پشتیبان موفق نبود: " + result);
+                ValidateDatabase(destination);
             }
             if (File.Exists(fullPath)) File.Delete(fullPath);
             File.Move(temp, fullPath);
@@ -75,9 +72,8 @@ public sealed class BackupService(PosDatabase database)
         // Validate the source before touching the live database.
         using (var source = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = fullPath, Mode = SqliteOpenMode.ReadOnly }.ToString()))
         {
-            source.Open(); using var check = source.CreateCommand(); check.CommandText = "PRAGMA integrity_check;";
-            if (!string.Equals(Convert.ToString(check.ExecuteScalar()), "ok", StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException("فایل پشتیبان سالم نیست و بازیابی متوقف شد.");
+            source.Open();
+            ValidateDatabase(source);
         }
         // Always create an emergency snapshot of the current database before restore.
         var emergency = Path.Combine(DefaultBackupDirectory, $"TIYA_BEFORE_RESTORE_{DateTime.Now:yyyyMMdd_HHmmss}.db");
@@ -94,6 +90,43 @@ public sealed class BackupService(PosDatabase database)
                 throw new InvalidDataException("پس از بازیابی، بررسی سلامت پایگاه داده موفق نبود. نسخه اضطراری در پوشه پشتیبان موجود است.");
         }
         WriteAudit(actor.Username, "backup.restore", $"source={fullPath}; emergency={emergency}");
+    }
+
+    private static readonly string[] RequiredTables =
+    [
+        "products", "variants", "sales", "sale_payments",
+        "app_users", "audit_log", "store_settings", "recovery_cache"
+    ];
+
+    private static void ValidateDatabase(SqliteConnection connection)
+    {
+        using (var integrity = connection.CreateCommand())
+        {
+            integrity.CommandText = "PRAGMA integrity_check;";
+            var result = Convert.ToString(integrity.ExecuteScalar());
+            if (!string.Equals(result, "ok", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("بررسی سلامت فایل پایگاه داده موفق نبود: " + result);
+        }
+
+        using (var foreignKeys = connection.CreateCommand())
+        {
+            foreignKeys.CommandText = "PRAGMA foreign_key_check;";
+            using var violations = foreignKeys.ExecuteReader();
+            if (violations.Read())
+                throw new InvalidDataException("فایل پایگاه داده دارای ارجاع کلید خارجی نامعتبر است: " + violations.GetString(0));
+        }
+
+        var tables = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        using (var list = connection.CreateCommand())
+        {
+            list.CommandText = "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%';";
+            using var reader = list.ExecuteReader();
+            while (reader.Read()) tables.Add(reader.GetString(0));
+        }
+
+        var missing = RequiredTables.Where(table => !tables.Contains(table)).ToArray();
+        if (missing.Length > 0)
+            throw new InvalidDataException("فایل انتخاب‌شده ساختار پایگاه داده TIYA POS را ندارد یا ناقص است: " + string.Join(", ", missing));
     }
 
     private void PruneAutomaticBackups()
