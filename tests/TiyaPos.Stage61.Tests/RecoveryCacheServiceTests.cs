@@ -238,7 +238,7 @@ public sealed class RecoveryCacheServiceTests
 
             var results = Task.WhenAll(attempts).GetAwaiter().GetResult();
 
-            Assert.Single(results.Where(x => x));
+            Assert.Single(results, x => x);
             Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM recovery_cache"));
             var snapshot = Assert.IsType<RecoverySnapshot>(new RecoveryCacheService(database).Get("sale:concurrent"));
             Assert.Equal("sale", snapshot.OperationType);

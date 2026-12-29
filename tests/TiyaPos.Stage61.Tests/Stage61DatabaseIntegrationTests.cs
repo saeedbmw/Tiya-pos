@@ -339,7 +339,7 @@ public sealed class Stage61DatabaseIntegrationTests
                 .Where(method => method.MethodGroup == "provider_credit")
                 .Select(method => method.MethodId)
                 .ToArray();
-            var historical = Assert.Single(registry.GetAll().Where(method => method.MethodId == third.MethodId));
+            var historical = Assert.Single(registry.GetAll(), method => method.MethodId == third.MethodId);
 
             Assert.Equal(new[] { first.MethodId, second.MethodId }, activeProviderIds);
             Assert.Equal("ترتیب ارائه‌دهنده سوم", historical.Title);
@@ -3958,7 +3958,7 @@ public sealed class Stage61DatabaseIntegrationTests
             Assert.Equal(invoice, row.InvoiceNumber);
             Assert.Equal(seller.Username, row.Seller);
             Assert.Equal(variant.SalePriceToman, row.AmountToman);
-            Assert.Equal("card_transfer", Assert.Single(new PaymentMethodService(database).GetAll().Where(x => x.MethodId == "card_transfer")).MethodId);
+            Assert.Equal("card_transfer", Assert.Single(new PaymentMethodService(database).GetAll(), x => x.MethodId == "card_transfer").MethodId);
             Assert.Throws<UnauthorizedAccessException>(() => reports.GetCardTransferSales(today, today, seller));
         });
     }
@@ -4337,7 +4337,7 @@ public sealed class Stage61DatabaseIntegrationTests
                 .ToArray();
 
             var outcomes = Task.WhenAll(attempts).GetAwaiter().GetResult();
-            Assert.Single(outcomes.Where(x => x.Succeeded));
+            Assert.Single(outcomes, x => x.Succeeded);
             Assert.Equal(concurrentAttempts - 1, outcomes.Count(x => !x.Succeeded));
             Assert.DoesNotContain(outcomes, x => x.Error is TimeoutException);
 

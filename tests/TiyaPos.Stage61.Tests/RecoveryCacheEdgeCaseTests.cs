@@ -88,7 +88,7 @@ public sealed class RecoveryCacheEdgeCaseTests
             Assert.Equal(key, snapshot.CacheKey);
             Assert.Equal(operationType, snapshot.OperationType);
             Assert.Equal(payload, service.Deserialize<OriginalPayload>(snapshot));
-            Assert.Equal(1, service.ListPending().Count);
+            Assert.Single(service.ListPending());
         });
     }
 
@@ -108,7 +108,7 @@ public sealed class RecoveryCacheEdgeCaseTests
             Assert.Equal(key, snapshot.CacheKey);
             Assert.Equal(operationType, snapshot.OperationType);
             Assert.Equal(payload, service.Deserialize<OriginalPayload>(snapshot));
-            Assert.Equal(1, service.ListPending().Count);
+            Assert.Single(service.ListPending());
         });
     }
 
