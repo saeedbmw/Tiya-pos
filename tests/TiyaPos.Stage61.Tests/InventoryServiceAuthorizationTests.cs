@@ -2613,4 +2613,109 @@ public sealed class InventoryServiceAuthorizationTests
         });
     }
 
+
+    [Fact]
+    public void Concurrent_distinct_stock_adjustments_preserve_shared_quantity_movement_and_audit_totals()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+            var stockBefore = Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1");
+            var requests = new[]
+            {
+                (Delta: 2, Key: "stage61-concurrent-adjustment-a"),
+                (Delta: 3, Key: "stage61-concurrent-adjustment-b")
+            };
+            using var gate = new Barrier(2);
+
+            var attempts = requests.Select(request => Task.Run(() =>
+            {
+                if (!gate.SignalAndWait(TimeSpan.FromSeconds(15)))
+                    return (Succeeded: false, Error: (Exception?)new TimeoutException("Stock adjustment start gate timed out."));
+                try
+                {
+                    service.AdjustStock(1, request.Delta, "اصلاح موجودی هم‌زمان", request.Key);
+                    return (Succeeded: true, Error: (Exception?)null);
+                }
+                catch (Exception error) { return (Succeeded: false, Error: error); }
+            })).ToArray();
+
+            var outcomes = Task.WhenAll(attempts).GetAwaiter().GetResult();
+            Assert.All(outcomes, outcome => Assert.Null(outcome.Error));
+            Assert.All(outcomes, outcome => Assert.True(outcome.Succeeded));
+            Assert.Equal(stockBefore + 5, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1"));
+            Assert.Equal(2L, Scalar(database, "SELECT COUNT(*) FROM stock_adjustments"));
+            Assert.Equal(5L, Scalar(database, "SELECT COALESCE(SUM(quantity_delta),0) FROM stock_adjustments"));
+            Assert.Equal(2L, Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE movement_type='adjustment'"));
+            Assert.Equal(5L, Scalar(database, "SELECT COALESCE(SUM(quantity_delta),0) FROM stock_movements WHERE movement_type='adjustment'"));
+            Assert.Equal(2L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='stock_adjusted'"));
+        });
+    }
+
+    [Fact]
+    public void Concurrent_defective_transfers_cannot_move_more_than_available_healthy_stock()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+            var healthyBefore = Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1");
+            Assert.Equal(6L, healthyBefore);
+            using var gate = new Barrier(2);
+
+            var attempts = Enumerable.Range(0, 2).Select(_ => Task.Run(() =>
+            {
+                if (!gate.SignalAndWait(TimeSpan.FromSeconds(15)))
+                    return (Succeeded: false, Error: (Exception?)new TimeoutException("Defective transfer start gate timed out."));
+                try
+                {
+                    service.MoveToDefective(1, 4, "انتقال هم‌زمان به معیوب");
+                    return (Succeeded: true, Error: (Exception?)null);
+                }
+                catch (Exception error) { return (Succeeded: false, Error: error); }
+            })).ToArray();
+
+            var outcomes = Task.WhenAll(attempts).GetAwaiter().GetResult();
+            Assert.Single(outcomes, outcome => outcome.Succeeded);
+            Assert.Single(outcomes, outcome => outcome.Error is InvalidOperationException);
+            Assert.DoesNotContain(outcomes, outcome => outcome.Error is TimeoutException);
+            Assert.Equal(2L, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1"));
+            Assert.Equal(4L, Scalar(database, "SELECT defective_quantity FROM variants WHERE id=1"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM defective_movements WHERE movement_type='to_defective'"));
+            Assert.Equal(4L, Scalar(database, "SELECT COALESCE(SUM(quantity_delta),0) * -1 FROM stock_movements WHERE movement_type='defective_out'"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='stock_moved_to_defective'"));
+        });
+    }
+
+    [Fact]
+    public void Concurrent_defective_disposals_cannot_exceed_available_defective_quantity()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            Execute(database, "UPDATE variants SET defective_quantity=5 WHERE id=1");
+            var service = new InventoryService(database, manager);
+            using var gate = new Barrier(2);
+
+            var attempts = Enumerable.Range(0, 2).Select(_ => Task.Run(() =>
+            {
+                if (!gate.SignalAndWait(TimeSpan.FromSeconds(15)))
+                    return (Succeeded: false, Error: (Exception?)new TimeoutException("Defective disposal start gate timed out."));
+                try
+                {
+                    service.DisposeDefective(1, 4, "امحای هم‌زمان کالای معیوب");
+                    return (Succeeded: true, Error: (Exception?)null);
+                }
+                catch (Exception error) { return (Succeeded: false, Error: error); }
+            })).ToArray();
+
+            var outcomes = Task.WhenAll(attempts).GetAwaiter().GetResult();
+            Assert.Single(outcomes, outcome => outcome.Succeeded);
+            Assert.Single(outcomes, outcome => outcome.Error is InvalidOperationException);
+            Assert.DoesNotContain(outcomes, outcome => outcome.Error is TimeoutException);
+            Assert.Equal(1L, Scalar(database, "SELECT defective_quantity FROM variants WHERE id=1"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM defective_movements WHERE movement_type='disposed'"));
+            Assert.Equal(4L, Scalar(database, "SELECT SUM(quantity) FROM defective_movements WHERE movement_type='disposed'"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='defective_disposed'"));
+        });
+    }
+
 }
