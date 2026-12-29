@@ -2504,4 +2504,113 @@ public sealed class InventoryServiceAuthorizationTests
         });
     }
 
+
+
+    [Fact]
+    public void Concurrent_stocktake_retries_with_same_operation_key_commit_once()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+            var stockBefore = Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1");
+            var countedQuantity = checked((int)stockBefore + 2);
+            const string key = "stage61-concurrent-stocktake-same-key";
+            using var gate = new Barrier(2);
+
+            var attempts = Enumerable.Range(0, 2).Select(_ => Task.Run(() =>
+            {
+                if (!gate.SignalAndWait(TimeSpan.FromSeconds(15)))
+                    return (Id: 0L, Error: (Exception?)new TimeoutException("Stocktake retry start gate timed out."));
+                try
+                {
+                    return (Id: service.RecordStocktake(1, countedQuantity, "شمارش هم‌زمان", key), Error: (Exception?)null);
+                }
+                catch (Exception error) { return (Id: 0L, Error: error); }
+            })).ToArray();
+
+            var outcomes = Task.WhenAll(attempts).GetAwaiter().GetResult();
+            Assert.All(outcomes, outcome => Assert.Null(outcome.Error));
+            Assert.Equal(outcomes[0].Id, outcomes[1].Id);
+            Assert.True(outcomes[0].Id > 0);
+            Assert.Equal(countedQuantity, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1"));
+            Assert.Equal(1L, Scalar(database, $"SELECT COUNT(*) FROM stocktake_sessions WHERE operation_key='{key}'"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM stocktake_lines"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE movement_type='stocktake'"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='stocktake_completed'"));
+        });
+    }
+
+    [Fact]
+    public void Concurrent_stocktake_reusing_operation_key_with_different_counts_allows_only_one_payload()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+            var stockBefore = Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1");
+            var counts = new[] { checked((int)stockBefore + 1), checked((int)stockBefore + 3) };
+            const string key = "stage61-concurrent-stocktake-conflicting-key";
+            using var gate = new Barrier(2);
+
+            var attempts = counts.Select(count => Task.Run(() =>
+            {
+                if (!gate.SignalAndWait(TimeSpan.FromSeconds(15)))
+                    return (Count: count, Succeeded: false, Error: (Exception?)new TimeoutException("Conflicting stocktake start gate timed out."));
+                try
+                {
+                    service.RecordStocktake(1, count, "شمارش با کلید مشترک", key);
+                    return (Count: count, Succeeded: true, Error: (Exception?)null);
+                }
+                catch (Exception error) { return (Count: count, Succeeded: false, Error: error); }
+            })).ToArray();
+
+            var outcomes = Task.WhenAll(attempts).GetAwaiter().GetResult();
+            Assert.Single(outcomes, outcome => outcome.Succeeded);
+            Assert.Single(outcomes, outcome => outcome.Error is InvalidOperationException);
+            Assert.DoesNotContain(outcomes, outcome => outcome.Error is TimeoutException);
+            var winningCount = Assert.Single(outcomes.Where(outcome => outcome.Succeeded)).Count;
+            Assert.Equal(winningCount, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1"));
+            Assert.Equal(1L, Scalar(database, $"SELECT COUNT(*) FROM stocktake_sessions WHERE operation_key='{key}'"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM stocktake_lines"));
+            Assert.Equal(winningCount - stockBefore, Scalar(database, "SELECT COALESCE(SUM(quantity_delta),0) FROM stock_movements WHERE movement_type='stocktake'"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='stocktake_completed'"));
+        });
+    }
+
+    [Fact]
+    public void Concurrent_distinct_stocktakes_on_same_variant_preserve_final_count_and_movement_reconciliation()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+            var stockBefore = Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1");
+            var counts = new[] { checked((int)stockBefore + 2), checked((int)stockBefore + 5) };
+            var keys = new[] { "stage61-concurrent-stocktake-a", "stage61-concurrent-stocktake-b" };
+            using var gate = new Barrier(2);
+
+            var attempts = counts.Select((count, index) => Task.Run(() =>
+            {
+                if (!gate.SignalAndWait(TimeSpan.FromSeconds(15)))
+                    return (Id: 0L, Error: (Exception?)new TimeoutException("Distinct stocktake start gate timed out."));
+                try
+                {
+                    return (Id: service.RecordStocktake(1, count, "دو شمارش هم‌زمان", keys[index]), Error: (Exception?)null);
+                }
+                catch (Exception error) { return (Id: 0L, Error: error); }
+            })).ToArray();
+
+            var outcomes = Task.WhenAll(attempts).GetAwaiter().GetResult();
+            Assert.All(outcomes, outcome => Assert.Null(outcome.Error));
+            Assert.All(outcomes, outcome => Assert.True(outcome.Id > 0));
+            Assert.Equal(2, outcomes.Select(outcome => outcome.Id).Distinct().Count());
+
+            var finalStock = Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1");
+            Assert.Contains(finalStock, counts.Select(count => (long)count));
+            Assert.Equal(finalStock - stockBefore, Scalar(database, "SELECT COALESCE(SUM(quantity_delta),0) FROM stock_movements WHERE movement_type='stocktake'"));
+            Assert.Equal(2L, Scalar(database, "SELECT COUNT(*) FROM stocktake_sessions"));
+            Assert.Equal(2L, Scalar(database, "SELECT COUNT(*) FROM stocktake_lines"));
+            Assert.Equal(2L, Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE movement_type='stocktake'"));
+            Assert.Equal(2L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='stocktake_completed'"));
+        });
+    }
+
 }
