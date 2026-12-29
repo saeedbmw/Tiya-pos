@@ -2612,6 +2612,195 @@ public sealed class Stage61DatabaseIntegrationTests
         });
     }
 
+
+    [Fact]
+    public void Sale_payment_insert_failure_rolls_back_invoice_operation_key_and_stock()
+    {
+        WithDatabase(database =>
+        {
+            var (_, _, shiftId) = CreateContext(database);
+            var variant = LoadVariant(database, 1);
+            var initialStock = variant.StockQuantity;
+            Execute(database, """
+                CREATE TRIGGER reject_stage61_sale_payment
+                BEFORE INSERT ON sale_payments
+                BEGIN
+                    SELECT RAISE(ABORT, 'sale payment unavailable');
+                END;
+                """);
+
+            var sales = new SalesService(database);
+            const string operationKey = "stage61-payment-insert-rollback";
+            Assert.Throws<SqliteException>(() => sales.CommitSale(
+                [new CartLine { Variant = variant }], 0,
+                [new PaymentAllocation("نقدی", variant.SalePriceToman, "cash")],
+                operationKey, shiftId: shiftId, createdBy: "qa-stage61"));
+
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM sales WHERE operation_key='stage61-payment-insert-rollback';"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM sale_payments;"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM sale_lines;"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE movement_type='sale';"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='sale.created';"));
+            Assert.Equal(initialStock, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1;"));
+            Assert.Null(sales.FindCommittedInvoiceByOperationKey(operationKey));
+        });
+    }
+
+    [Fact]
+    public void Customer_ledger_insert_failure_rolls_back_mixed_credit_sale_and_all_prior_writes()
+    {
+        WithDatabase(database =>
+        {
+            var (_, customerId, shiftId) = CreateContext(database);
+            var variant = LoadVariant(database, 1);
+            Assert.True(variant.SalePriceToman >= 2);
+            var initialStock = variant.StockQuantity;
+            Execute(database, """
+                CREATE TRIGGER reject_stage61_customer_debt
+                BEFORE INSERT ON customer_ledger
+                WHEN NEW.entry_type='debt'
+                BEGIN
+                    SELECT RAISE(ABORT, 'customer ledger unavailable');
+                END;
+                """);
+
+            var sales = new SalesService(database);
+            const string operationKey = "stage61-ledger-insert-rollback";
+            Assert.Throws<SqliteException>(() => sales.CommitSale(
+                [new CartLine { Variant = variant }], 0,
+                [
+                    new PaymentAllocation("نقدی", variant.SalePriceToman - 1, "cash"),
+                    new PaymentAllocation("نسیه", 1, "store_credit")
+                ],
+                operationKey, customerId, shiftId, "qa-stage61"));
+
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM sales WHERE operation_key='stage61-ledger-insert-rollback';"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM sale_payments;"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM customer_ledger WHERE entry_type='debt';"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM sale_lines;"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE movement_type='sale';"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='sale.created';"));
+            Assert.Equal(initialStock, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1;"));
+            Assert.Null(sales.FindCommittedInvoiceByOperationKey(operationKey));
+        });
+    }
+
+    [Fact]
+    public void Sale_line_insert_failure_rolls_back_payment_credit_stock_and_invoice_records()
+    {
+        WithDatabase(database =>
+        {
+            var (_, customerId, shiftId) = CreateContext(database);
+            var variant = LoadVariant(database, 1);
+            Assert.True(variant.SalePriceToman >= 2);
+            var initialStock = variant.StockQuantity;
+            Execute(database, """
+                CREATE TRIGGER reject_stage61_sale_line
+                BEFORE INSERT ON sale_lines
+                BEGIN
+                    SELECT RAISE(ABORT, 'sale line unavailable');
+                END;
+                """);
+
+            var sales = new SalesService(database);
+            const string operationKey = "stage61-line-insert-rollback";
+            Assert.Throws<SqliteException>(() => sales.CommitSale(
+                [new CartLine { Variant = variant }], 0,
+                [
+                    new PaymentAllocation("نقدی", variant.SalePriceToman - 1, "cash"),
+                    new PaymentAllocation("نسیه", 1, "store_credit")
+                ],
+                operationKey, customerId, shiftId, "qa-stage61"));
+
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM sales WHERE operation_key='stage61-line-insert-rollback';"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM sale_payments;"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM customer_ledger WHERE entry_type='debt';"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM sale_lines;"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE movement_type='sale';"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='sale.created';"));
+            Assert.Equal(initialStock, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1;"));
+            Assert.Null(sales.FindCommittedInvoiceByOperationKey(operationKey));
+        });
+    }
+
+    [Fact]
+    public void Concurrent_provider_method_registration_with_same_normalized_title_creates_one_method_and_audit()
+    {
+        WithDatabase(database =>
+        {
+            CreateContext(database);
+            var manager = LoadSession(database, "qa-manager");
+            var firstRegistry = new PaymentMethodService(database);
+            var secondRegistry = new PaymentMethodService(database);
+            using var start = new ManualResetEventSlim(false);
+
+            Task<bool> AddConcurrently(PaymentMethodService registry) => Task.Run(() =>
+            {
+                start.Wait();
+                try
+                {
+                    registry.AddProviderCreditMethod("  Concurrent Provider  ", manager);
+                    return true;
+                }
+                catch (InvalidOperationException)
+                {
+                    return false;
+                }
+            });
+
+            var first = AddConcurrently(firstRegistry);
+            var second = AddConcurrently(secondRegistry);
+            start.Set();
+            var outcomes = Task.WhenAll(first, second).GetAwaiter().GetResult();
+
+            Assert.Single(outcomes, succeeded => succeeded);
+            Assert.Single(firstRegistry.GetAll(), method => method.Title == "Concurrent Provider");
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE entity_type='payment_method' AND action='payment_method.created';"));
+        });
+    }
+
+    [Fact]
+    public void Concurrent_provider_method_renames_to_same_title_commit_once_without_duplicate_registration()
+    {
+        WithDatabase(database =>
+        {
+            CreateContext(database);
+            var manager = LoadSession(database, "qa-manager");
+            var registry = new PaymentMethodService(database);
+            var first = registry.AddProviderCreditMethod("Concurrent Rename A", manager);
+            var second = registry.AddProviderCreditMethod("Concurrent Rename B", manager);
+            using var start = new ManualResetEventSlim(false);
+
+            Task<bool> RenameConcurrently(string methodId) => Task.Run(() =>
+            {
+                start.Wait();
+                try
+                {
+                    registry.Rename(methodId, "  Shared Concurrent Title  ", manager);
+                    return true;
+                }
+                catch (InvalidOperationException)
+                {
+                    return false;
+                }
+            });
+
+            var firstRename = RenameConcurrently(first.MethodId);
+            var secondRename = RenameConcurrently(second.MethodId);
+            start.Set();
+            var outcomes = Task.WhenAll(firstRename, secondRename).GetAwaiter().GetResult();
+
+            Assert.Single(outcomes, succeeded => succeeded);
+            Assert.Single(registry.GetAll(), method => method.Title == "Shared Concurrent Title");
+            Assert.Equal(3L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE entity_type='payment_method';"));
+            var storedFirst = registry.GetAll().Single(method => method.MethodId == first.MethodId);
+            var storedSecond = registry.GetAll().Single(method => method.MethodId == second.MethodId);
+            Assert.Contains(storedFirst.Title, new[] { "Concurrent Rename A", "Shared Concurrent Title" });
+            Assert.Contains(storedSecond.Title, new[] { "Concurrent Rename B", "Shared Concurrent Title" });
+            Assert.NotEqual(storedFirst.Title, storedSecond.Title);
+        });
+    }
+
     private static (long UserId, long CustomerId, long ShiftId) CreateContext(PosDatabase database)
     {
         using var db = database.OpenConnection();
