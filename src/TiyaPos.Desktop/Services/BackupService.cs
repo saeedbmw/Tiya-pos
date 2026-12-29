@@ -111,7 +111,7 @@ public sealed class BackupService(PosDatabase database)
         if (!File.Exists(fullPath)) throw new FileNotFoundException("فایل پشتیبان پیدا نشد.", fullPath);
         if (string.Equals(fullPath, database.DatabasePath, StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException("فایل انتخاب‌شده پایگاه داده فعال است، نه نسخه پشتیبان.");
         // Validate the source before touching the live database.
-        using (var source = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = fullPath, Mode = SqliteOpenMode.ReadOnly }.ToString()))
+        using (var source = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = fullPath, Mode = SqliteOpenMode.ReadOnly, Pooling = false }.ToString()))
         {
             source.Open();
             ValidateDatabase(source);
