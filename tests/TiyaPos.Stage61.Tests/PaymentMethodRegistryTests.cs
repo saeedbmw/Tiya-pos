@@ -193,6 +193,128 @@ public sealed class PaymentMethodRegistryTests
         Assert.Equal(579L, total);
     }
 
+    [Fact]
+    public void Add_provider_method_rejects_all_untrusted_sessions_without_database_or_audit_changes()
+    {
+        WithDatabase(database =>
+        {
+            var service = new PaymentMethodService(database);
+            var beforeMethods = service.GetAll().Select(x => x.MethodId).ToArray();
+            var beforeAudit = PaymentMethodAuditCount(database);
+
+            foreach (var actor in UnauthorizedPaymentMethodActors(database))
+                Assert.Throws<UnauthorizedAccessException>(() =>
+                    service.AddProviderCreditMethod("Unauthorized Provider", actor));
+
+            Assert.Equal(beforeMethods, service.GetAll().Select(x => x.MethodId).ToArray());
+            Assert.Equal(beforeAudit, PaymentMethodAuditCount(database));
+            Assert.Equal(0L, Scalar(database,
+                "SELECT COUNT(*) FROM payment_methods WHERE title='Unauthorized Provider';"));
+        });
+    }
+
+    [Fact]
+    public void Rename_payment_method_rejects_all_untrusted_sessions_without_database_or_audit_changes()
+    {
+        WithDatabase(database =>
+        {
+            var service = new PaymentMethodService(database);
+            var manager = ManagerSession(database);
+            var provider = service.AddProviderCreditMethod("Original Provider", manager);
+            var beforeAudit = PaymentMethodAuditCount(database);
+
+            foreach (var actor in UnauthorizedPaymentMethodActors(database))
+                Assert.Throws<UnauthorizedAccessException>(() =>
+                    service.Rename(provider.MethodId, "Unauthorized Rename", actor));
+
+            var stored = Assert.Single(service.GetAll(), x => x.MethodId == provider.MethodId);
+            Assert.Equal("Original Provider", stored.Title);
+            Assert.Equal(beforeAudit, PaymentMethodAuditCount(database));
+            Assert.Equal(0L, Scalar(database,
+                "SELECT COUNT(*) FROM payment_methods WHERE title='Unauthorized Rename';"));
+        });
+    }
+
+    [Fact]
+    public void Set_active_payment_method_rejects_all_untrusted_sessions_without_database_or_audit_changes()
+    {
+        WithDatabase(database =>
+        {
+            var service = new PaymentMethodService(database);
+            var provider = service.AddProviderCreditMethod("Provider Active State", ManagerSession(database));
+            var beforeAudit = PaymentMethodAuditCount(database);
+
+            foreach (var actor in UnauthorizedPaymentMethodActors(database))
+                Assert.Throws<UnauthorizedAccessException>(() =>
+                    service.SetActive(provider.MethodId, false, actor));
+
+            var stored = Assert.Single(service.GetAll(), x => x.MethodId == provider.MethodId);
+            Assert.True(stored.IsActive);
+            Assert.Equal(beforeAudit, PaymentMethodAuditCount(database));
+            Assert.Equal(1L, Scalar(database,
+                "SELECT is_active FROM payment_methods WHERE method_id='" + provider.MethodId + "';"));
+        });
+    }
+
+    [Fact]
+    public void Move_payment_method_rejects_all_untrusted_sessions_without_database_or_audit_changes()
+    {
+        WithDatabase(database =>
+        {
+            var service = new PaymentMethodService(database);
+            var provider = service.AddProviderCreditMethod("Provider Sort State", ManagerSession(database));
+            var beforeOrder = service.GetAll().Select(x => (x.MethodId, x.SortOrder)).ToArray();
+            var beforeAudit = PaymentMethodAuditCount(database);
+
+            foreach (var actor in UnauthorizedPaymentMethodActors(database))
+                Assert.Throws<UnauthorizedAccessException>(() =>
+                    service.Move(provider.MethodId, -1, actor));
+
+            Assert.Equal(beforeOrder, service.GetAll().Select(x => (x.MethodId, x.SortOrder)).ToArray());
+            Assert.Equal(beforeAudit, PaymentMethodAuditCount(database));
+        });
+    }
+
+    private static UserSession[] UnauthorizedPaymentMethodActors(PosDatabase database)
+    {
+        var manager = ManagerSession(database);
+        long sellerId;
+        using (var db = database.OpenConnection())
+        using (var seller = db.CreateCommand())
+        {
+            seller.CommandText = "INSERT INTO app_users(username,display_name,password_hash,role,is_active) VALUES('seller-pay','QA Seller','hash','seller',1); SELECT last_insert_rowid();";
+            sellerId = Convert.ToInt64(seller.ExecuteScalar());
+        }
+
+        using (var db = database.OpenConnection())
+        using (var disableManager = db.CreateCommand())
+        {
+            disableManager.CommandText = "UPDATE app_users SET is_active=0 WHERE id=$id";
+            disableManager.Parameters.AddWithValue("$id", manager.UserId);
+            Assert.Equal(1, disableManager.ExecuteNonQuery());
+        }
+
+        return
+        [
+            new UserSession(sellerId, "seller-pay", "QA Seller", "seller"),
+            new UserSession(sellerId, "seller-pay", "QA Seller", "manager"),
+            new UserSession(sellerId, manager.Username, manager.DisplayName, "manager"),
+            new UserSession(manager.UserId, "forged-manager", manager.DisplayName, "manager"),
+            manager
+        ];
+    }
+
+    private static long PaymentMethodAuditCount(PosDatabase database) =>
+        Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE entity_type='payment_method';");
+
+    private static long Scalar(PosDatabase database, string sql)
+    {
+        using var db = database.OpenConnection();
+        using var cmd = db.CreateCommand();
+        cmd.CommandText = sql;
+        return Convert.ToInt64(cmd.ExecuteScalar());
+    }
+
     private static UserSession ManagerSession(PosDatabase database)
     {
         using var db = database.OpenConnection();
