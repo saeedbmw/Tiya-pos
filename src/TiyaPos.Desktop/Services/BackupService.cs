@@ -39,7 +39,7 @@ public sealed class BackupService(PosDatabase database)
         {
             using (var source = database.OpenConnection())
             {
-                using (var checkpoint = source.CreateCommand()) { checkpoint.CommandText = "PRAGMA wal_checkpoint(FULL);"; checkpoint.ExecuteNonQuery(); }
+                using (var checkpoint = source.CreateCommand()) { EnsureWalCheckpointCompleted(checkpoint, "FULL"); }
                 using var destination = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = temp, Mode = SqliteOpenMode.ReadWriteCreate, ForeignKeys = true, Pooling = false }.ToString());
                 destination.Open();
                 source.BackupDatabase(destination);
@@ -123,7 +123,7 @@ public sealed class BackupService(PosDatabase database)
         using var backup = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = fullPath, Mode = SqliteOpenMode.ReadOnly, Pooling = false }.ToString());
         backup.Open();
         using var live = database.OpenConnection();
-        using (var checkpoint = live.CreateCommand()) { checkpoint.CommandText = "PRAGMA wal_checkpoint(TRUNCATE);"; checkpoint.ExecuteNonQuery(); }
+        using (var checkpoint = live.CreateCommand()) { EnsureWalCheckpointCompleted(checkpoint, "TRUNCATE"); }
         try
         {
             backup.BackupDatabase(live);
@@ -156,6 +156,23 @@ public sealed class BackupService(PosDatabase database)
             }
             throw;
         }
+    }
+
+    private static void EnsureWalCheckpointCompleted(SqliteCommand command, string mode)
+    {
+        if (mode is not ("FULL" or "TRUNCATE"))
+            throw new ArgumentOutOfRangeException(nameof(mode), "Unsupported WAL checkpoint mode.");
+
+        command.CommandText = $"PRAGMA wal_checkpoint({mode});";
+        using var result = command.ExecuteReader();
+        if (!result.Read())
+            throw new IOException($"SQLite WAL {mode} checkpoint returned no status row.");
+
+        var busy = result.GetInt32(0);
+        var logFrames = result.GetInt32(1);
+        var checkpointedFrames = result.GetInt32(2);
+        if (busy != 0)
+            throw new IOException($"SQLite WAL {mode} checkpoint is busy (busy={busy}, log={logFrames}, checkpointed={checkpointedFrames}); database operation was stopped safely.");
     }
 
     private static string PersianDateStamp(DateTime localTime)
