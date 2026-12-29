@@ -2321,4 +2321,187 @@ public sealed class InventoryServiceAuthorizationTests
         cmd.CommandText = sql;
         cmd.ExecuteNonQuery();
     }
+
+    [Fact]
+    public void Concurrent_purchase_receipt_retries_with_same_operation_key_commit_once()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+            var supplierId = service.AddSupplier("تأمین‌کننده رسید هم‌زمان", null, null);
+            var stockBefore = Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1");
+            const string key = "stage61-concurrent-purchase-same-key";
+            var lines = new[] { new PurchaseLineInput(1, 2, 1200) };
+            using var gate = new Barrier(2);
+
+            var attempts = Enumerable.Range(0, 2).Select(_ => Task.Run(() =>
+            {
+                if (!gate.SignalAndWait(TimeSpan.FromSeconds(15)))
+                    return (Id: 0L, Error: (Exception?)new TimeoutException("Purchase receipt start gate timed out."));
+                try { return (Id: service.ReceivePurchase(supplierId, "INV-CONCURRENT-SAME", lines, "رسید هم‌زمان", key), Error: (Exception?)null); }
+                catch (Exception error) { return (Id: 0L, Error: error); }
+            })).ToArray();
+
+            var outcomes = Task.WhenAll(attempts).GetAwaiter().GetResult();
+            Assert.All(outcomes, outcome => Assert.Null(outcome.Error));
+            Assert.Equal(outcomes[0].Id, outcomes[1].Id);
+            Assert.True(outcomes[0].Id > 0);
+            Assert.Equal(stockBefore + 2, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1"));
+            Assert.Equal(1L, Scalar(database, $"SELECT COUNT(*) FROM purchase_receipts WHERE operation_key='{key}'"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM purchase_receipt_lines"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE reference_type='purchase'"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM supplier_ledger WHERE entry_type='purchase'"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='purchase_received'"));
+            Assert.Equal(2400L, service.SupplierBalance(supplierId));
+        });
+    }
+
+    [Fact]
+    public void Concurrent_distinct_purchase_receipts_preserve_shared_stock_and_supplier_ledger_totals()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+            var supplierId = service.AddSupplier("تأمین‌کننده چند رسید هم‌زمان", null, null);
+            var stockBefore = Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1");
+            using var gate = new Barrier(2);
+
+            var requests = new[]
+            {
+                (Key: "stage61-concurrent-purchase-a", Invoice: "INV-CONCURRENT-A", Quantity: 2, Cost: 1200L),
+                (Key: "stage61-concurrent-purchase-b", Invoice: "INV-CONCURRENT-B", Quantity: 3, Cost: 1300L)
+            };
+            var attempts = requests.Select(request => Task.Run(() =>
+            {
+                if (!gate.SignalAndWait(TimeSpan.FromSeconds(15)))
+                    return (Id: 0L, Error: (Exception?)new TimeoutException("Distinct purchase start gate timed out."));
+                try
+                {
+                    var id = service.ReceivePurchase(supplierId, request.Invoice,
+                        [new PurchaseLineInput(1, request.Quantity, request.Cost)], null, request.Key);
+                    return (Id: id, Error: (Exception?)null);
+                }
+                catch (Exception error) { return (Id: 0L, Error: error); }
+            })).ToArray();
+
+            var outcomes = Task.WhenAll(attempts).GetAwaiter().GetResult();
+            Assert.All(outcomes, outcome => Assert.Null(outcome.Error));
+            Assert.Equal(2, outcomes.Select(outcome => outcome.Id).Distinct().Count());
+            Assert.Equal(stockBefore + 5, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1"));
+            Assert.Equal(2L, Scalar(database, "SELECT COUNT(*) FROM purchase_receipts"));
+            Assert.Equal(2L, Scalar(database, "SELECT COUNT(*) FROM purchase_receipt_lines"));
+            Assert.Equal(5L, Scalar(database, "SELECT SUM(quantity_delta) FROM stock_movements WHERE reference_type='purchase'"));
+            Assert.Equal(6300L, service.SupplierBalance(supplierId));
+            Assert.Equal(6300L, Scalar(database, "SELECT SUM(amount_toman) FROM supplier_ledger WHERE entry_type='purchase'"));
+            Assert.Equal(2L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='purchase_received'"));
+        });
+    }
+
+    [Fact]
+    public void Concurrent_supplier_payment_retries_with_same_operation_key_commit_once()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+            var supplierId = service.AddSupplier("تأمین‌کننده پرداخت هم‌زمان", null, null);
+            service.ReceivePurchase(supplierId, "INV-CONCURRENT-PAY-SETUP",
+                [new PurchaseLineInput(1, 2, 1000)], null, "stage61-concurrent-pay-setup");
+            const string key = "stage61-concurrent-supplier-payment";
+            using var gate = new Barrier(2);
+
+            var attempts = Enumerable.Range(0, 2).Select(_ => Task.Run(() =>
+            {
+                if (!gate.SignalAndWait(TimeSpan.FromSeconds(15)))
+                    return (Id: 0L, Error: (Exception?)new TimeoutException("Supplier payment start gate timed out."));
+                try
+                {
+                    return (Id: service.RecordSupplierPayment(supplierId, 750, "نقدی", null, null, null,
+                        "پرداخت هم‌زمان", key), Error: (Exception?)null);
+                }
+                catch (Exception error) { return (Id: 0L, Error: error); }
+            })).ToArray();
+
+            var outcomes = Task.WhenAll(attempts).GetAwaiter().GetResult();
+            Assert.All(outcomes, outcome => Assert.Null(outcome.Error));
+            Assert.Equal(outcomes[0].Id, outcomes[1].Id);
+            Assert.True(outcomes[0].Id > 0);
+            Assert.Equal(1250L, service.SupplierBalance(supplierId));
+            Assert.Equal(1L, Scalar(database, $"SELECT COUNT(*) FROM supplier_payments WHERE operation_key='{key}'"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM supplier_ledger WHERE entry_type='payment'"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='supplier_payment_recorded'"));
+        });
+    }
+
+    [Fact]
+    public void Concurrent_distinct_supplier_partial_payments_cannot_overpay_outstanding_balance()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+            var supplierId = service.AddSupplier("تأمین‌کننده پرداخت جزئی هم‌زمان", null, null);
+            service.ReceivePurchase(supplierId, "INV-CONCURRENT-PARTIAL",
+                [new PurchaseLineInput(1, 2, 500)], null, "stage61-concurrent-partial-setup");
+            using var gate = new Barrier(2);
+
+            var attempts = new[] { "stage61-concurrent-partial-a", "stage61-concurrent-partial-b" }
+                .Select(key => Task.Run(() =>
+                {
+                    if (!gate.SignalAndWait(TimeSpan.FromSeconds(15)))
+                        return (Succeeded: false, Error: (Exception?)new TimeoutException("Partial payment start gate timed out."));
+                    try
+                    {
+                        service.RecordSupplierPayment(supplierId, 700, "نقدی", null, null, null, null, key);
+                        return (Succeeded: true, Error: (Exception?)null);
+                    }
+                    catch (Exception error) { return (Succeeded: false, Error: error); }
+                })).ToArray();
+
+            var outcomes = Task.WhenAll(attempts).GetAwaiter().GetResult();
+            Assert.Single(outcomes, outcome => outcome.Succeeded);
+            Assert.Single(outcomes, outcome => outcome.Error is InvalidOperationException);
+            Assert.DoesNotContain(outcomes, outcome => outcome.Error is TimeoutException);
+            Assert.Equal(300L, service.SupplierBalance(supplierId));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM supplier_payments"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM supplier_ledger WHERE entry_type='payment'"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='supplier_payment_recorded'"));
+        });
+    }
+
+    [Fact]
+    public void Concurrent_supplier_split_payment_retries_commit_one_cash_check_batch_and_audit()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+            var supplierId = service.AddSupplier("تأمین‌کننده پرداخت ترکیبی هم‌زمان", null, null);
+            service.ReceivePurchase(supplierId, "INV-CONCURRENT-SPLIT",
+                [new PurchaseLineInput(1, 1, 10000)], null, "stage61-concurrent-split-setup");
+            const string key = "stage61-concurrent-supplier-split";
+            using var gate = new Barrier(2);
+
+            var attempts = Enumerable.Range(0, 2).Select(_ => Task.Run(() =>
+            {
+                if (!gate.SignalAndWait(TimeSpan.FromSeconds(15)))
+                    return (Id: 0L, Error: (Exception?)new TimeoutException("Split payment start gate timed out."));
+                try
+                {
+                    return (Id: service.RecordSupplierPaymentSplit(supplierId, 10000, 90, "CHK-CONCURRENT-900",
+                        "1405/12/29", null, "پرداخت ترکیبی هم‌زمان", key), Error: (Exception?)null);
+                }
+                catch (Exception error) { return (Id: 0L, Error: error); }
+            })).ToArray();
+
+            var outcomes = Task.WhenAll(attempts).GetAwaiter().GetResult();
+            Assert.All(outcomes, outcome => Assert.Null(outcome.Error));
+            Assert.Equal(outcomes[0].Id, outcomes[1].Id);
+            Assert.True(outcomes[0].Id > 0);
+            Assert.Equal(0L, service.SupplierBalance(supplierId));
+            Assert.Equal(1L, Scalar(database, $"SELECT COUNT(*) FROM supplier_payment_batches WHERE operation_key='{key}'"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM supplier_payments WHERE method='نقدی' AND amount_toman=9000"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM supplier_payments WHERE method='چک' AND amount_toman=1000 AND reference='CHK-CONCURRENT-900'"));
+            Assert.Equal(2L, Scalar(database, "SELECT COUNT(*) FROM supplier_ledger WHERE entry_type='payment'"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='supplier_payment_recorded'"));
+        });
+    }
+
 }
