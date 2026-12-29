@@ -81,7 +81,7 @@ public partial class StoreSettingsWindow : Window
                 StoreNameBox.Text, ReceiptTitleBox.Text, "تومان", threshold,
                 current.CashEnabled, current.CardEnabled, current.DebtEnabled, 2, 0, ReceiptPrinterBox.Text.Trim(),
                 (ReceiptPaperWidthBox.SelectedItem as System.Windows.Controls.ComboBoxItem)?.Tag is string width && int.TryParse(width, out var parsedWidth) ? parsedWidth : 80);
-            _service.Save(settings, _user.Username, _loadedRevision);
+            _service.Save(settings, _user, _loadedRevision);
             StatusText.Text = "تنظیمات با موفقیت ذخیره شد.";
             LoadSettings();
         }

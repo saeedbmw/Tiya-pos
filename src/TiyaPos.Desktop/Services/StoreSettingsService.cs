@@ -33,9 +33,24 @@ public sealed class StoreSettingsService(PosDatabase database)
         return settings with { Revision = reader.GetInt64(1) };
     }
 
-    public void Save(StoreSettings settings, string actor, long expectedRevision)
+    private static string RequireManager(SqliteConnection db, SqliteTransaction tx, UserSession actor)
     {
-        if (string.IsNullOrWhiteSpace(actor)) throw new ArgumentException("شناسه کاربر الزامی است.", nameof(actor));
+        if (actor is null || !actor.IsManager)
+            throw new UnauthorizedAccessException("فقط مدیر فعال مجاز به تغییر تنظیمات فروشگاه است.");
+
+        using var cmd = db.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = "SELECT username FROM app_users WHERE id=$id AND username=$username COLLATE NOCASE AND role='manager' AND is_active=1";
+        cmd.Parameters.AddWithValue("$id", actor.UserId);
+        cmd.Parameters.AddWithValue("$username", actor.Username);
+        var username = cmd.ExecuteScalar() as string;
+        if (string.IsNullOrWhiteSpace(username))
+            throw new UnauthorizedAccessException("نشست مدیر معتبر یا فعال نیست.");
+        return username;
+    }
+
+    public void Save(StoreSettings settings, UserSession actor, long expectedRevision)
+    {
         if (string.IsNullOrWhiteSpace(settings.StoreName) || settings.StoreName.Trim().Length > 80)
             throw new ArgumentException("نام فروشگاه باید بین ۱ تا ۸۰ نویسه باشد.");
         if (string.IsNullOrWhiteSpace(settings.ReceiptTitle) || settings.ReceiptTitle.Trim().Length > 120)
@@ -53,6 +68,7 @@ public sealed class StoreSettingsService(PosDatabase database)
 
         using var db = _database.OpenConnection();
         using var tx = db.BeginTransaction();
+        var actorName = RequireManager(db, tx, actor);
         long currentRevision;
         using (var read = db.CreateCommand())
         {
@@ -81,7 +97,7 @@ public sealed class StoreSettingsService(PosDatabase database)
             write.CommandText = "INSERT INTO store_settings(settings_key,settings_json,revision,updated_by,updated_at) VALUES('store',$json,$revision,$actor,CURRENT_TIMESTAMP) ON CONFLICT(settings_key) DO UPDATE SET settings_json=excluded.settings_json,revision=excluded.revision,updated_by=excluded.updated_by,updated_at=CURRENT_TIMESTAMP WHERE store_settings.revision=$expected";
             write.Parameters.AddWithValue("$json", json);
             write.Parameters.AddWithValue("$revision", revision);
-            write.Parameters.AddWithValue("$actor", actor);
+            write.Parameters.AddWithValue("$actor", actorName);
             write.Parameters.AddWithValue("$expected", expectedRevision);
             if (write.ExecuteNonQuery() != 1)
             {
@@ -93,7 +109,7 @@ public sealed class StoreSettingsService(PosDatabase database)
         {
             audit.Transaction = tx;
             audit.CommandText = "INSERT INTO audit_log(actor,action,entity_type,entity_id,details_json) VALUES($actor,'store_settings.updated','store_settings','store',$details)";
-            audit.Parameters.AddWithValue("$actor", actor);
+            audit.Parameters.AddWithValue("$actor", actorName);
             audit.Parameters.AddWithValue("$details", JsonSerializer.Serialize(new { revision, normalized.StoreName, normalized.ReceiptTitle, normalized.CurrencyDisplay, normalized.LowStockThreshold, normalized.CashEnabled, normalized.CardEnabled, normalized.DebtEnabled, normalized.ReceiptPrinterName, normalized.ReceiptPaperWidthMm }));
             audit.ExecuteNonQuery();
         }
