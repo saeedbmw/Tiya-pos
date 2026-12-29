@@ -4729,7 +4729,7 @@ public sealed class Stage61DatabaseIntegrationTests
                 [new PaymentAllocation("کارت‌به‌کارت", variant.SalePriceToman, "card_transfer")],
                 "stage61-payment-reference-migration-current", customerId, shiftId, seller.Username);
             var saleId = Scalar(database, "SELECT id FROM sales WHERE invoice_number='" + invoice + "';");
-            Execute(database, """
+            Execute(database, $"""
                 DROP TABLE sale_payments;
                 CREATE TABLE sale_payments (
                     id INTEGER PRIMARY KEY, sale_id INTEGER NOT NULL REFERENCES sales(id) ON DELETE RESTRICT,
@@ -4738,7 +4738,7 @@ public sealed class Stage61DatabaseIntegrationTests
                     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
                 );
                 INSERT INTO sale_payments(id,sale_id,method_id,method,amount_toman,status,reference)
-                VALUES(901, """ + saleId + """,'card_transfer','کارت‌به‌کارت',12345,'ثبت_شده','4111111111111111');
+                VALUES(901, {saleId},'card_transfer','کارت‌به‌کارت',12345,'ثبت_شده','legacy-reference-must-be-discarded');
                 """);
 
             database.Initialize();
@@ -4767,7 +4767,7 @@ public sealed class Stage61DatabaseIntegrationTests
                 [new PaymentAllocation("نقدی", variant.SalePriceToman, "cash")],
                 "stage61-payment-reference-migration-legacy", customerId, shiftId, seller.Username);
             var saleId = Scalar(database, "SELECT id FROM sales WHERE invoice_number='" + invoice + "';");
-            Execute(database, """
+            Execute(database, $"""
                 DROP TABLE sale_payments;
                 CREATE TABLE sale_payments (
                     id INTEGER PRIMARY KEY, sale_id INTEGER NOT NULL REFERENCES sales(id) ON DELETE RESTRICT,
@@ -4776,7 +4776,7 @@ public sealed class Stage61DatabaseIntegrationTests
                     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
                 );
                 INSERT INTO sale_payments(id,sale_id,method,amount_toman,status,reference)
-                VALUES(902, """ + saleId + """,'نقدی',23456,'ثبت_شده','4111111111111111');
+                VALUES(902, {saleId},'نقدی',23456,'ثبت_شده','legacy-reference-must-be-discarded');
                 """);
 
             database.Initialize();
