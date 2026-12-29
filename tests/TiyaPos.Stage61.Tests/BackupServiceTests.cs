@@ -196,6 +196,107 @@ public sealed class BackupServiceTests
         });
     }
 
+
+    [Fact]
+    public void Automatic_backup_retention_keeps_latest_30_and_preserves_manual_backups()
+    {
+        WithDatabase((database, root) =>
+        {
+            var folder = Path.Combine(root, "Backups");
+            Directory.CreateDirectory(folder);
+            for (var i = 1; i <= 35; i++)
+            {
+                var date = DateTime.Now.Date.AddDays(-i).ToString("yyyyMMdd");
+                var path = Path.Combine(folder, $"TIYA_AUTO_{date}_120000.db");
+                File.WriteAllText(path, $"automatic-{i}");
+                File.WriteAllText(path + ".json", "{}");
+                File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddDays(-i));
+            }
+
+            var manualPath = Path.Combine(folder, "manual-keep.db");
+            File.WriteAllText(manualPath, "manual");
+            var service = new BackupService(database);
+
+            service.CreateAutomaticDailyBackup();
+
+            var automatic = Directory.GetFiles(folder, "TIYA_AUTO_*.db");
+            Assert.Equal(30, automatic.Length);
+            Assert.All(automatic, path => Assert.True(File.Exists(path)));
+            Assert.True(File.Exists(manualPath));
+            Assert.DoesNotContain(Directory.GetFiles(folder, "TIYA_AUTO_*.db"),
+                path => !File.Exists(path + ".json"));
+        });
+    }
+
+    [Fact]
+    public void List_backups_returns_empty_for_missing_directory()
+    {
+        WithDatabase((database, root) =>
+        {
+            var missing = Path.Combine(root, "does-not-exist");
+            var backups = new BackupService(database).ListBackups(missing);
+            Assert.Empty(backups);
+        });
+    }
+
+    [Fact]
+    public void List_backups_excludes_manifest_and_temporary_sidecar_files()
+    {
+        WithDatabase((database, root) =>
+        {
+            var folder = Path.Combine(root, "sidecars");
+            Directory.CreateDirectory(folder);
+            var backupPath = Path.Combine(folder, "snapshot.db");
+            File.WriteAllText(backupPath, "database");
+            File.WriteAllText(backupPath + ".json", "{}");
+            File.WriteAllText(backupPath + ".tmp", "partial");
+            File.WriteAllText(Path.Combine(folder, "orphan.json"), "{}");
+
+            var backups = new BackupService(database).ListBackups(folder);
+
+            var item = Assert.Single(backups);
+            Assert.Equal(backupPath, item.Path);
+        });
+    }
+
+    [Fact]
+    public void Create_backup_failure_for_existing_directory_cleans_temporary_database()
+    {
+        WithDatabase((database, root) =>
+        {
+            var destinationDirectory = Path.Combine(root, "destination-is-directory.db");
+            Directory.CreateDirectory(destinationDirectory);
+            var temporaryPath = destinationDirectory + ".tmp";
+            var service = new BackupService(database);
+
+            Assert.ThrowsAny<IOException>(() => service.CreateBackup(destinationDirectory, Manager()));
+
+            Assert.True(Directory.Exists(destinationDirectory));
+            Assert.False(File.Exists(temporaryPath));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action LIKE 'backup.%'"));
+        });
+    }
+
+    [Fact]
+    public void Create_backup_overwrites_existing_destination_with_a_fresh_valid_snapshot()
+    {
+        WithDatabase((database, root) =>
+        {
+            var backupPath = Path.Combine(root, "replace", "snapshot.db");
+            Directory.CreateDirectory(Path.GetDirectoryName(backupPath)!);
+            File.WriteAllText(backupPath, "stale-not-sqlite");
+            File.WriteAllText(backupPath + ".json", "stale-manifest");
+            Execute(database, "UPDATE products SET name='LATEST-SNAPSHOT' WHERE id=(SELECT MIN(id) FROM products)");
+
+            new BackupService(database).CreateBackup(backupPath, Manager());
+
+            Assert.Equal("ok", Integrity(backupPath));
+            Assert.Equal("LATEST-SNAPSHOT", ScalarText(new PosDatabase(backupPath), "SELECT name FROM products ORDER BY id LIMIT 1"));
+            using var manifest = JsonDocument.Parse(File.ReadAllText(backupPath + ".json"));
+            Assert.Equal("snapshot.db", manifest.RootElement.GetProperty("databaseFile").GetString());
+        });
+    }
+
     private static UserSession Manager() => new(1, "manager", "Manager", "manager");
     private static UserSession Seller() => new(2, "seller", "Seller", "seller");
 
