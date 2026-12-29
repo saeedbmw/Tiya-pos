@@ -112,8 +112,10 @@ def main():
                             continue
                 if info.filename == "src/TiyaPos.Desktop/Services/AuthService.cs":
                     guard = "        using var existing = db.CreateCommand(); existing.Transaction = tx;\n        existing.CommandText = \"SELECT EXISTS(SELECT 1 FROM app_users WHERE username=$u COLLATE NOCASE)\";\n        existing.Parameters.AddWithValue(\"$u\", username.Trim());\n        if (Convert.ToInt64(existing.ExecuteScalar()) != 0) throw new InvalidOperationException(\"نام کاربری قبلاً ثبت شده است.\");".encode("utf-8")
-                    matches = [guard + eol for eol in (b"\n", b"\r\n") if existing.count(guard + eol) == 1 and existing.replace(guard + eol, b"", 1) == raw]
-                    if matches:
+                    normalize = lambda value: value.replace(b"\r\n", b"\n")
+                    candidate = normalize(existing)
+                    baseline = normalize(raw)
+                    if candidate.count(guard + b"\n") == 1 and candidate.replace(guard + b"\n", b"", 1) == baseline:
                         continue
                 if info.filename == "scripts/verify_stage60_release.ps1":
                     normalize = lambda value: value.decode("utf-8").replace("\\r\\n", "\\n")
