@@ -28,6 +28,8 @@ public partial class InventoryWindow : Window
         InitializeComponent(); _service=new InventoryService(database,App.CurrentUser); _recovery=new RecoveryCacheService(database); _recoveryKey=$"inventory-draft-user-{App.CurrentUser.UserId}"; PurchaseDraftGrid.ItemsSource=_purchaseLines; LoadSuppliers(); RefreshRows();
         foreach(var box in new[]{ProductName,Category,Barcode,Size,Color,SalePrice,PurchasePrice,OpeningStock,MinimumStock,SupplierName,SupplierMobile,SupplierNote,PurchaseQuantity,PurchaseUnitCost,SupplierInvoice,AdjustmentDelta,AdjustmentReason,CountedQuantity,StocktakeNote,DefectiveQuantity,DefectiveReason,SupplierPaymentAmount,SupplierPaymentReference,SupplierCheckDueDate,SupplierCheckImagePath}) box.TextChanged += DraftField_Changed;
         _purchaseLines.CollectionChanged += (_,_) => SaveRecovery();
+        SupplierCombo.SelectionChanged += (_,_)=>SaveRecovery();
+        SupplierPaymentMethod.SelectionChanged += (_,_)=>SaveRecovery();
         _recoveryTimer=new DispatcherTimer { Interval=_recovery.CheckpointInterval }; _recoveryTimer.Tick += (_,_)=>SaveRecovery(); _recoveryTimer.Start();
         RestoreRecovery();
         Closed += (_,_)=>{SaveRecovery();_recoveryTimer.Stop();};
@@ -53,7 +55,7 @@ public partial class InventoryWindow : Window
     private void RefreshRows(){InventoryGrid.ItemsSource=_service.Search(SearchBox.Text);}
     private void Refresh_Click(object sender,RoutedEventArgs e){RefreshRows();LoadSuppliers();}
     private void Search_Changed(object sender,TextChangedEventArgs e){if(IsLoaded)RefreshRows();}
-    private void Grid_SelectionChanged(object sender,SelectionChangedEventArgs e){_selected=InventoryGrid.SelectedItem as InventoryRow;SelectedVariantText.Text=_selected?.VariantLabel+(_selected is null?"":" | موجودی: "+_selected.Stock) ?? "ابتدا یک تنوع از فهرست انتخاب کنید.";}
+    private void Grid_SelectionChanged(object sender,SelectionChangedEventArgs e){_selected=InventoryGrid.SelectedItem as InventoryRow;SelectedVariantText.Text=_selected?.VariantLabel+(_selected is null?"":" | موجودی: "+_selected.Stock) ?? "ابتدا یک تنوع از فهرست انتخاب کنید.";SaveRecovery();}
     private void AddProduct_Click(object sender,RoutedEventArgs e)
     { try { var pp=string.IsNullOrWhiteSpace(PurchasePrice.Text)?(long?)null:Long(PurchasePrice,"قیمت خرید"); _service.AddProduct(ProductName.Text,Category.Text,Barcode.Text,Size.Text,Color.Text,Long(SalePrice,"قیمت فروش"),pp,Int(OpeningStock,"موجودی اولیه"),Int(MinimumStock,"حداقل موجودی")); StatusText.Text="کالا و تنوع با موفقیت ثبت شد."; foreach(var b in new[]{ProductName,Category,Barcode,Size,Color,SalePrice,PurchasePrice})b.Clear(); OpeningStock.Text="0";RefreshRows();SaveRecovery(); } catch(Exception ex){MessageBox.Show(ex.Message,"ثبت کالا",MessageBoxButton.OK,MessageBoxImage.Warning);} }
     private void AddSupplier_Click(object sender,RoutedEventArgs e)
@@ -81,8 +83,18 @@ public partial class InventoryWindow : Window
             if(_purchaseLines.Count==0) throw new InvalidOperationException("حداقل یک قلم به رسید خرید اضافه کنید.");
             var lines=_purchaseLines.Select(x=>new PurchaseLineInput(x.VariantId,x.Quantity,x.UnitCostToman)).ToArray();
             var id=_service.ReceivePurchase(SupplierCombo.SelectedValue is long sid?sid:null,SupplierInvoice.Text,lines,"ثبت رسید خرید چندقلمی",_purchaseOperationKey);
-            StatusText.Text=$"رسید خرید شماره {id} با {lines.Length} قلم ثبت شد."; _purchaseLines.Clear(); PurchaseDraftGrid.Items.Refresh(); RefreshRows(); ClearRecovery(); _purchaseOperationKey=Guid.NewGuid().ToString("N");
-            if(SupplierCombo.SelectedValue is long supplierId) SupplierBalanceText.Text=$"مانده بدهی: {_service.SupplierBalance(supplierId):N0} تومان"; ClearRecovery();
+            StatusText.Text=$"رسید خرید شماره {id} با {lines.Length} قلم ثبت شد.";
+            _restoring=true;
+            try
+            {
+                _purchaseOperationKey=Guid.NewGuid().ToString("N");
+                _purchaseLines.Clear();
+                SupplierInvoice.Clear(); PurchaseQuantity.Text="1"; PurchaseUnitCost.Clear();
+            }
+            finally { _restoring=false; }
+            PurchaseDraftGrid.Items.Refresh(); RefreshRows();
+            if(SupplierCombo.SelectedValue is long supplierId) SupplierBalanceText.Text=$"مانده بدهی: {_service.SupplierBalance(supplierId):N0} تومان";
+            SaveRecovery();
         }
         catch(Exception ex){MessageBox.Show(ex.Message,"ثبت رسید خرید",MessageBoxButton.OK,MessageBoxImage.Warning);}
     }
@@ -101,13 +113,22 @@ public partial class InventoryWindow : Window
             if(SupplierCombo.SelectedValue is not long id) throw new InvalidOperationException("ابتدا تأمین‌کننده را انتخاب کنید.");
             var method=(SupplierPaymentMethod.SelectedItem as ComboBoxItem)?.Content?.ToString()??"نقدی";
             var paymentId=_service.RecordSupplierPayment(id,Long(SupplierPaymentAmount,"مبلغ پرداخت"),method,SupplierPaymentReference.Text,SupplierCheckDueDate.Text,SupplierCheckImagePath.Text,null,_supplierPaymentOperationKey);
-            StatusText.Text=$"پرداخت تأمین‌کننده با شناسه {paymentId} ثبت شد."; SupplierPaymentAmount.Clear(); SupplierPaymentReference.Clear(); SupplierCheckDueDate.Clear(); SupplierCheckImagePath.Clear(); _supplierPaymentOperationKey=Guid.NewGuid().ToString("N"); SupplierBalanceText.Text=$"مانده بدهی: {_service.SupplierBalance(id):N0} تومان";SaveRecovery();
+            StatusText.Text=$"پرداخت تأمین‌کننده با شناسه {paymentId} ثبت شد.";
+            _restoring=true;
+            try
+            {
+                _supplierPaymentOperationKey=Guid.NewGuid().ToString("N");
+                SupplierPaymentAmount.Clear(); SupplierPaymentReference.Clear(); SupplierCheckDueDate.Clear(); SupplierCheckImagePath.Clear();
+            }
+            finally { _restoring=false; }
+            SupplierBalanceText.Text=$"مانده بدهی: {_service.SupplierBalance(id):N0} تومان";
+            SaveRecovery();
         }
         catch(Exception ex){MessageBox.Show(ex.Message,"پرداخت تأمین‌کننده",MessageBoxButton.OK,MessageBoxImage.Warning);}
     }
     private void Stocktake_Click(object sender,RoutedEventArgs e)
     {
-        try { if(_selected is null) throw new InvalidOperationException("ابتدا تنوع کالا را انتخاب کنید."); var id=_service.RecordStocktake(_selected.VariantId,Int(CountedQuantity,"موجودی شمارش‌شده"),StocktakeNote.Text,_stocktakeOperationKey); StatusText.Text=$"انبارگردانی با شناسه {id} ثبت شد."; CountedQuantity.Clear(); StocktakeNote.Clear(); _stocktakeOperationKey=Guid.NewGuid().ToString("N"); RefreshRows(); SaveRecovery(); }
+        try { if(_selected is null) throw new InvalidOperationException("ابتدا تنوع کالا را انتخاب کنید."); var id=_service.RecordStocktake(_selected.VariantId,Int(CountedQuantity,"موجودی شمارش‌شده"),StocktakeNote.Text,_stocktakeOperationKey); StatusText.Text=$"انبارگردانی با شناسه {id} ثبت شد."; _restoring=true; try { _stocktakeOperationKey=Guid.NewGuid().ToString("N"); CountedQuantity.Clear(); StocktakeNote.Clear(); } finally { _restoring=false; } RefreshRows(); SaveRecovery(); }
         catch(Exception ex){MessageBox.Show(ex.Message,"انبارگردانی",MessageBoxButton.OK,MessageBoxImage.Warning);}
     }
     private void MoveDefective_Click(object sender,RoutedEventArgs e)
