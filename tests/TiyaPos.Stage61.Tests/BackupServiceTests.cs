@@ -381,6 +381,91 @@ public sealed class BackupServiceTests
         });
     }
 
+    [Fact]
+    public void Restore_rejects_valid_sqlite_file_without_tiya_schema_before_creating_emergency_backup()
+    {
+        WithDatabase((database, root) =>
+        {
+            var invalidPath = Path.Combine(root, "empty-valid-sqlite.db");
+            CreateSqliteFile(invalidPath, "CREATE TABLE unrelated(id INTEGER PRIMARY KEY);");
+            var originalName = ScalarText(database, "SELECT name FROM products ORDER BY id LIMIT 1");
+            var service = new BackupService(database);
+
+            Assert.Throws<InvalidDataException>(() => service.Restore(invalidPath, Manager()));
+
+            Assert.Equal(originalName, ScalarText(database, "SELECT name FROM products ORDER BY id LIMIT 1"));
+            Assert.False(Directory.Exists(service.DefaultBackupDirectory));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='backup.restore'"));
+        });
+    }
+
+    [Fact]
+    public void Restore_rejects_tiya_database_missing_required_core_table_before_emergency_backup()
+    {
+        WithDatabase((database, root) =>
+        {
+            var invalidPath = Path.Combine(root, "missing-core-table.db");
+            CreateSqliteFile(invalidPath, "CREATE TABLE products(id INTEGER PRIMARY KEY, name TEXT NOT NULL);");
+            var originalName = ScalarText(database, "SELECT name FROM products ORDER BY id LIMIT 1");
+            var service = new BackupService(database);
+
+            Assert.Throws<InvalidDataException>(() => service.Restore(invalidPath, Manager()));
+
+            Assert.Equal(originalName, ScalarText(database, "SELECT name FROM products ORDER BY id LIMIT 1"));
+            Assert.False(Directory.Exists(service.DefaultBackupDirectory));
+        });
+    }
+
+    [Fact]
+    public void Restore_rejects_backup_with_foreign_key_violations_before_creating_emergency_backup()
+    {
+        WithDatabase((database, root) =>
+        {
+            var backupPath = Path.Combine(root, "invalid-relations", "broken.db");
+            new BackupService(database).CreateBackup(backupPath, Manager());
+            ExecuteRaw(backupPath, "INSERT INTO variants(product_id,barcode,sale_price_toman,stock_quantity) VALUES(999999,'ORPHAN-VARIANT',100,1);");
+            var originalName = ScalarText(database, "SELECT name FROM products ORDER BY id LIMIT 1");
+            var service = new BackupService(database);
+
+            Assert.Throws<InvalidDataException>(() => service.Restore(backupPath, Manager()));
+
+            Assert.Equal(originalName, ScalarText(database, "SELECT name FROM products ORDER BY id LIMIT 1"));
+            Assert.False(Directory.Exists(service.DefaultBackupDirectory));
+        });
+    }
+
+    [Fact]
+    public void Create_backup_rejects_live_database_with_foreign_key_violations_without_publishing_files()
+    {
+        WithDatabase((database, root) =>
+        {
+            ExecuteRaw(database.DatabasePath, "INSERT INTO variants(product_id,barcode,sale_price_toman,stock_quantity) VALUES(999999,'ORPHAN-LIVE',100,1);");
+            var backupPath = Path.Combine(root, "invalid-live", "snapshot.db");
+
+            Assert.Throws<InvalidDataException>(() => new BackupService(database).CreateBackup(backupPath, Manager()));
+
+            Assert.False(File.Exists(backupPath));
+            Assert.False(File.Exists(backupPath + ".json"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action LIKE 'backup.%'"));
+        });
+    }
+
+    [Fact]
+    public void Create_backup_rejects_live_database_missing_required_core_table_without_publishing_files()
+    {
+        WithDatabase((database, root) =>
+        {
+            Execute(database, "DROP TABLE recovery_cache");
+            var backupPath = Path.Combine(root, "missing-live-table", "snapshot.db");
+
+            Assert.Throws<InvalidDataException>(() => new BackupService(database).CreateBackup(backupPath, Manager()));
+
+            Assert.False(File.Exists(backupPath));
+            Assert.False(File.Exists(backupPath + ".json"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action LIKE 'backup.%'"));
+        });
+    }
+
     private static UserSession Manager() => new(1, "manager", "Manager", "manager");
     private static UserSession Seller() => new(2, "seller", "Seller", "seller");
 
@@ -403,6 +488,36 @@ public sealed class BackupServiceTests
             SqliteConnection.ClearAllPools();
             if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
         }
+    }
+
+    private static void CreateSqliteFile(string path, string sql)
+    {
+        using var db = new SqliteConnection(new SqliteConnectionStringBuilder
+        {
+            DataSource = path,
+            Mode = SqliteOpenMode.ReadWriteCreate,
+            ForeignKeys = true,
+            Pooling = false
+        }.ToString());
+        db.Open();
+        using var cmd = db.CreateCommand();
+        cmd.CommandText = sql;
+        cmd.ExecuteNonQuery();
+    }
+
+    private static void ExecuteRaw(string path, string sql)
+    {
+        using var db = new SqliteConnection(new SqliteConnectionStringBuilder
+        {
+            DataSource = path,
+            Mode = SqliteOpenMode.ReadWrite,
+            ForeignKeys = false,
+            Pooling = false
+        }.ToString());
+        db.Open();
+        using var cmd = db.CreateCommand();
+        cmd.CommandText = sql;
+        cmd.ExecuteNonQuery();
     }
 
     private static string Integrity(string path)
