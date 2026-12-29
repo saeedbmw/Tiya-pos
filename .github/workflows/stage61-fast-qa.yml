@@ -1,0 +1,36 @@
+name: Stage61 Fast QA
+on:
+  pull_request:
+    branches:
+      - feature/stage61-credit-return-ledger
+    paths:
+      - 'src/**'
+      - 'tests/TiyaPos.Stage61.Tests/**'
+      - 'scripts/verify_stage61_fast.py'
+      - '.github/workflows/stage61-fast-qa.yml'
+  push:
+    branches:
+      - test/stage61-backup-restore-coverage
+    paths:
+      - 'src/**'
+      - 'tests/TiyaPos.Stage61.Tests/**'
+      - 'scripts/verify_stage61_fast.py'
+      - '.github/workflows/stage61-fast-qa.yml'
+permissions:
+  contents: read
+concurrency:
+  group: tiya-pos-stage61-fast-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  fast-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Validate fast QA script
+        run: python -m py_compile scripts/verify_stage61_fast.py
+      - name: Run Stage61 fast source-contract checks
+        run: python scripts/verify_stage61_fast.py
