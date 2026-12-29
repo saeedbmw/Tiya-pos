@@ -248,6 +248,27 @@ public sealed class InventoryServiceAuthorizationTests
     }
 
     [Fact]
+    public void Supplier_split_payment_rolls_back_cash_leg_when_check_leg_insert_fails()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+            var supplierId = service.AddSupplier("تأمین‌کننده برگشت اتمیک پرداخت", null, null);
+            service.ReceivePurchase(supplierId, "INV-SPLIT-PAY-ROLLBACK", [new PurchaseLineInput(1, 1, 10000)], null, "split-pay-rollback-setup");
+            Execute(database, "CREATE TRIGGER reject_split_check BEFORE INSERT ON supplier_payments WHEN NEW.method='چک' BEGIN SELECT RAISE(ABORT,'check leg insert failure'); END");
+
+            Assert.Throws<SqliteException>(() => service.RecordSupplierPaymentSplit(
+                supplierId, 10000, 90, "CHK-ROLLBACK", "1405/12/29", null, null, "supplier-split-rollback-stage61"));
+
+            Assert.Equal(10000L, service.SupplierBalance(supplierId));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM supplier_payments"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM supplier_ledger WHERE entry_type='payment'"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM supplier_payment_batches"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='supplier_payment_recorded'"));
+        });
+    }
+
+    [Fact]
     public void Supplier_split_payment_all_cash_needs_no_check_details_and_rejects_changed_replay()
     {
         WithDatabase((database, _, manager) =>
