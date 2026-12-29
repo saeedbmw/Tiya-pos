@@ -38,16 +38,16 @@ public sealed class AuthService
 
     public void CreateSeller(UserSession actor, string username, string displayName, string password)
     {
-        RequireManager(actor); ValidateCredentials(username, password);
         using var db = _database.OpenConnection(); using var tx = db.BeginTransaction();
+        RequireManager(actor, db, tx); ValidateCredentials(username, password);
         InsertUser(db, tx, username, displayName, password, "seller");
         Audit(db, tx, actor.Username, "seller_created", "app_user", username, "ایجاد حساب فروشنده"); tx.Commit();
     }
 
     public void ResetPassword(UserSession actor, string username, string newPassword)
     {
-        RequireManager(actor); ValidatePassword(newPassword);
         using var db = _database.OpenConnection(); using var tx = db.BeginTransaction();
+        RequireManager(actor, db, tx); ValidatePassword(newPassword);
         var hash = HashPassword(newPassword);
         using var cmd = db.CreateCommand(); cmd.Transaction = tx;
         cmd.CommandText = "UPDATE app_users SET password_hash=$h, failed_attempts=0, lock_until=NULL, password_changed_at=CURRENT_TIMESTAMP WHERE username=$u AND is_active=1";
@@ -78,11 +78,11 @@ public sealed class AuthService
 
     public void SetUserActive(UserSession actor, string username, bool active)
     {
-        RequireManager(actor);
-        if (string.Equals(actor.Username, username, StringComparison.OrdinalIgnoreCase) && !active)
-            throw new InvalidOperationException("مدیر نمی‌تواند حسابی را که با آن وارد شده غیرفعال کند.");
         using var db = _database.OpenConnection();
         using var tx = db.BeginTransaction();
+        RequireManager(actor, db, tx);
+        if (string.Equals(actor.Username, username, StringComparison.OrdinalIgnoreCase) && !active)
+            throw new InvalidOperationException("مدیر نمی‌تواند حسابی را که با آن وارد شده غیرفعال کند.");
         using var target = db.CreateCommand();
         target.Transaction = tx;
         target.CommandText = "SELECT role,is_active FROM app_users WHERE username=$u COLLATE NOCASE";
@@ -136,9 +136,12 @@ public sealed class AuthService
 
     public IReadOnlyList<(string Username,string DisplayName,string Role,bool Active)> ListUsers(UserSession actor)
     {
-        RequireManager(actor); var rows=new List<(string,string,string,bool)>(); using var db=_database.OpenConnection(); using var cmd=db.CreateCommand();
+        var rows=new List<(string,string,string,bool)>(); using var db=_database.OpenConnection(); using var tx=db.BeginTransaction();
+        RequireManager(actor, db, tx);
+        using var cmd=db.CreateCommand(); cmd.Transaction=tx;
         cmd.CommandText="SELECT username,display_name,role,is_active FROM app_users ORDER BY role,username";
-        using var r=cmd.ExecuteReader(); while(r.Read()) rows.Add((r.GetString(0),r.GetString(1),r.GetString(2),r.GetInt32(3)==1)); return rows;
+        using (var r=cmd.ExecuteReader()) while(r.Read()) rows.Add((r.GetString(0),r.GetString(1),r.GetString(2),r.GetInt32(3)==1));
+        tx.Commit(); return rows;
     }
 
     private static void InsertUser(SqliteConnection db, SqliteTransaction tx, string username,string displayName,string password,string role)
@@ -148,13 +151,13 @@ public sealed class AuthService
     }
     private static void Audit(SqliteConnection db,SqliteTransaction tx,string actor,string action,string entity,string? id,string details)
     { using var cmd=db.CreateCommand();cmd.Transaction=tx;cmd.CommandText="INSERT INTO audit_log(actor,action,entity_type,entity_id,details_json) VALUES($a,$x,$e,$i,$d)";cmd.Parameters.AddWithValue("$a",actor);cmd.Parameters.AddWithValue("$x",action);cmd.Parameters.AddWithValue("$e",entity);cmd.Parameters.AddWithValue("$i",(object?)id??DBNull.Value);cmd.Parameters.AddWithValue("$d",details);cmd.ExecuteNonQuery(); }
-    private void RequireManager(UserSession actor)
+    private static void RequireManager(UserSession actor, SqliteConnection db, SqliteTransaction tx)
     {
         if (actor is null || !actor.IsManager)
             throw new UnauthorizedAccessException("این عملیات فقط برای مدیر مجاز است.");
 
-        using var db = _database.OpenConnection();
         using var cmd = db.CreateCommand();
+        cmd.Transaction = tx;
         cmd.CommandText = "SELECT username,role,is_active FROM app_users WHERE id=$id";
         cmd.Parameters.AddWithValue("$id", actor.UserId);
         using var reader = cmd.ExecuteReader();
