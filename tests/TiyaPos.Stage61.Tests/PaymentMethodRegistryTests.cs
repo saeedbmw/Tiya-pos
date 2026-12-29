@@ -17,6 +17,7 @@ public sealed class PaymentMethodRegistryTests
             Assert.Collection(methods,
                 x => { Assert.Equal("cash", x.MethodId); Assert.Equal("نقدی", x.Title); Assert.Equal("cash", x.MethodGroup); },
                 x => { Assert.Equal("card", x.MethodId); Assert.Equal("کارتخوان", x.Title); Assert.Equal("card", x.MethodGroup); },
+                x => { Assert.Equal("card_transfer", x.MethodId); Assert.Equal("کارت‌به‌کارت", x.Title); Assert.Equal("card", x.MethodGroup); },
                 x => { Assert.Equal("store_credit", x.MethodId); Assert.Equal("نسیه", x.Title); Assert.Equal("store_credit", x.MethodGroup); });
         });
     }
@@ -31,7 +32,7 @@ public sealed class PaymentMethodRegistryTests
                 service.AddProviderCreditMethod(name, ManagerSession(database));
             var providers = service.GetAll().Where(x => x.MethodGroup == "provider_credit").ToArray();
             Assert.Equal(4, providers.Length);
-            Assert.Equal(7, service.GetActive().Count);
+            Assert.Equal(8, service.GetActive().Count);
             Assert.All(providers, x => Assert.StartsWith("provider-credit:", x.MethodId));
         });
     }
@@ -83,6 +84,7 @@ public sealed class PaymentMethodRegistryTests
         {
             var service = new PaymentMethodService(database);
             service.SetActive("card", false, ManagerSession(database));
+            service.SetActive("card_transfer", false, ManagerSession(database));
             service.SetActive("store_credit", false, ManagerSession(database));
             Assert.Throws<InvalidOperationException>(() => service.SetActive("cash", false, ManagerSession(database)));
             Assert.Single(service.GetActive());
