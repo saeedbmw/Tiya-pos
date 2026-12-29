@@ -8,14 +8,6 @@ on:
       - 'tests/TiyaPos.Stage61.Tests/**'
       - 'scripts/verify_stage61_fast.py'
       - '.github/workflows/stage61-fast-qa.yml'
-  push:
-    branches:
-      - test/stage61-backup-restore-coverage
-    paths:
-      - 'src/**'
-      - 'tests/TiyaPos.Stage61.Tests/**'
-      - 'scripts/verify_stage61_fast.py'
-      - '.github/workflows/stage61-fast-qa.yml'
 permissions:
   contents: read
 concurrency:
