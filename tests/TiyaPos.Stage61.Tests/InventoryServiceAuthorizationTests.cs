@@ -2567,7 +2567,7 @@ public sealed class InventoryServiceAuthorizationTests
             Assert.Single(outcomes, outcome => outcome.Succeeded);
             Assert.Single(outcomes, outcome => outcome.Error is InvalidOperationException);
             Assert.DoesNotContain(outcomes, outcome => outcome.Error is TimeoutException);
-            var winningCount = Assert.Single(outcomes.Where(outcome => outcome.Succeeded)).Count;
+            var winningCount = Assert.Single(outcomes, outcome => outcome.Succeeded).Count;
             Assert.Equal(winningCount, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1"));
             Assert.Equal(1L, Scalar(database, $"SELECT COUNT(*) FROM stocktake_sessions WHERE operation_key='{key}'"));
             Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM stocktake_lines"));
@@ -2715,6 +2715,119 @@ public sealed class InventoryServiceAuthorizationTests
             Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM defective_movements WHERE movement_type='disposed'"));
             Assert.Equal(4L, Scalar(database, "SELECT SUM(quantity) FROM defective_movements WHERE movement_type='disposed'"));
             Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='defective_disposed'"));
+        });
+    }
+
+
+    [Fact]
+    public void Concurrent_adjust_stock_retries_with_same_operation_key_and_payload_commit_once()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+            var stockBefore = Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1");
+            const int delta = 2;
+            const string key = "stage61-concurrent-adjust-stock-same-key";
+            using var gate = new Barrier(2);
+
+            var attempts = Enumerable.Range(0, 2).Select(_ => Task.Run(() =>
+            {
+                if (!gate.SignalAndWait(TimeSpan.FromSeconds(15)))
+                    return (Succeeded: false, Error: (Exception?)new TimeoutException("Stock adjustment retry start gate timed out."));
+                try
+                {
+                    service.AdjustStock(1, delta, "اصلاح هم‌زمان با کلید یکسان", key);
+                    return (Succeeded: true, Error: (Exception?)null);
+                }
+                catch (Exception error) { return (Succeeded: false, Error: error); }
+            })).ToArray();
+
+            var outcomes = Task.WhenAll(attempts).GetAwaiter().GetResult();
+            Assert.All(outcomes, outcome => Assert.Null(outcome.Error));
+            Assert.All(outcomes, outcome => Assert.True(outcome.Succeeded));
+            Assert.Equal(stockBefore + delta, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1"));
+            Assert.Equal(1L, Scalar(database, $"SELECT COUNT(*) FROM stock_adjustments WHERE operation_key='{key}'"));
+            Assert.Equal(delta, Scalar(database, "SELECT COALESCE(SUM(quantity_delta),0) FROM stock_adjustments"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE movement_type='adjustment'"));
+            Assert.Equal(delta, Scalar(database, "SELECT COALESCE(SUM(quantity_delta),0) FROM stock_movements WHERE movement_type='adjustment'"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='stock_adjusted'"));
+        });
+    }
+
+    [Fact]
+    public void Concurrent_adjust_stock_reusing_key_with_different_payloads_allows_only_one_and_rejects_other_without_side_effects()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+            var stockBefore = Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1");
+            var deltas = new[] { 1, 3 };
+            const string key = "stage61-concurrent-adjust-stock-conflicting-key";
+            using var gate = new Barrier(2);
+
+            var attempts = deltas.Select(delta => Task.Run(() =>
+            {
+                if (!gate.SignalAndWait(TimeSpan.FromSeconds(15)))
+                    return (Delta: delta, Succeeded: false, Error: (Exception?)new TimeoutException("Conflicting stock adjustment start gate timed out."));
+                try
+                {
+                    service.AdjustStock(1, delta, "اصلاح با کلید مشترک", key);
+                    return (Delta: delta, Succeeded: true, Error: (Exception?)null);
+                }
+                catch (Exception error) { return (Delta: delta, Succeeded: false, Error: error); }
+            })).ToArray();
+
+            var outcomes = Task.WhenAll(attempts).GetAwaiter().GetResult();
+            Assert.Single(outcomes, outcome => outcome.Succeeded);
+            Assert.Single(outcomes, outcome => outcome.Error is InvalidOperationException);
+            Assert.DoesNotContain(outcomes, outcome => outcome.Error is TimeoutException);
+            var winningDelta = Assert.Single(outcomes, outcome => outcome.Succeeded).Delta;
+            Assert.Equal(stockBefore + winningDelta, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1"));
+            Assert.Equal(1L, Scalar(database, $"SELECT COUNT(*) FROM stock_adjustments WHERE operation_key='{key}'"));
+            Assert.Equal(winningDelta, Scalar(database, "SELECT COALESCE(SUM(quantity_delta),0) FROM stock_adjustments"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE movement_type='adjustment'"));
+            Assert.Equal(winningDelta, Scalar(database, "SELECT COALESCE(SUM(quantity_delta),0) FROM stock_movements WHERE movement_type='adjustment'"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='stock_adjusted'"));
+        });
+    }
+
+    [Fact]
+    public void Concurrent_independent_stock_adjustments_reconcile_mixed_increases_and_decreases()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+            var stockBefore = Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1");
+            var requests = new[]
+            {
+                (Delta: 3, Key: "stage61-concurrent-adjust-mixed-increase"),
+                (Delta: -2, Key: "stage61-concurrent-adjust-mixed-decrease")
+            };
+            using var gate = new Barrier(2);
+
+            var attempts = requests.Select(request => Task.Run(() =>
+            {
+                if (!gate.SignalAndWait(TimeSpan.FromSeconds(15)))
+                    return (Succeeded: false, Error: (Exception?)new TimeoutException("Mixed stock adjustment start gate timed out."));
+                try
+                {
+                    service.AdjustStock(1, request.Delta, "افزایش و کاهش هم‌زمان", request.Key);
+                    return (Succeeded: true, Error: (Exception?)null);
+                }
+                catch (Exception error) { return (Succeeded: false, Error: error); }
+            })).ToArray();
+
+            var outcomes = Task.WhenAll(attempts).GetAwaiter().GetResult();
+            Assert.All(outcomes, outcome => Assert.Null(outcome.Error));
+            Assert.All(outcomes, outcome => Assert.True(outcome.Succeeded));
+            Assert.Equal(stockBefore + 1, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1"));
+            Assert.Equal(2L, Scalar(database, "SELECT COUNT(*) FROM stock_adjustments"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM stock_adjustments WHERE quantity_delta=3"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM stock_adjustments WHERE quantity_delta=-2"));
+            Assert.Equal(1L, Scalar(database, "SELECT COALESCE(SUM(quantity_delta),0) FROM stock_adjustments"));
+            Assert.Equal(2L, Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE movement_type='adjustment'"));
+            Assert.Equal(1L, Scalar(database, "SELECT COALESCE(SUM(quantity_delta),0) FROM stock_movements WHERE movement_type='adjustment'"));
+            Assert.Equal(2L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='stock_adjusted'"));
         });
     }
 
