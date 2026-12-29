@@ -182,6 +182,7 @@ public sealed class BackupService(PosDatabase database)
     {
         try
         {
+            if (!IsValidManifest(path)) return false;
             using var connection = new SqliteConnection(new SqliteConnectionStringBuilder
             {
                 DataSource = path,
@@ -196,6 +197,31 @@ public sealed class BackupService(PosDatabase database)
         {
             return false;
         }
+    }
+
+    private static bool IsValidManifest(string databasePath)
+    {
+        var manifestPath = databasePath + ".json";
+        if (!File.Exists(manifestPath)) return false;
+
+        using var manifest = JsonDocument.Parse(File.ReadAllText(manifestPath));
+        var root = manifest.RootElement;
+        return root.ValueKind == JsonValueKind.Object
+            && root.TryGetProperty("product", out var product)
+            && product.ValueKind == JsonValueKind.String
+            && product.GetString() == "TIYA POS"
+            && root.TryGetProperty("formatVersion", out var version)
+            && version.ValueKind == JsonValueKind.Number
+            && version.TryGetInt32(out var formatVersion)
+            && formatVersion == 1
+            && root.TryGetProperty("databaseFile", out var fileName)
+            && fileName.ValueKind == JsonValueKind.String
+            && string.Equals(fileName.GetString(), Path.GetFileName(databasePath), StringComparison.Ordinal)
+            && root.TryGetProperty("createdAtUtc", out var createdAt)
+            && createdAt.ValueKind == JsonValueKind.String
+            && DateTime.TryParse(createdAt.GetString(), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out _)
+            && root.TryGetProperty("automatic", out var automatic)
+            && (automatic.ValueKind == JsonValueKind.True || automatic.ValueKind == JsonValueKind.False);
     }
 
     private static bool IsAutomaticBackup(string backupPath)
