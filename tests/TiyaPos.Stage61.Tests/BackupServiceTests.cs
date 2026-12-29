@@ -92,7 +92,6 @@ public sealed class BackupServiceTests
             var backupPath = Path.Combine(root, "external", "known-good.db");
             var service = new BackupService(database);
             service.CreateBackup(backupPath, Manager());
-            var originalName = ScalarText(database, "SELECT name FROM products ORDER BY id LIMIT 1");
             Execute(database, "UPDATE products SET name='SELLER-MUST-NOT-RESTORE' WHERE id=(SELECT MIN(id) FROM products)");
 
             Assert.Throws<UnauthorizedAccessException>(() => service.Restore(backupPath, Seller()));
