@@ -5,6 +5,16 @@ namespace TiyaPos.Services;
 
 public sealed class SalesService(PosDatabase database)
 {
+    public string? FindCommittedInvoiceByOperationKey(string? operationKey)
+    {
+        if (string.IsNullOrWhiteSpace(operationKey) || operationKey.Length > 128) return null;
+        using var db = database.OpenConnection();
+        using var cmd = db.CreateCommand();
+        cmd.CommandText = "SELECT invoice_number FROM sales WHERE operation_key=$key LIMIT 1";
+        cmd.Parameters.AddWithValue("$key", operationKey);
+        return Convert.ToString(cmd.ExecuteScalar());
+    }
+
     public string CommitSale(IReadOnlyCollection<CartLine> lines, long discountToman, string paymentMethod, long receivedToman, string operationKey)
         => CommitSale(lines, discountToman, [new TiyaPos.PaymentAllocation(paymentMethod, receivedToman)], operationKey);
 

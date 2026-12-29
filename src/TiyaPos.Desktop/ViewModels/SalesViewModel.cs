@@ -208,7 +208,7 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
     }
 
     internal sealed record RecoveryLine(long VariantId, int Quantity);
-    internal sealed record SalesRecoveryPayload(List<RecoveryLine> Lines, long DiscountToman, string? OperationKey = null);
+    internal sealed record SalesRecoveryPayload(List<RecoveryLine> Lines, long DiscountToman, string? OperationKey = null, long? CustomerId = null);
 
     internal static string ResolveRecoveryOperationKey(string? operationKey) =>
         !string.IsNullOrWhiteSpace(operationKey) && operationKey.Length <= 128
@@ -221,7 +221,7 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
         try
         {
             if (Cart.Count == 0) { _recovery.Clear(_recoveryKey); return; }
-            var payload = new SalesRecoveryPayload(Cart.Select(x => new RecoveryLine(x.Variant.Id, x.Quantity)).ToList(), Discount, _operationKey);
+            var payload = new SalesRecoveryPayload(Cart.Select(x => new RecoveryLine(x.Variant.Id, x.Quantity)).ToList(), Discount, _operationKey, SelectedCustomer?.Id);
             _recovery.Save(_recoveryKey, "sales-cart", payload);
         }
         catch (Exception ex) { Status = "ذخیره موقت عملیات ناموفق بود: " + ex.Message; }
@@ -235,10 +235,20 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
         {
             var payload = _recovery.Deserialize<SalesRecoveryPayload>(snapshot);
             if (payload is null || payload.Lines.Count == 0) { _recovery.Clear(_recoveryKey); _operationKey = ResolveRecoveryOperationKey(null); return; }
+            var committedInvoice = _sales.FindCommittedInvoiceByOperationKey(payload.OperationKey);
+            if (committedInvoice is not null)
+            {
+                _recovery.Clear(_recoveryKey);
+                _operationKey = ResolveRecoveryOperationKey(null);
+                Status = $"فاکتور {committedInvoice} در اجرای قبلی ثبت شده است؛ از ثبت مجدد آن جلوگیری شد.";
+                MessageBox.Show(Status, "بازیابی فروش", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
             var answer = MessageBox.Show("یک سبد فروش نیمه‌تمام از اجرای قبلی پیدا شد. آیا بازیابی شود؟", "بازیابی عملیات نیمه‌تمام", MessageBoxButton.YesNo, MessageBoxImage.Question);
             if (answer != MessageBoxResult.Yes) { _recovery.Clear(_recoveryKey); _operationKey = ResolveRecoveryOperationKey(null); return; }
             _operationKey = ResolveRecoveryOperationKey(payload.OperationKey);
             _restoringRecovery = true;
+            SelectedCustomer = payload.CustomerId is long customerId ? _customerService.GetById(customerId) : null;
             using var db = _database.OpenConnection();
             foreach (var line in payload.Lines)
             {

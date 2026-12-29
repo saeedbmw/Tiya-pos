@@ -7,6 +7,25 @@ public sealed record CustomerLedgerEntry(long Id, string EntryType, long AmountT
 
 public sealed class CustomerService(PosDatabase database)
 {
+    public CustomerRecord? GetById(long customerId)
+    {
+        if (customerId <= 0) return null;
+        using var db = database.OpenConnection();
+        using var cmd = db.CreateCommand();
+        cmd.CommandText = """
+            SELECT c.id,c.mobile,c.full_name,c.note,
+              COALESCE((SELECT SUM(CASE WHEN entry_type='debt' THEN amount_toman WHEN entry_type='payment' THEN -amount_toman ELSE 0 END) FROM customer_ledger l WHERE l.customer_id=c.id),0),
+              c.deposit_balance_toman
+            FROM customers c WHERE c.id=$id AND c.is_active=1
+            """;
+        cmd.Parameters.AddWithValue("$id", customerId);
+        using var r = cmd.ExecuteReader();
+        return r.Read()
+            ? new CustomerRecord(r.GetInt64(0), r.GetString(1), r.GetString(2),
+                r.IsDBNull(3) ? null : r.GetString(3), r.GetInt64(4), r.GetInt64(5))
+            : null;
+    }
+
     public IReadOnlyList<CustomerRecord> Search(string query = "")
     {
         using var db = database.OpenConnection(); using var cmd = db.CreateCommand();

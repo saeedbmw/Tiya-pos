@@ -12,22 +12,43 @@ public sealed class Stage61DatabaseIntegrationTests
     public void Sales_recovery_payload_preserves_operation_key_and_legacy_payload_gets_a_fresh_key()
     {
         const string operationKey = "stage61-recovery-operation-key-001";
+        const long customerId = 987;
         var payload = new TiyaPos.ViewModels.SalesViewModel.SalesRecoveryPayload(
-            [new TiyaPos.ViewModels.SalesViewModel.RecoveryLine(42, 2)], 150, operationKey);
+            [new TiyaPos.ViewModels.SalesViewModel.RecoveryLine(42, 2)], 150, operationKey, customerId);
         var json = System.Text.Json.JsonSerializer.Serialize(payload);
         var restored = System.Text.Json.JsonSerializer.Deserialize<TiyaPos.ViewModels.SalesViewModel.SalesRecoveryPayload>(json);
 
         Assert.NotNull(restored);
         Assert.Equal(operationKey, restored.OperationKey);
+        Assert.Equal(customerId, restored.CustomerId);
         Assert.Equal(operationKey, TiyaPos.ViewModels.SalesViewModel.ResolveRecoveryOperationKey(restored.OperationKey));
 
         var legacy = System.Text.Json.JsonSerializer.Deserialize<TiyaPos.ViewModels.SalesViewModel.SalesRecoveryPayload>(
             "{\"Lines\":[{\"VariantId\":42,\"Quantity\":2}],\"DiscountToman\":150}");
         Assert.NotNull(legacy);
         Assert.Null(legacy.OperationKey);
+        Assert.Null(legacy.CustomerId);
         var generated = TiyaPos.ViewModels.SalesViewModel.ResolveRecoveryOperationKey(legacy.OperationKey);
         Assert.Equal(32, generated.Length);
         Assert.NotEqual(operationKey, generated);
+    }
+
+    [Fact]
+    public void Customer_lookup_by_id_returns_active_record_and_excludes_deactivated_customers()
+    {
+        WithDatabase(database =>
+        {
+            var (_, customerId, _) = CreateContext(database);
+            var customers = new CustomerService(database);
+            var customer = customers.GetById(customerId);
+            Assert.NotNull(customer);
+            Assert.Equal(customerId, customer.Id);
+            Assert.Equal("QA Stage61 Customer", customer.FullName);
+
+            Execute(database, $"UPDATE customers SET is_active=0 WHERE id={customerId};");
+            Assert.Null(customers.GetById(customerId));
+            Assert.Null(customers.GetById(-1));
+        });
     }
 
     [Fact]
@@ -3514,6 +3535,8 @@ public sealed class Stage61DatabaseIntegrationTests
             var replay = sales.CommitSale(lines, 0, payments, operationKey, customerId, shiftId, "qa-stage61");
 
             Assert.Equal(invoice, replay);
+            Assert.Equal(invoice, sales.FindCommittedInvoiceByOperationKey(operationKey));
+            Assert.Null(sales.FindCommittedInvoiceByOperationKey("stage61-missing-operation"));
             Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM sales WHERE operation_key='stage61-replay-after-stock-depletion';"));
             Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM sale_lines WHERE sale_id=(SELECT id FROM sales WHERE operation_key='stage61-replay-after-stock-depletion');"));
             Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE reference_type='sale' AND reference_id=(SELECT id FROM sales WHERE operation_key='stage61-replay-after-stock-depletion');"));
