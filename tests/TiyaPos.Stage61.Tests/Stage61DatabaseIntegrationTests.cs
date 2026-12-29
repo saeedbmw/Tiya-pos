@@ -4458,4 +4458,126 @@ public sealed class Stage61DatabaseIntegrationTests
         });
     }
 
+
+
+    [Fact]
+    public void Legacy_payment_rows_without_method_ids_keep_cash_card_and_transfer_breakdown_distinct()
+    {
+        WithDatabase(database =>
+        {
+            var (_, customerId, shiftId) = CreateContext(database);
+            var seller = LoadSession(database, "qa-stage61");
+            var manager = LoadSession(database, "qa-manager");
+            var variant = LoadVariant(database, 1);
+            var sales = new SalesService(database);
+
+            sales.CommitSale([new CartLine { Variant = variant }], 0,
+                [new PaymentAllocation("نقدی", variant.SalePriceToman, "cash")],
+                "stage61-legacy-report-cash", customerId, shiftId, seller.Username);
+            sales.CommitSale([new CartLine { Variant = variant }], 0,
+                [new PaymentAllocation("کارتخوان", variant.SalePriceToman, "card")],
+                "stage61-legacy-report-card", customerId, shiftId, seller.Username);
+            sales.CommitSale([new CartLine { Variant = variant }], 0,
+                [new PaymentAllocation("کارت‌به‌کارت", variant.SalePriceToman, "card_transfer")],
+                "stage61-legacy-report-transfer", customerId, shiftId, seller.Username);
+
+            Execute(database, """
+                UPDATE sale_payments SET method_id=NULL
+                WHERE sale_id IN (
+                    SELECT id FROM sales WHERE operation_key IN (
+                        'stage61-legacy-report-cash',
+                        'stage61-legacy-report-card',
+                        'stage61-legacy-report-transfer'
+                    )
+                );
+                """);
+
+            var today = DateOnly.FromDateTime(DateTime.UtcNow);
+            var reports = new ReportsService(database);
+            var summary = reports.GetSummary(today, today, manager);
+            Assert.Equal(variant.SalePriceToman, summary.Cash);
+            Assert.Equal(variant.SalePriceToman, summary.Card);
+
+            var breakdown = reports.GetPaymentBreakdown(today, today, manager);
+            Assert.Equal(3, breakdown.Count);
+            Assert.Contains(breakdown, row => row.MethodId == "legacy:نقدی"
+                && row.MethodGroup == "cash" && row.Amount == variant.SalePriceToman);
+            Assert.Contains(breakdown, row => row.MethodId == "legacy:کارتخوان"
+                && row.MethodGroup == "card" && row.Amount == variant.SalePriceToman);
+            Assert.Contains(breakdown, row => row.MethodId == "legacy:کارت‌به‌کارت"
+                && row.MethodGroup == "other" && row.Amount == variant.SalePriceToman);
+        });
+    }
+
+    [Fact]
+    public void Card_transfer_report_matches_legacy_rows_but_does_not_override_a_stable_payment_method_id()
+    {
+        WithDatabase(database =>
+        {
+            var (_, customerId, shiftId) = CreateContext(database);
+            var seller = LoadSession(database, "qa-stage61");
+            var manager = LoadSession(database, "qa-manager");
+            var variant = LoadVariant(database, 1);
+            var sales = new SalesService(database);
+
+            var legacyTransfer = sales.CommitSale([new CartLine { Variant = variant }], 0,
+                [new PaymentAllocation("کارت‌به‌کارت", variant.SalePriceToman, "card_transfer")],
+                "stage61-legacy-transfer-report", customerId, shiftId, seller.Username);
+            sales.CommitSale([new CartLine { Variant = variant }], 0,
+                [new PaymentAllocation("کارتخوان", variant.SalePriceToman, "cash")],
+                "stage61-stable-cash-with-conflicting-legacy-title", customerId, shiftId, seller.Username);
+
+            Execute(database, """
+                UPDATE sale_payments SET method_id=NULL,method='کارت‌به‌کارت'
+                WHERE sale_id=(SELECT id FROM sales WHERE operation_key='stage61-legacy-transfer-report');
+                UPDATE sale_payments SET method='کارت‌به‌کارت'
+                WHERE sale_id=(SELECT id FROM sales WHERE operation_key='stage61-stable-cash-with-conflicting-legacy-title');
+                """);
+
+            var today = DateOnly.FromDateTime(DateTime.UtcNow);
+            var rows = new ReportsService(database).GetCardTransferSales(today, today, manager);
+            var row = Assert.Single(rows);
+            Assert.Equal(legacyTransfer, row.InvoiceNumber);
+            Assert.Equal(variant.SalePriceToman, row.AmountToman);
+        });
+    }
+
+    [Fact]
+    public void Cancelled_legacy_card_transfer_is_excluded_while_active_legacy_transfer_remains_reported()
+    {
+        WithDatabase(database =>
+        {
+            var (_, customerId, shiftId) = CreateContext(database);
+            var seller = LoadSession(database, "qa-stage61");
+            var manager = LoadSession(database, "qa-manager");
+            var variant = LoadVariant(database, 1);
+            var sales = new SalesService(database);
+
+            var cancelledInvoice = sales.CommitSale([new CartLine { Variant = variant }], 0,
+                [new PaymentAllocation("کارت‌به‌کارت", variant.SalePriceToman, "card_transfer")],
+                "stage61-cancelled-legacy-transfer", customerId, shiftId, seller.Username);
+            var activeInvoice = sales.CommitSale([new CartLine { Variant = variant }], 0,
+                [new PaymentAllocation("کارت‌به‌کارت", variant.SalePriceToman, "card_transfer")],
+                "stage61-active-legacy-transfer", customerId, shiftId, seller.Username);
+
+            Execute(database, """
+                UPDATE sale_payments SET method_id=NULL
+                WHERE sale_id IN (
+                    SELECT id FROM sales WHERE operation_key IN (
+                        'stage61-cancelled-legacy-transfer',
+                        'stage61-active-legacy-transfer'
+                    )
+                );
+                """);
+            Assert.Equal(cancelledInvoice, sales.CancelInvoice(
+                cancelledInvoice, seller, "آزمون سازگاری گزارش کارت‌به‌کارت قدیمی"));
+
+            var today = DateOnly.FromDateTime(DateTime.UtcNow);
+            var rows = new ReportsService(database).GetCardTransferSales(today, today, manager);
+            var row = Assert.Single(rows);
+            Assert.Equal(activeInvoice, row.InvoiceNumber);
+            Assert.Equal(variant.SalePriceToman, row.AmountToman);
+        });
+    }
+
 }

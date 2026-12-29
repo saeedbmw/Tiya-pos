@@ -153,7 +153,7 @@ public sealed class ReportsService(PosDatabase database)
         cmd.CommandText = """
             SELECT s.invoice_number,s.created_at,s.created_by,p.amount_toman,p.status
             FROM sale_payments p JOIN sales s ON s.id=p.sale_id
-            WHERE s.cancelled_at IS NULL AND (p.method_id='card_transfer' OR p.method='کارت‌به‌کارت')
+            WHERE s.cancelled_at IS NULL AND (p.method_id='card_transfer' OR (p.method_id IS NULL AND p.method='کارت‌به‌کارت'))
               AND date(s.created_at)>=date($from) AND date(s.created_at)<date($to,'+1 day')
             ORDER BY s.created_at DESC,s.id DESC,p.id
             """;
