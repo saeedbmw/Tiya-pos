@@ -4080,6 +4080,17 @@ public sealed class Stage61DatabaseIntegrationTests
         }
         finally
         {
+            // Microsoft.Data.Sqlite pools connections by connection string. Clear this
+            // database's idle pooled handle before deleting the temporary database files.
+            var poolConnectionString = new SqliteConnectionStringBuilder
+            {
+                DataSource = path,
+                ForeignKeys = true,
+                Mode = SqliteOpenMode.ReadWriteCreate
+            }.ToString();
+            using (var poolConnection = new SqliteConnection(poolConnectionString))
+                SqliteConnection.ClearPool(poolConnection);
+
             foreach (var suffix in new[] { "", "-wal", "-shm" })
             {
                 var candidate = path + suffix;
