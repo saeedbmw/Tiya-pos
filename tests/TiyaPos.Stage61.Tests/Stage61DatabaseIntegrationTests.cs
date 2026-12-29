@@ -4614,6 +4614,111 @@ public sealed class Stage61DatabaseIntegrationTests
 
 
     [Fact]
+    public void Payment_allocation_contract_contains_no_cardholder_or_card_number_field()
+    {
+        var propertyNames = typeof(PaymentAllocation).GetProperties()
+            .Select(property => property.Name)
+            .OrderBy(name => name, StringComparer.Ordinal)
+            .ToArray();
+
+        Assert.Equal(new[] { "AmountToman", "Method", "MethodId" }, propertyNames);
+    }
+
+    [Fact]
+    public void Payment_dialog_has_no_card_number_input_control_or_backing_field()
+    {
+        var memberNames = typeof(PaymentWindow)
+            .GetFields(System.Reflection.BindingFlags.Instance |
+                       System.Reflection.BindingFlags.Public |
+                       System.Reflection.BindingFlags.NonPublic)
+            .Select(field => field.Name)
+            .Concat(typeof(PaymentWindow).GetProperties().Select(property => property.Name))
+            .ToArray();
+
+        Assert.DoesNotContain(memberNames, name =>
+            name.Contains("cardnumber", StringComparison.OrdinalIgnoreCase) ||
+            name.Contains("card_number", StringComparison.OrdinalIgnoreCase) ||
+            name.Contains("شمارهکارت", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public void Sales_payment_and_cancellation_schema_has_no_dedicated_card_number_column()
+    {
+        WithDatabase(database =>
+        {
+            using var connection = database.OpenConnection();
+            foreach (var table in new[] { "sales", "sale_payments", "audit_log" })
+            {
+                using var command = connection.CreateCommand();
+                command.CommandText = "PRAGMA table_info(" + table + ")";
+                using var reader = command.ExecuteReader();
+                var columns = new List<string>();
+                while (reader.Read()) columns.Add(reader.GetString(1));
+
+                Assert.DoesNotContain(columns, name =>
+                    name.Contains("card", StringComparison.OrdinalIgnoreCase) ||
+                    name.Contains("pan", StringComparison.OrdinalIgnoreCase) ||
+                    name.Contains("شمارهکارت", StringComparison.OrdinalIgnoreCase));
+            }
+        });
+    }
+
+    [Fact]
+    public void New_card_transfer_sale_does_not_persist_payment_reference_or_card_details()
+    {
+        WithDatabase(database =>
+        {
+            var (_, customerId, shiftId) = CreateContext(database);
+            var seller = LoadSession(database, "qa-stage61");
+            var variant = LoadVariant(database, 1);
+            var invoice = new SalesService(database).CommitSale(
+                [new CartLine { Variant = variant }], 0,
+                [new PaymentAllocation("کارت‌به‌کارت", variant.SalePriceToman, "card_transfer")],
+                "stage61-card-transfer-no-reference", customerId, shiftId, seller.Username);
+
+            Assert.Equal(1L, Scalar(database,
+                "SELECT COUNT(*) FROM sale_payments WHERE sale_id=(SELECT id FROM sales WHERE invoice_number='" +
+                invoice + "') AND reference IS NULL;"));
+            var details = ScalarText(database,
+                "SELECT details_json FROM audit_log WHERE action='sale.created' AND entity_id=(SELECT id FROM sales WHERE invoice_number='" +
+                invoice + "')");
+            Assert.DoesNotContain("reference", details, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("cardnumber", details, StringComparison.OrdinalIgnoreCase);
+        });
+    }
+
+    [Fact]
+    public void Cancelling_card_transfer_keeps_payment_reference_null_and_audit_payload_card_free()
+    {
+        WithDatabase(database =>
+        {
+            var (_, customerId, shiftId) = CreateContext(database);
+            var seller = LoadSession(database, "qa-stage61");
+            var variant = LoadVariant(database, 1);
+            var sales = new SalesService(database);
+            var invoice = sales.CommitSale(
+                [new CartLine { Variant = variant }], 0,
+                [new PaymentAllocation("کارت‌به‌کارت", variant.SalePriceToman, "card_transfer")],
+                "stage61-cancel-card-transfer-no-reference", customerId, shiftId, seller.Username);
+
+            Assert.Equal(invoice, sales.CancelInvoice(invoice, seller, "لغو طبق درخواست مشتری"));
+            Assert.Equal(1L, Scalar(database,
+                "SELECT COUNT(*) FROM sale_payments WHERE sale_id=(SELECT id FROM sales WHERE invoice_number='" +
+                invoice + "') AND reference IS NULL;"));
+
+            var details = ScalarText(database,
+                "SELECT details_json FROM audit_log WHERE action='sale.cancelled' AND entity_id=(SELECT id FROM sales WHERE invoice_number='" +
+                invoice + "')");
+            using var document = System.Text.Json.JsonDocument.Parse(details);
+            var keys = document.RootElement.EnumerateObject().Select(property => property.Name)
+                .OrderBy(name => name, StringComparer.Ordinal).ToArray();
+            Assert.Equal(new[] { "invoice", "reason", "restoredLines", "reversedCustomerDebtToman" }, keys);
+            Assert.DoesNotContain("card", details, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("reference", details, StringComparison.OrdinalIgnoreCase);
+        });
+    }
+
+    [Fact]
     public void Seller_can_cancel_sale_atomically_restore_stock_reverse_credit_and_exclude_it_from_reports()
     {
         WithDatabase(database =>
