@@ -3670,6 +3670,68 @@ public sealed class Stage61DatabaseIntegrationTests
         });
     }
 
+
+    [Fact]
+    public void Multi_variant_sale_cancellation_restores_each_variant_and_records_each_stock_movement()
+    {
+        WithDatabase(database =>
+        {
+            var (_, customerId, shiftId) = CreateContext(database);
+            var seller = LoadSession(database, "qa-stage61");
+            var first = LoadVariant(database, 1);
+            var second = LoadVariant(database, 2);
+            var initialFirstStock = first.StockQuantity;
+            var initialSecondStock = second.StockQuantity;
+            var total = checked(first.SalePriceToman + second.SalePriceToman);
+            var invoice = new SalesService(database).CommitSale(
+                [new CartLine { Variant = first }, new CartLine { Variant = second }], 0,
+                [new PaymentAllocation("کارتخوان", total, "card")],
+                "stage61-cancel-multi-variant-success", customerId, shiftId, seller.Username);
+
+            Assert.Equal(initialFirstStock - 1L, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1;"));
+            Assert.Equal(initialSecondStock - 1L, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=2;"));
+
+            Assert.Equal(invoice, new SalesService(database).CancelInvoice(invoice, seller, "لغو فاکتور چندقلمی"));
+
+            Assert.Equal(initialFirstStock, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1;"));
+            Assert.Equal(initialSecondStock, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=2;"));
+            Assert.Equal(2L, Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE movement_type='sale_cancelled' AND reference_type='sale' AND reference_id=(SELECT id FROM sales WHERE invoice_number='" + invoice + "');"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE movement_type='sale_cancelled' AND variant_id=1 AND reference_id=(SELECT id FROM sales WHERE invoice_number='" + invoice + "');"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE movement_type='sale_cancelled' AND variant_id=2 AND reference_id=(SELECT id FROM sales WHERE invoice_number='" + invoice + "');"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='sale.cancelled' AND entity_id=(SELECT id FROM sales WHERE invoice_number='" + invoice + "');"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM sales WHERE invoice_number='" + invoice + "' AND cancelled_at IS NOT NULL;"));
+        });
+    }
+
+    [Fact]
+    public void Multi_variant_cancellation_rolls_back_earlier_stock_restore_when_later_variant_overflows()
+    {
+        WithDatabase(database =>
+        {
+            var (_, customerId, shiftId) = CreateContext(database);
+            var seller = LoadSession(database, "qa-stage61");
+            var first = LoadVariant(database, 1);
+            var second = LoadVariant(database, 2);
+            var total = checked(first.SalePriceToman + second.SalePriceToman);
+            var invoice = new SalesService(database).CommitSale(
+                [new CartLine { Variant = first }, new CartLine { Variant = second }], 0,
+                [new PaymentAllocation("کارتخوان", total, "card")],
+                "stage61-cancel-multi-variant-rollback", customerId, shiftId, seller.Username);
+            var firstStockAfterSale = Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1;");
+            const long maximumStock = 2147483647L;
+            Execute(database, "UPDATE variants SET stock_quantity=2147483647 WHERE id=2;");
+
+            Assert.Throws<InvalidOperationException>(() =>
+                new SalesService(database).CancelInvoice(invoice, seller, "آزمون Rollback چندقلمی"));
+
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM sales WHERE invoice_number='" + invoice + "' AND cancelled_at IS NOT NULL;"));
+            Assert.Equal(firstStockAfterSale, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1;"));
+            Assert.Equal(maximumStock, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=2;"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE movement_type='sale_cancelled' AND reference_id=(SELECT id FROM sales WHERE invoice_number='" + invoice + "');"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='sale.cancelled' AND entity_id=(SELECT id FROM sales WHERE invoice_number='" + invoice + "');"));
+        });
+    }
+
     private static long Scalar(PosDatabase database, string sql)
     {
         using var db = database.OpenConnection();
