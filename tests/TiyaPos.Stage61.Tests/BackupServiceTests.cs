@@ -388,7 +388,7 @@ public sealed class BackupServiceTests
     {
         WithDatabase((database, root) => {
             var folder = Path.Combine(root, "on-demand"); var service = new BackupService(database);
-            var first = service.CreateOnDemandBackup(folder); var second = service.CreateOnDemandBackup(folder);
+            var first = service.CreateOnDemandBackup(Manager(), folder); var second = service.CreateOnDemandBackup(Manager(), folder);
             Assert.NotEqual(first, second); Assert.True(File.Exists(first)); Assert.True(File.Exists(second));
             Assert.True(File.Exists(first + ".json")); Assert.True(File.Exists(second + ".json"));
         });
