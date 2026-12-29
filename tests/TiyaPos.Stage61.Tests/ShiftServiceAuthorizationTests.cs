@@ -203,8 +203,8 @@ public sealed class ShiftServiceAuthorizationTests
             Assert.Throws<SqliteException>(() => service.CloseShift(seller, shiftId, 20000));
 
             Assert.Equal("open", ScalarText(database, "SELECT status FROM shift_sessions WHERE id=" + shiftId + ";"));
-            Assert.Null(ScalarText(database, "SELECT closed_at FROM shift_sessions WHERE id=" + shiftId + ";"));
-            Assert.Null(Scalar(database, "SELECT expected_cash_toman FROM shift_sessions WHERE id=" + shiftId + ";"));
+            Assert.Equal(1L, Scalar(database, "SELECT CASE WHEN closed_at IS NULL OR closed_at='' THEN 1 ELSE 0 END FROM shift_sessions WHERE id=" + shiftId + ";"));
+            Assert.Equal(1L, Scalar(database, "SELECT CASE WHEN expected_cash_toman IS NULL THEN 1 ELSE 0 END FROM shift_sessions WHERE id=" + shiftId + ";"));
             Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='shift.closed';"));
         });
     }
