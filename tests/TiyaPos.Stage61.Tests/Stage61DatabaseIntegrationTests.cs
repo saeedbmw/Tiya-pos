@@ -1377,6 +1377,210 @@ public sealed class Stage61DatabaseIntegrationTests
         });
     }
 
+
+    [Fact]
+    public void Inventory_product_and_supplier_creation_require_persisted_active_manager_without_side_effects()
+    {
+        WithDatabase(database =>
+        {
+            CreateContext(database);
+            var seller = LoadSession(database, "qa-stage61");
+            var manager = LoadSession(database, "qa-manager");
+
+            void AssertDenied(UserSession session)
+            {
+                var inventory = new InventoryService(database, session);
+                Assert.Throws<UnauthorizedAccessException>(() => inventory.AddSupplier("Unauthorized supplier", null, null));
+                Assert.Throws<UnauthorizedAccessException>(() => inventory.AddProduct(
+                    "Unauthorized product", null, "STAGE61-UNAUTH-PRODUCT", null, null, 100, 50, 1, 0));
+            }
+
+            long[] Snapshot() =>
+            [
+                Scalar(database, "SELECT COUNT(*) FROM suppliers;"),
+                Scalar(database, "SELECT COUNT(*) FROM products;"),
+                Scalar(database, "SELECT COUNT(*) FROM variants;"),
+                Scalar(database, "SELECT COUNT(*) FROM stock_movements;"),
+                Scalar(database, "SELECT COUNT(*) FROM audit_log;")
+            ];
+
+            var before = Snapshot();
+            AssertDenied(seller);
+            AssertDenied(seller with { Role = "manager" });
+            AssertDenied(manager with { UserId = manager.UserId + 1000 });
+            AssertDenied(manager with { Username = "forged-manager" });
+            Execute(database, "UPDATE app_users SET is_active=0 WHERE username='qa-manager';");
+            AssertDenied(manager);
+            Assert.Equal(before, Snapshot());
+        });
+    }
+
+    [Fact]
+    public void Purchase_receipt_and_manual_stock_adjustment_require_manager_without_side_effects()
+    {
+        WithDatabase(database =>
+        {
+            CreateContext(database);
+            var seller = LoadSession(database, "qa-stage61");
+            var manager = LoadSession(database, "qa-manager");
+            var managerInventory = new InventoryService(database, manager);
+            var supplierId = managerInventory.AddSupplier("Stage61 purchase authorization supplier", null, null);
+
+            void AssertDenied(UserSession session)
+            {
+                var inventory = new InventoryService(database, session);
+                Assert.Throws<UnauthorizedAccessException>(() => inventory.ReceivePurchase(
+                    supplierId, "UNAUTH-RECEIPT", [new PurchaseLineInput(1, 1, 123)],
+                    "unauthorized receipt", "stage61-unauthorized-receipt"));
+                Assert.Throws<UnauthorizedAccessException>(() => inventory.AdjustStock(
+                    1, 1, "unauthorized stock adjustment", "stage61-unauthorized-adjustment"));
+            }
+
+            long[] Snapshot() =>
+            [
+                Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1;"),
+                Scalar(database, "SELECT COUNT(*) FROM purchase_receipts;"),
+                Scalar(database, "SELECT COUNT(*) FROM purchase_receipt_lines;"),
+                Scalar(database, "SELECT COUNT(*) FROM supplier_ledger;"),
+                Scalar(database, "SELECT COUNT(*) FROM stock_adjustments;"),
+                Scalar(database, "SELECT COUNT(*) FROM stock_movements;"),
+                Scalar(database, "SELECT COUNT(*) FROM audit_log;")
+            ];
+
+            var before = Snapshot();
+            AssertDenied(seller);
+            AssertDenied(seller with { Role = "manager" });
+            AssertDenied(manager with { UserId = manager.UserId + 1000 });
+            AssertDenied(manager with { Username = "forged-manager" });
+            Execute(database, "UPDATE app_users SET is_active=0 WHERE username='qa-manager';");
+            AssertDenied(manager);
+            Assert.Equal(before, Snapshot());
+        });
+    }
+
+    [Fact]
+    public void Supplier_cash_check_and_split_payments_require_manager_without_side_effects()
+    {
+        WithDatabase(database =>
+        {
+            CreateContext(database);
+            var seller = LoadSession(database, "qa-stage61");
+            var manager = LoadSession(database, "qa-manager");
+            var managerInventory = new InventoryService(database, manager);
+            var supplierId = managerInventory.AddSupplier("Stage61 payment authorization supplier", null, null);
+            managerInventory.ReceivePurchase(supplierId, "PAY-AUTH-SETUP",
+                [new PurchaseLineInput(1, 2, 123)], "payment authorization setup", "stage61-payment-setup");
+
+            void AssertDenied(UserSession session)
+            {
+                var inventory = new InventoryService(database, session);
+                Assert.Throws<UnauthorizedAccessException>(() => inventory.RecordSupplierPayment(
+                    supplierId, 50, "نقدی", null, null, null, "unauthorized cash payment",
+                    "stage61-unauthorized-cash-payment"));
+                Assert.Throws<UnauthorizedAccessException>(() => inventory.RecordSupplierPayment(
+                    supplierId, 50, "چک", "CHK-UNAUTH-61", "2027-01-15", null,
+                    "unauthorized check payment", "stage61-unauthorized-check-payment"));
+                Assert.Throws<UnauthorizedAccessException>(() => inventory.RecordSupplierPaymentSplit(
+                    supplierId, 100, 50, "CHK-SPLIT-UNAUTH-61", "2027-01-15", null,
+                    "unauthorized split payment", "stage61-unauthorized-split-payment"));
+            }
+
+            long[] Snapshot() =>
+            [
+                Scalar(database, "SELECT COUNT(*) FROM supplier_payments;"),
+                Scalar(database, "SELECT COUNT(*) FROM supplier_payment_batches;"),
+                Scalar(database, "SELECT COUNT(*) FROM supplier_ledger;"),
+                Scalar(database, "SELECT COUNT(*) FROM audit_log;"),
+                Scalar(database, "SELECT COALESCE(SUM(CASE WHEN entry_type='purchase' THEN amount_toman ELSE -amount_toman END),0) FROM supplier_ledger WHERE supplier_id=" + supplierId + ";")
+            ];
+
+            var before = Snapshot();
+            AssertDenied(seller);
+            AssertDenied(seller with { Role = "manager" });
+            AssertDenied(manager with { UserId = manager.UserId + 1000 });
+            AssertDenied(manager with { Username = "forged-manager" });
+            Execute(database, "UPDATE app_users SET is_active=0 WHERE username='qa-manager';");
+            AssertDenied(manager);
+            Assert.Equal(before, Snapshot());
+        });
+    }
+
+    [Fact]
+    public void Stocktake_requires_persisted_active_manager_without_stock_or_ledger_side_effects()
+    {
+        WithDatabase(database =>
+        {
+            CreateContext(database);
+            var seller = LoadSession(database, "qa-stage61");
+            var manager = LoadSession(database, "qa-manager");
+
+            void AssertDenied(UserSession session)
+            {
+                var inventory = new InventoryService(database, session);
+                Assert.Throws<UnauthorizedAccessException>(() => inventory.RecordStocktake(
+                    1, 7, "unauthorized stocktake", "stage61-unauthorized-stocktake"));
+            }
+
+            long[] Snapshot() =>
+            [
+                Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1;"),
+                Scalar(database, "SELECT COUNT(*) FROM stocktake_sessions;"),
+                Scalar(database, "SELECT COUNT(*) FROM stocktake_lines;"),
+                Scalar(database, "SELECT COUNT(*) FROM stock_movements;"),
+                Scalar(database, "SELECT COUNT(*) FROM audit_log;")
+            ];
+
+            var before = Snapshot();
+            AssertDenied(seller);
+            AssertDenied(seller with { Role = "manager" });
+            AssertDenied(manager with { UserId = manager.UserId + 1000 });
+            AssertDenied(manager with { Username = "forged-manager" });
+            Execute(database, "UPDATE app_users SET is_active=0 WHERE username='qa-manager';");
+            AssertDenied(manager);
+            Assert.Equal(before, Snapshot());
+        });
+    }
+
+    [Fact]
+    public void Defective_transfer_and_disposal_require_manager_without_inventory_side_effects()
+    {
+        WithDatabase(database =>
+        {
+            CreateContext(database);
+            var seller = LoadSession(database, "qa-stage61");
+            var manager = LoadSession(database, "qa-manager");
+            var managerInventory = new InventoryService(database, manager);
+            managerInventory.MoveToDefective(1, 1, "manager setup defective stock");
+
+            void AssertDenied(UserSession session)
+            {
+                var inventory = new InventoryService(database, session);
+                Assert.Throws<UnauthorizedAccessException>(() => inventory.MoveToDefective(
+                    1, 1, "unauthorized defective transfer"));
+                Assert.Throws<UnauthorizedAccessException>(() => inventory.DisposeDefective(
+                    1, 1, "unauthorized defective disposal"));
+            }
+
+            long[] Snapshot() =>
+            [
+                Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1;"),
+                Scalar(database, "SELECT defective_quantity FROM variants WHERE id=1;"),
+                Scalar(database, "SELECT COUNT(*) FROM defective_movements;"),
+                Scalar(database, "SELECT COUNT(*) FROM stock_movements;"),
+                Scalar(database, "SELECT COUNT(*) FROM audit_log;")
+            ];
+
+            var before = Snapshot();
+            AssertDenied(seller);
+            AssertDenied(seller with { Role = "manager" });
+            AssertDenied(manager with { UserId = manager.UserId + 1000 });
+            AssertDenied(manager with { Username = "forged-manager" });
+            Execute(database, "UPDATE app_users SET is_active=0 WHERE username='qa-manager';");
+            AssertDenied(manager);
+            Assert.Equal(before, Snapshot());
+        });
+    }
+
     [Fact]
     public void Unauthorized_low_stock_report_checks_manager_before_loading_store_settings()
     {
