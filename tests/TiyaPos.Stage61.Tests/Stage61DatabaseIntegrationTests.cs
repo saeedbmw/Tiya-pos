@@ -4664,7 +4664,7 @@ public sealed class Stage61DatabaseIntegrationTests
     }
 
     [Fact]
-    public void New_card_transfer_sale_does_not_persist_payment_reference_or_card_details()
+    public void New_card_transfer_sale_has_no_payment_reference_column_or_card_details()
     {
         WithDatabase(database =>
         {
@@ -4687,7 +4687,7 @@ public sealed class Stage61DatabaseIntegrationTests
     }
 
     [Fact]
-    public void Cancelling_card_transfer_keeps_payment_reference_null_and_audit_payload_card_free()
+    public void Cancelling_card_transfer_has_no_payment_reference_column_and_audit_payload_is_card_free()
     {
         WithDatabase(database =>
         {
@@ -4766,7 +4766,7 @@ public sealed class Stage61DatabaseIntegrationTests
                 [new CartLine { Variant = variant }], 0,
                 [new PaymentAllocation("نقدی", variant.SalePriceToman, "cash")],
                 "stage61-payment-reference-migration-legacy", customerId, shiftId, seller.Username);
-            var saleId = Scalar(database, "SELECT id FROM sales WHERE invoice_number='" + invoice + ";");
+            var saleId = Scalar(database, "SELECT id FROM sales WHERE invoice_number='" + invoice + "';");
             Execute(database, """
                 DROP TABLE sale_payments;
                 CREATE TABLE sale_payments (
