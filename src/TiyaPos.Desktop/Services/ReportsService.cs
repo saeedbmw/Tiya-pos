@@ -7,6 +7,7 @@ public sealed record ReportSummary(long SalesCount, long GrossSales, long Discou
     long EstimatedCost, long EstimatedGrossProfit, long Expenses, long EstimatedNetProfit,
     long InventoryValue, long CustomerDebt, long SupplierDebt);
 public sealed record PaymentBreakdownRow(string MethodId, string MethodGroup, string Title, long Amount);
+public sealed record CardTransferSaleRow(string InvoiceNumber, string CreatedAt, string Seller, long AmountToman, string Status);
 public sealed record RankedProduct(string Name, string Variant, long Quantity, long NetRevenue);
 public sealed record LowStockItem(string Name, string Size, string Color, int Stock, int Minimum);
 public sealed record ExpenseRow(long Id, string Category, long Amount, string PaymentMethod, string Description, DateTime CreatedAt);
@@ -141,6 +142,29 @@ public sealed class ReportsService(PosDatabase database)
         {
             throw new InvalidOperationException("مجموع پرداخت‌ها در بازه گزارش از محدوده عددی قابل پشتیبانی بیشتر است؛ بازه گزارش را محدودتر کنید.", ex);
         }
+    }
+
+    public IReadOnlyList<CardTransferSaleRow> GetCardTransferSales(DateOnly from, DateOnly to, UserSession actor)
+    {
+        RequireManager(actor);
+        if (to < from) throw new ArgumentException("تاریخ پایان نمی‌تواند قبل از تاریخ شروع باشد.");
+        using var db = database.OpenConnection();
+        using var cmd = db.CreateCommand();
+        cmd.CommandText = """
+            SELECT s.invoice_number,s.created_at,s.created_by,p.amount_toman,p.status
+            FROM sale_payments p JOIN sales s ON s.id=p.sale_id
+            WHERE (p.method_id='card_transfer' OR p.method='کارت‌به‌کارت')
+              AND date(s.created_at)>=date($from) AND date(s.created_at)<date($to,'+1 day')
+            ORDER BY s.created_at DESC,s.id DESC,p.id
+            """;
+        cmd.Parameters.AddWithValue("$from", from.ToString("yyyy-MM-dd"));
+        cmd.Parameters.AddWithValue("$to", to.ToString("yyyy-MM-dd"));
+        using var reader = cmd.ExecuteReader();
+        var rows = new List<CardTransferSaleRow>();
+        while (reader.Read())
+            rows.Add(new CardTransferSaleRow(reader.GetString(0), reader.GetString(1),
+                reader.GetString(2), reader.GetInt64(3), reader.GetString(4)));
+        return rows;
     }
 
     public IReadOnlyList<LowStockItem> GetLowStock(UserSession actor)

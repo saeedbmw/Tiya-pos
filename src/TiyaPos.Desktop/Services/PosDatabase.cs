@@ -462,6 +462,7 @@ public sealed class PosDatabase
         {
             ("cash", "نقدی", "cash", 10),
             ("card", "کارتخوان", "card", 20),
+            ("card_transfer", "کارت‌به‌کارت", "card", 25),
             ("store_credit", "نسیه", "store_credit", 30)
         })
         {
