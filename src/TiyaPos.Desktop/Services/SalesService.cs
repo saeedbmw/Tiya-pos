@@ -12,7 +12,8 @@ public sealed class SalesService(PosDatabase database)
         using var cmd = db.CreateCommand();
         cmd.CommandText = "SELECT invoice_number FROM sales WHERE operation_key=$key LIMIT 1";
         cmd.Parameters.AddWithValue("$key", operationKey);
-        return Convert.ToString(cmd.ExecuteScalar());
+        var result = cmd.ExecuteScalar();
+        return result is null or DBNull ? null : Convert.ToString(result);
     }
 
     public string CommitSale(IReadOnlyCollection<CartLine> lines, long discountToman, string paymentMethod, long receivedToman, string operationKey)
