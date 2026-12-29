@@ -4987,4 +4987,23 @@ public sealed class Stage61DatabaseIntegrationTests
         });
     }
 
+    [Fact]
+    public void Add_expense_rolls_back_expense_when_audit_insert_fails_and_rejects_revoked_manager_without_side_effects()
+    {
+        WithDatabase(database =>
+        {
+            CreateContext(database);
+            var manager = LoadSession(database, "qa-manager");
+            var reports = new ReportsService(database);
+            Execute(database, "CREATE TRIGGER reject_expense_audit BEFORE INSERT ON audit_log WHEN NEW.action='expense.created' BEGIN SELECT RAISE(ABORT,'audit failure'); END");
+            Assert.Throws<SqliteException>(() => reports.AddExpense(manager, "هزینه تست", 500, "نقدی", "آزمون rollback"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM expenses WHERE category='هزینه تست';"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='expense.created';"));
+            Execute(database, "DROP TRIGGER reject_expense_audit; UPDATE app_users SET is_active=0 WHERE username='qa-manager';");
+            Assert.Throws<UnauthorizedAccessException>(() => reports.AddExpense(manager, "هزینه مدیر غیرفعال", 700, "نقدی", "نباید ثبت شود"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM expenses WHERE category='هزینه مدیر غیرفعال';"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='expense.created';"));
+        });
+    }
+
 }

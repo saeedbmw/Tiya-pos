@@ -16,10 +16,12 @@ public sealed class ReportsService(PosDatabase database)
 {
     public ReportSummary GetSummary(DateOnly from, DateOnly to, UserSession actor)
     {
-        RequireManager(actor);
         if (to < from) throw new ArgumentException("تاریخ پایان نمی‌تواند قبل از تاریخ شروع باشد.");
         using var db = database.OpenConnection();
+        using var tx = db.BeginTransaction();
+        RequireManager(db, tx, actor);
         using var cmd = db.CreateCommand();
+        cmd.Transaction = tx;
         cmd.CommandText = """
         WITH period_sales AS (
           SELECT s.id,s.subtotal_toman,s.discount_toman,s.total_toman
@@ -83,7 +85,7 @@ public sealed class ReportsService(PosDatabase database)
 
     public IReadOnlyList<RankedProduct> GetTopProducts(DateOnly from, DateOnly to, UserSession actor, int limit=10)
     {
-        RequireManager(actor); using var db=database.OpenConnection(); using var cmd=db.CreateCommand();
+        using var db=database.OpenConnection(); using var tx=db.BeginTransaction(); RequireManager(db,tx,actor); using var cmd=db.CreateCommand(); cmd.Transaction=tx;
         cmd.CommandText="""
         SELECT sl.product_name_snapshot,COALESCE(sl.color_snapshot,'') || ' / ' || COALESCE(sl.size_snapshot,''),
           SUM(sl.quantity),SUM(sl.line_total_toman)
@@ -108,10 +110,12 @@ public sealed class ReportsService(PosDatabase database)
 
     public IReadOnlyList<PaymentBreakdownRow> GetPaymentBreakdown(DateOnly from, DateOnly to, UserSession actor)
     {
-        RequireManager(actor);
         if (to < from) throw new ArgumentException("تاریخ پایان نمی‌تواند قبل از تاریخ شروع باشد.");
         using var db = database.OpenConnection();
+        using var tx = db.BeginTransaction();
+        RequireManager(db, tx, actor);
         using var cmd = db.CreateCommand();
+        cmd.Transaction = tx;
         cmd.CommandText = """
             SELECT COALESCE(p.method_id,'legacy:' || p.method),
               COALESCE(pm.method_group, CASE p.method
@@ -146,10 +150,12 @@ public sealed class ReportsService(PosDatabase database)
 
     public IReadOnlyList<CardTransferSaleRow> GetCardTransferSales(DateOnly from, DateOnly to, UserSession actor)
     {
-        RequireManager(actor);
         if (to < from) throw new ArgumentException("تاریخ پایان نمی‌تواند قبل از تاریخ شروع باشد.");
         using var db = database.OpenConnection();
+        using var tx = db.BeginTransaction();
+        RequireManager(db, tx, actor);
         using var cmd = db.CreateCommand();
+        cmd.Transaction = tx;
         cmd.CommandText = """
             SELECT s.invoice_number,s.created_at,s.created_by,p.amount_toman,p.status
             FROM sale_payments p JOIN sales s ON s.id=p.sale_id
@@ -169,9 +175,8 @@ public sealed class ReportsService(PosDatabase database)
 
     public IReadOnlyList<LowStockItem> GetLowStock(UserSession actor)
     {
-        RequireManager(actor);
         var threshold = new StoreSettingsService(database).Load().LowStockThreshold;
-        using var db=database.OpenConnection();using var cmd=db.CreateCommand();
+        using var db=database.OpenConnection();using var tx=db.BeginTransaction(); RequireManager(db,tx,actor); using var cmd=db.CreateCommand(); cmd.Transaction=tx;
         cmd.CommandText="SELECT p.name,COALESCE(v.size,''),COALESCE(v.color,''),v.stock_quantity,MAX(v.min_stock_quantity,$threshold) FROM variants v JOIN products p ON p.id=v.product_id WHERE v.is_active=1 AND v.stock_quantity<=MAX(v.min_stock_quantity,$threshold) ORDER BY v.stock_quantity,p.name LIMIT 200";
         cmd.Parameters.AddWithValue("$threshold", threshold);
         using var r=cmd.ExecuteReader();var rows=new List<LowStockItem>();while(r.Read())rows.Add(new(r.GetString(0),r.GetString(1),r.GetString(2),r.GetInt32(3),r.GetInt32(4)));return rows;
@@ -179,7 +184,7 @@ public sealed class ReportsService(PosDatabase database)
 
     public IReadOnlyList<ExpenseRow> GetExpenses(DateOnly from,DateOnly to,UserSession actor)
     {
-        RequireManager(actor);using var db=database.OpenConnection();using var cmd=db.CreateCommand();
+        using var db=database.OpenConnection();using var tx=db.BeginTransaction(); RequireManager(db,tx,actor); using var cmd=db.CreateCommand(); cmd.Transaction=tx;
         cmd.CommandText="SELECT id,category,amount_toman,payment_method,description,created_at FROM expenses WHERE date(created_at)>=date($f) AND date(created_at)<date($t,'+1 day') ORDER BY id DESC LIMIT 500";
         cmd.Parameters.AddWithValue("$f",from.ToString("yyyy-MM-dd"));cmd.Parameters.AddWithValue("$t",to.ToString("yyyy-MM-dd"));
         using var r=cmd.ExecuteReader();var rows=new List<ExpenseRow>();while(r.Read())rows.Add(new(r.GetInt64(0),r.GetString(1),r.GetInt64(2),r.GetString(3),r.IsDBNull(4)?"":r.GetString(4),DateTime.TryParse(r.GetString(5),out var d)?d:DateTime.MinValue));return rows;
@@ -187,9 +192,9 @@ public sealed class ReportsService(PosDatabase database)
 
     public void AddExpense(UserSession actor,string category,long amount,string paymentMethod,string description)
     {
-        RequireManager(actor);if(string.IsNullOrWhiteSpace(category)||amount<=0)throw new InvalidOperationException("دسته‌بندی و مبلغ معتبر الزامی است.");
+        if(string.IsNullOrWhiteSpace(category)||amount<=0)throw new InvalidOperationException("دسته‌بندی و مبلغ معتبر الزامی است.");
         if(paymentMethod is not ("نقدی" or "کارتخوان" or "کارت‌به‌کارت" or "چک"))throw new InvalidOperationException("روش پرداخت هزینه معتبر نیست.");
-        using var db=database.OpenConnection();using var tx=db.BeginTransaction();
+        using var db=database.OpenConnection();using var tx=db.BeginTransaction(); RequireManager(db,tx,actor);
         long expenseId;
         using(var cmd=db.CreateCommand()){cmd.Transaction=tx;cmd.CommandText="INSERT INTO expenses(category,amount_toman,payment_method,description,created_by) VALUES($c,$a,$m,$d,$u); SELECT last_insert_rowid();";cmd.Parameters.AddWithValue("$c",category.Trim());cmd.Parameters.AddWithValue("$a",amount);cmd.Parameters.AddWithValue("$m",paymentMethod);cmd.Parameters.AddWithValue("$d",(object?)description??DBNull.Value);cmd.Parameters.AddWithValue("$u",actor.Username);expenseId = Convert.ToInt64(cmd.ExecuteScalar());}
         using(var log=db.CreateCommand()){log.Transaction=tx;log.CommandText="INSERT INTO audit_log(actor,action,entity_type,entity_id,details_json) VALUES($u,'expense.created','expense',$id,$d)";log.Parameters.AddWithValue("$u",actor.Username);log.Parameters.AddWithValue("$id",expenseId.ToString());log.Parameters.AddWithValue("$d",System.Text.Json.JsonSerializer.Serialize(new{category,amount,paymentMethod,description}));log.ExecuteNonQuery();}tx.Commit();
@@ -199,13 +204,13 @@ public sealed class ReportsService(PosDatabase database)
         exception.SqliteErrorCode == 1 &&
         exception.Message.Contains("integer overflow", StringComparison.OrdinalIgnoreCase);
 
-    private void RequireManager(UserSession actor)
+    private static void RequireManager(SqliteConnection db, SqliteTransaction tx, UserSession actor)
     {
         if (actor is null || !actor.IsManager || actor.UserId <= 0 || string.IsNullOrWhiteSpace(actor.Username))
             throw new UnauthorizedAccessException("گزارش‌ها و اطلاعات مالی فقط برای مدیر فعال مجاز است.");
 
-        using var db = database.OpenConnection();
         using var cmd = db.CreateCommand();
+        cmd.Transaction = tx;
         cmd.CommandText = "SELECT 1 FROM app_users WHERE id=$id AND username=$username COLLATE NOCASE AND role='manager' AND is_active=1";
         cmd.Parameters.AddWithValue("$id", actor.UserId);
         cmd.Parameters.AddWithValue("$username", actor.Username);

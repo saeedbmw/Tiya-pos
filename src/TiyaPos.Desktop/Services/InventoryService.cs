@@ -28,7 +28,7 @@ public sealed class InventoryService(PosDatabase database, UserSession actor)
     }
     public IReadOnlyList<InventoryRow> Search(string query = "")
     {
-        using var db = _database.OpenConnection(); RequireManager(db); using var cmd = db.CreateCommand();
+        using var db = _database.OpenConnection(); using var tx = db.BeginTransaction(); RequireManager(db, tx); using var cmd = db.CreateCommand(); cmd.Transaction = tx;
         cmd.CommandText = """
         SELECT v.id,p.id,p.name,v.barcode,v.size,v.color,v.sale_price_toman,v.purchase_price_toman,v.stock_quantity,v.min_stock_quantity,v.defective_quantity
         FROM variants v JOIN products p ON p.id=v.product_id
@@ -43,7 +43,7 @@ public sealed class InventoryService(PosDatabase database, UserSession actor)
 
     public IReadOnlyList<SupplierRow> Suppliers()
     {
-        using var db=_database.OpenConnection(); RequireManager(db); using var cmd=db.CreateCommand(); cmd.CommandText="SELECT id,name,mobile FROM suppliers WHERE is_active=1 ORDER BY name";
+        using var db=_database.OpenConnection(); using var tx=db.BeginTransaction(); RequireManager(db,tx); using var cmd=db.CreateCommand(); cmd.Transaction=tx; cmd.CommandText="SELECT id,name,mobile FROM suppliers WHERE is_active=1 ORDER BY name";
         using var r=cmd.ExecuteReader(); var list=new List<SupplierRow>(); while(r.Read()) list.Add(new(r.GetInt64(0),r.GetString(1),r.IsDBNull(2)?null:r.GetString(2))); return list;
     }
 
@@ -276,7 +276,7 @@ public sealed class InventoryService(PosDatabase database, UserSession actor)
 
     public long SupplierBalance(long supplierId)
     {
-        using var db=_database.OpenConnection(); RequireManager(db); using var cmd=db.CreateCommand();
+        using var db=_database.OpenConnection(); using var tx=db.BeginTransaction(); RequireManager(db,tx); using var cmd=db.CreateCommand(); cmd.Transaction=tx;
         cmd.CommandText="SELECT COALESCE(SUM(CASE WHEN entry_type='purchase' THEN amount_toman ELSE -amount_toman END),0) FROM supplier_ledger WHERE supplier_id=$s";
         cmd.Parameters.AddWithValue("$s",supplierId); return Convert.ToInt64(cmd.ExecuteScalar()??0L);
     }
