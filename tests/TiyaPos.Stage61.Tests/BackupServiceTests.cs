@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using TiyaPos.Services;
 using Xunit;
@@ -100,6 +101,97 @@ public sealed class BackupServiceTests
             Assert.Empty(Directory.Exists(service.DefaultBackupDirectory)
                 ? Directory.GetFiles(service.DefaultBackupDirectory, "TIYA_BEFORE_RESTORE_*.db")
                 : []);
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='backup.restore'"));
+        });
+    }
+
+    [Fact]
+    public void Create_backup_rejects_live_database_as_destination_without_overwriting_it()
+    {
+        WithDatabase((database, root) =>
+        {
+            var originalName = ScalarText(database, "SELECT name FROM products ORDER BY id LIMIT 1");
+            var service = new BackupService(database);
+
+            Assert.Throws<InvalidOperationException>(() => service.CreateBackup(database.DatabasePath, Manager()));
+
+            Assert.Equal(originalName, ScalarText(database, "SELECT name FROM products ORDER BY id LIMIT 1"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action LIKE 'backup.%'"));
+        });
+    }
+
+    [Fact]
+    public void Create_backup_manifest_records_product_format_and_database_filename()
+    {
+        WithDatabase((database, root) =>
+        {
+            var backupPath = Path.Combine(root, "manifest", "snapshot.db");
+            new BackupService(database).CreateBackup(backupPath, Manager());
+
+            using var manifest = JsonDocument.Parse(File.ReadAllText(backupPath + ".json"));
+            var json = manifest.RootElement;
+
+            Assert.Equal("TIYA POS", json.GetProperty("product").GetString());
+            Assert.Equal(1, json.GetProperty("formatVersion").GetInt32());
+            Assert.Equal("snapshot.db", json.GetProperty("databaseFile").GetString());
+            Assert.False(json.GetProperty("automatic").GetBoolean());
+            Assert.True(json.GetProperty("createdAtUtc").GetDateTime() > DateTime.UnixEpoch);
+        });
+    }
+
+    [Fact]
+    public void List_backups_returns_database_files_newest_first_and_marks_automatic_files()
+    {
+        WithDatabase((database, root) =>
+        {
+            var folder = Path.Combine(root, "listed");
+            Directory.CreateDirectory(folder);
+            var older = Path.Combine(folder, "manual-old.db");
+            var newer = Path.Combine(folder, "TIYA_AUTO_new.db");
+            File.WriteAllText(older, "old");
+            File.WriteAllText(newer, "new");
+            File.WriteAllText(Path.Combine(folder, "partial.db.tmp"), "partial");
+            File.SetLastWriteTimeUtc(older, DateTime.UtcNow.AddMinutes(-10));
+            File.SetLastWriteTimeUtc(newer, DateTime.UtcNow);
+
+            var backups = new BackupService(database).ListBackups(folder);
+
+            Assert.Equal(new[] { newer, older }, backups.Select(x => x.Path));
+            Assert.True(backups[0].IsAutomatic);
+            Assert.False(backups[1].IsAutomatic);
+        });
+    }
+
+    [Fact]
+    public void Create_automatic_daily_backup_is_idempotent_for_same_day()
+    {
+        WithDatabase((database, root) =>
+        {
+            var service = new BackupService(database);
+
+            var first = service.CreateAutomaticDailyBackup();
+            var second = service.CreateAutomaticDailyBackup();
+
+            Assert.Equal(first, second);
+            Assert.True(File.Exists(first));
+            Assert.True(File.Exists(first + ".json"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='backup.automatic'"));
+        });
+    }
+
+    [Fact]
+    public void Restore_missing_file_fails_without_creating_emergency_backup_or_audit()
+    {
+        WithDatabase((database, root) =>
+        {
+            var missingPath = Path.Combine(root, "missing", "not-found.db");
+            var service = new BackupService(database);
+            var originalName = ScalarText(database, "SELECT name FROM products ORDER BY id LIMIT 1");
+
+            Assert.Throws<FileNotFoundException>(() => service.Restore(missingPath, Manager()));
+
+            Assert.Equal(originalName, ScalarText(database, "SELECT name FROM products ORDER BY id LIMIT 1"));
+            Assert.False(Directory.Exists(service.DefaultBackupDirectory));
             Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='backup.restore'"));
         });
     }
