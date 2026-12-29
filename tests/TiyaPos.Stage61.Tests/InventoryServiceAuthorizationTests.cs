@@ -2246,6 +2246,30 @@ public sealed class InventoryServiceAuthorizationTests
         });
     }
 
+
+    [Fact]
+    public void Supplier_split_payment_rolls_back_both_legs_and_batch_when_audit_insert_fails()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+            var supplierId = service.AddSupplier("تأمین‌کننده برگشت ممیزی پرداخت", null, null);
+            service.ReceivePurchase(supplierId, "INV-SPLIT-PAY-AUDIT-ROLLBACK",
+                [new PurchaseLineInput(1, 1, 10000)], null, "split-pay-audit-setup");
+            Execute(database, "CREATE TRIGGER reject_supplier_payment_audit BEFORE INSERT ON audit_log WHEN NEW.action='supplier_payment_recorded' BEGIN SELECT RAISE(ABORT,'audit failure'); END");
+
+            Assert.Throws<SqliteException>(() => service.RecordSupplierPaymentSplit(
+                supplierId, 10000, 90, "CHK-AUDIT-ROLLBACK", "1406/01/20", null, null,
+                "supplier-split-audit-rollback-stage61"));
+
+            Assert.Equal(10000L, service.SupplierBalance(supplierId));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM supplier_payments"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM supplier_ledger WHERE entry_type='payment'"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM supplier_payment_batches"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='supplier_payment_recorded'"));
+        });
+    }
+
     private static void WithDatabase(Action<PosDatabase, UserSession, UserSession> action)
     {
         var path = Path.Combine(Path.GetTempPath(), $"tiya-stage61-inventory-auth-{Guid.NewGuid():N}.db");
