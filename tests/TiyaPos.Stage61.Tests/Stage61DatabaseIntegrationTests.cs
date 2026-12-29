@@ -188,7 +188,14 @@ public sealed class Stage61DatabaseIntegrationTests
             Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE reference_type='sale';"));
             Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='sale.created';"));
             var retained = Assert.IsType<RecoverySnapshot>(cache.Get(cacheKey));
-            Assert.Equal(payload, cache.Deserialize<TiyaPos.ViewModels.SalesViewModel.SalesRecoveryPayload>(retained));
+            var restoredPayload = Assert.IsType<TiyaPos.ViewModels.SalesViewModel.SalesRecoveryPayload>(cache.Deserialize<TiyaPos.ViewModels.SalesViewModel.SalesRecoveryPayload>(retained));
+            Assert.Equal(payload.DiscountToman, restoredPayload.DiscountToman);
+            Assert.Equal(payload.OperationKey, restoredPayload.OperationKey);
+            Assert.Equal(payload.CustomerId, restoredPayload.CustomerId);
+            Assert.Equal(payload.OpenCartId, restoredPayload.OpenCartId);
+            Assert.Collection(restoredPayload.Lines,
+                line => Assert.Equal(payload.Lines[0], line),
+                line => Assert.Equal(payload.Lines[1], line));
         });
     }
 
