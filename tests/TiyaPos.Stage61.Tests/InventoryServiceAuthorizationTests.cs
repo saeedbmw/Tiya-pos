@@ -2216,6 +2216,36 @@ public sealed class InventoryServiceAuthorizationTests
         });
     }
 
+
+    [Fact]
+    public void Supplier_split_payment_supports_all_check_without_creating_zero_value_cash_payment()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+            var supplierId = service.AddSupplier("تأمین‌کننده پرداخت تمام‌چک", null, null);
+            service.ReceivePurchase(supplierId, "INV-SPLIT-PAY-CHECK-ONLY",
+                [new PurchaseLineInput(1, 1, 7000)], null, "split-check-only-setup");
+            const string key = "supplier-all-check-stage61";
+
+            var first = service.RecordSupplierPaymentSplit(
+                supplierId, 7000, 0, "CHK-ALL-7000", "1406/01/15", null, null, key);
+            var replay = service.RecordSupplierPaymentSplit(
+                supplierId, 7000, 0, "CHK-ALL-7000", "1406/01/15", null, null, key);
+
+            Assert.Equal(first, replay);
+            Assert.Equal(0L, service.SupplierBalance(supplierId));
+            Assert.Equal(0L, Scalar(database,
+                $"SELECT COUNT(*) FROM supplier_payments WHERE supplier_id={supplierId} AND method='نقدی'"));
+            Assert.Equal(1L, Scalar(database,
+                $"SELECT COUNT(*) FROM supplier_payments WHERE supplier_id={supplierId} AND method='چک' AND amount_toman=7000 AND reference='CHK-ALL-7000'"));
+            Assert.Equal(1L, Scalar(database,
+                $"SELECT COUNT(*) FROM supplier_ledger WHERE supplier_id={supplierId} AND entry_type='payment' AND amount_toman=7000"));
+            Assert.Equal(1L, Scalar(database,
+                $"SELECT COUNT(*) FROM supplier_payment_batches WHERE operation_key='{key}' AND cash_amount_toman=0 AND check_amount_toman=7000 AND cash_payment_id IS NULL"));
+        });
+    }
+
     private static void WithDatabase(Action<PosDatabase, UserSession, UserSession> action)
     {
         var path = Path.Combine(Path.GetTempPath(), $"tiya-stage61-inventory-auth-{Guid.NewGuid():N}.db");
