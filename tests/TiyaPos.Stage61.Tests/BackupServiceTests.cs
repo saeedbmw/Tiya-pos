@@ -226,6 +226,22 @@ public sealed class BackupServiceTests
     }
 
     [Fact]
+    public void Create_manual_backup_filename_uses_jalali_date()
+    {
+        var localTime = new DateTime(2026, 12, 29, 14, 5, 6);
+        var fileName = BackupService.CreateManualBackupFileName(localTime);
+        Assert.Equal($"TIYA_MANUAL_{JalaliDate(localTime)}_140506.db", fileName);
+    }
+
+    [Fact]
+    public void Create_manual_backup_filename_uses_local_clock_time()
+    {
+        var localTime = new DateTime(2026, 3, 20, 9, 8, 7);
+        var fileName = BackupService.CreateManualBackupFileName(localTime);
+        Assert.EndsWith("_090807.db", fileName);
+    }
+
+    [Fact]
     public void Create_backup_preserves_manager_selected_filename_and_destination()
     {
         WithDatabase((database, root) =>

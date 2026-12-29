@@ -11,6 +11,12 @@ public sealed record BackupInfo(string Path, DateTime CreatedAt, long SizeBytes,
 public sealed class BackupService(PosDatabase database)
 {
     public string DefaultBackupDirectory => Path.Combine(Path.GetDirectoryName(database.DatabasePath)!, "Backups");
+
+    public static string CreateManualBackupFileName(DateTime? localTime = null)
+    {
+        var now = localTime ?? DateTime.Now;
+        return $"TIYA_MANUAL_{PersianDateStamp(now)}_{now:HHmmss}.db";
+    }
     private const int AutomaticRetention = 30;
 
     public string CreateBackup(string destinationPath, UserSession actor, bool automatic = false)
