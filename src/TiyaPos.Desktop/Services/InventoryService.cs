@@ -245,11 +245,39 @@ public sealed class InventoryService(PosDatabase database, UserSession actor)
     }
 
     public long RecordSupplierPayment(long supplierId,long amount,string method,string? reference,string? checkDueDate,string? checkImagePath,string? note)
+        => RecordSupplierPayment(supplierId,amount,method,reference,checkDueDate,checkImagePath,note,Guid.NewGuid().ToString("N"));
+
+    public long RecordSupplierPayment(long supplierId,long amount,string method,string? reference,string? checkDueDate,string? checkImagePath,string? note,string operationKey)
     {
+        var normalizedOperationKey=operationKey?.Trim();
+        if(string.IsNullOrWhiteSpace(normalizedOperationKey)||normalizedOperationKey.Length>128)
+            throw new InvalidOperationException("شناسه یکتای پرداخت الزامی است و نباید بیشتر از ۱۲۸ نویسه باشد.");
         if(amount<=0) throw new InvalidOperationException("مبلغ پرداخت باید بیشتر از صفر باشد.");
         if(method is not ("نقدی" or "کارت‌به‌کارت" or "چک")) throw new InvalidOperationException("روش پرداخت معتبر نیست.");
         if(method=="چک" && (string.IsNullOrWhiteSpace(reference)||string.IsNullOrWhiteSpace(checkDueDate))) throw new InvalidOperationException("شماره چک و تاریخ سررسید الزامی است.");
+        var normalizedReference=string.IsNullOrWhiteSpace(reference)?null:reference.Trim();
+        var normalizedDueDate=string.IsNullOrWhiteSpace(checkDueDate)?null:checkDueDate.Trim();
+        var normalizedImage=string.IsNullOrWhiteSpace(checkImagePath)?null:checkImagePath.Trim();
+        var normalizedNote=string.IsNullOrWhiteSpace(note)?null:note.Trim();
         using var db=_database.OpenConnection(); using var tx=db.BeginTransaction(); var actorName=RequireManager(db,tx);
+        using(var prior=db.CreateCommand())
+        {
+            prior.Transaction=tx;
+            prior.CommandText="SELECT id,supplier_id,amount_toman,method,reference,check_due_date,check_image_path,note FROM supplier_payments WHERE operation_key=$k";
+            prior.Parameters.AddWithValue("$k",normalizedOperationKey);
+            using var reader=prior.ExecuteReader();
+            if(reader.Read())
+            {
+                var priorId=reader.GetInt64(0); var priorSupplier=reader.GetInt64(1); var priorAmount=reader.GetInt64(2);
+                var priorMethod=reader.GetString(3); var priorReference=reader.IsDBNull(4)?null:reader.GetString(4);
+                var priorDueDate=reader.IsDBNull(5)?null:reader.GetString(5); var priorImage=reader.IsDBNull(6)?null:reader.GetString(6);
+                var priorNote=reader.IsDBNull(7)?null:reader.GetString(7);
+                if(priorSupplier!=supplierId||priorAmount!=amount||priorMethod!=method||priorReference!=normalizedReference||
+                    priorDueDate!=normalizedDueDate||priorImage!=normalizedImage||priorNote!=normalizedNote)
+                    throw new InvalidOperationException("این شناسه عملیات قبلاً برای پرداختی با اطلاعات متفاوت استفاده شده است.");
+                reader.Close(); tx.Commit(); return priorId;
+            }
+        }
         using(var balance=db.CreateCommand())
         {
             balance.Transaction=tx; balance.CommandText="SELECT COALESCE(SUM(CASE WHEN entry_type='purchase' THEN amount_toman ELSE -amount_toman END),0) FROM supplier_ledger WHERE supplier_id=$s";
@@ -257,11 +285,12 @@ public sealed class InventoryService(PosDatabase database, UserSession actor)
             if(outstanding<amount) throw new InvalidOperationException("مبلغ پرداخت از بدهی باز تأمین‌کننده بیشتر است.");
         }
         using var pay=db.CreateCommand(); pay.Transaction=tx;
-        pay.CommandText="INSERT INTO supplier_payments(supplier_id,amount_toman,method,reference,check_due_date,check_image_path,status,note,created_by) VALUES($s,$a,$m,$r,$d,$i,$st,$n,$u)";
+        pay.CommandText="INSERT INTO supplier_payments(supplier_id,amount_toman,method,reference,check_due_date,check_image_path,status,note,created_by,operation_key) VALUES($s,$a,$m,$r,$d,$i,$st,$n,$u,$k); SELECT last_insert_rowid();";
         pay.Parameters.AddWithValue("$s",supplierId); pay.Parameters.AddWithValue("$a",amount); pay.Parameters.AddWithValue("$m",method);
-        pay.Parameters.AddWithValue("$r",(object?)reference??DBNull.Value); pay.Parameters.AddWithValue("$d",(object?)checkDueDate??DBNull.Value);
-        pay.Parameters.AddWithValue("$i",(object?)checkImagePath??DBNull.Value); pay.Parameters.AddWithValue("$st",method=="چک"?"صادر_شده":"ثبت_شده");
-        pay.Parameters.AddWithValue("$n",(object?)note??DBNull.Value); pay.Parameters.AddWithValue("$u",actorName); pay.CommandText += "; SELECT last_insert_rowid();"; var paymentId=(long)pay.ExecuteScalar()!;
+        pay.Parameters.AddWithValue("$r",(object?)normalizedReference??DBNull.Value); pay.Parameters.AddWithValue("$d",(object?)normalizedDueDate??DBNull.Value);
+        pay.Parameters.AddWithValue("$i",(object?)normalizedImage??DBNull.Value); pay.Parameters.AddWithValue("$st",method=="چک"?"صادر_شده":"ثبت_شده");
+        pay.Parameters.AddWithValue("$n",(object?)normalizedNote??DBNull.Value); pay.Parameters.AddWithValue("$u",actorName); pay.Parameters.AddWithValue("$k",normalizedOperationKey);
+        var paymentId=(long)pay.ExecuteScalar()!;
         using(var ledger=db.CreateCommand())
         {
             ledger.Transaction=tx; ledger.CommandText="INSERT INTO supplier_ledger(supplier_id,payment_id,entry_type,amount_toman,note,created_by) VALUES($s,$p,'payment',$a,$n,$u)";
@@ -272,7 +301,7 @@ public sealed class InventoryService(PosDatabase database, UserSession actor)
         {
             audit.Transaction=tx; audit.CommandText="INSERT INTO audit_log(actor,action,entity_type,entity_id,details_json) VALUES($u,'supplier_payment_recorded','supplier',$s,$d)";
             audit.Parameters.AddWithValue("$u",actorName); audit.Parameters.AddWithValue("$s",supplierId.ToString());
-            audit.Parameters.AddWithValue("$d",System.Text.Json.JsonSerializer.Serialize(new{amount,method,paymentId})); audit.ExecuteNonQuery();
+            audit.Parameters.AddWithValue("$d",System.Text.Json.JsonSerializer.Serialize(new{amount,method,paymentId,operationKey=normalizedOperationKey})); audit.ExecuteNonQuery();
         }
         tx.Commit(); return paymentId;
     }

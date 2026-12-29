@@ -227,6 +227,51 @@ public sealed class InventoryServiceAuthorizationTests
 
 
     [Fact]
+    public void Supplier_payment_replay_with_same_operation_key_does_not_duplicate_payment_or_ledger()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+            var supplierId = service.AddSupplier("تأمین‌کننده پرداخت تکراری", null, null);
+            service.ReceivePurchase(supplierId, "INV-PAY-REPLAY-001",
+                [new PurchaseLineInput(1, 2, 1000)], null, "supplier-payment-replay-setup");
+            const string operationKey = "supplier-payment-replay-stage61";
+            var first = service.RecordSupplierPayment(supplierId, 750, "نقدی", "REF-REPLAY", null, null,
+                "پرداخت قابل بازیابی", operationKey);
+            var replay = service.RecordSupplierPayment(supplierId, 750, "نقدی", "REF-REPLAY", null, null,
+                "پرداخت قابل بازیابی", operationKey);
+
+            Assert.Equal(first, replay);
+            Assert.Equal(1250L, service.SupplierBalance(supplierId));
+            Assert.Equal(1L, Scalar(database, $"SELECT COUNT(*) FROM supplier_payments WHERE operation_key='{operationKey}'"));
+            Assert.Equal(1L, Scalar(database, $"SELECT COUNT(*) FROM supplier_ledger WHERE payment_id={first} AND entry_type='payment'"));
+            Assert.Equal(1L, Scalar(database, $"SELECT COUNT(*) FROM audit_log WHERE action='supplier_payment_recorded' AND entity_id='{supplierId}'"));
+        });
+    }
+
+    [Fact]
+    public void Supplier_payment_rejects_reused_operation_key_with_changed_payload_without_side_effects()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+            var supplierId = service.AddSupplier("تأمین‌کننده پرداخت کلید متغیر", null, null);
+            service.ReceivePurchase(supplierId, "INV-PAY-REPLAY-002",
+                [new PurchaseLineInput(1, 2, 1000)], null, "supplier-payment-replay-changed-setup");
+            const string operationKey = "supplier-payment-changed-replay-stage61";
+            service.RecordSupplierPayment(supplierId, 500, "نقدی", null, null, null, null, operationKey);
+            var balanceAfterFirst = service.SupplierBalance(supplierId);
+
+            Assert.Throws<InvalidOperationException>(() =>
+                service.RecordSupplierPayment(supplierId, 600, "نقدی", null, null, null, null, operationKey));
+
+            Assert.Equal(balanceAfterFirst, service.SupplierBalance(supplierId));
+            Assert.Equal(1L, Scalar(database, $"SELECT COUNT(*) FROM supplier_payments WHERE operation_key='{operationKey}'"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM supplier_ledger WHERE entry_type='payment'"));
+        });
+    }
+
+    [Fact]
     public void Supplier_payment_updates_balance_and_writes_audit_with_authenticated_actor()
     {
         WithDatabase((database, _, manager) =>

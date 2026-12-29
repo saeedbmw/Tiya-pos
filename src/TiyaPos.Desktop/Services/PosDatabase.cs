@@ -82,8 +82,10 @@ public sealed class PosDatabase
           amount_toman INTEGER NOT NULL CHECK(amount_toman > 0), method TEXT NOT NULL CHECK(method IN ('نقدی','کارت‌به‌کارت','چک')),
           reference TEXT, check_due_date TEXT, check_image_path TEXT,
           status TEXT NOT NULL DEFAULT 'ثبت_شده' CHECK(status IN ('ثبت_شده','صادر_شده','وصول_شده','برگشتی')),
-          note TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, created_by TEXT NOT NULL DEFAULT 'local-operator'
+          note TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, created_by TEXT NOT NULL DEFAULT 'local-operator',
+          operation_key TEXT
         );
+        CREATE UNIQUE INDEX IF NOT EXISTS ux_supplier_payments_operation_key ON supplier_payments(operation_key) WHERE operation_key IS NOT NULL;
         CREATE TABLE IF NOT EXISTS stocktake_sessions (
           id INTEGER PRIMARY KEY, operation_key TEXT NOT NULL UNIQUE, note TEXT,
           created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, created_by TEXT NOT NULL DEFAULT 'local-operator'
@@ -277,11 +279,32 @@ public sealed class PosDatabase
             }
         }
         MigratePaymentSchemas(db);
+        MigrateSupplierPaymentOperationKey(db);
         MigrateRemovedReturnSchema(db);
         SeedPaymentMethods(db);
         SeedDemoData(db);
     }
 
+
+    private static void MigrateSupplierPaymentOperationKey(SqliteConnection db)
+    {
+        using(var columns=db.CreateCommand())
+        {
+            columns.CommandText="PRAGMA table_info(supplier_payments)";
+            using var reader=columns.ExecuteReader(); var hasOperationKey=false;
+            while(reader.Read()) if(reader.GetString(1)=="operation_key") hasOperationKey=true;
+            reader.Close();
+            if(!hasOperationKey)
+            {
+                using var alter=db.CreateCommand();
+                alter.CommandText="ALTER TABLE supplier_payments ADD COLUMN operation_key TEXT";
+                alter.ExecuteNonQuery();
+            }
+        }
+        using var index=db.CreateCommand();
+        index.CommandText="CREATE UNIQUE INDEX IF NOT EXISTS ux_supplier_payments_operation_key ON supplier_payments(operation_key) WHERE operation_key IS NOT NULL";
+        index.ExecuteNonQuery();
+    }
 
     private static bool HasColumn(SqliteConnection db, SqliteTransaction tx, string table, string column)
     {
