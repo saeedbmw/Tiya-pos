@@ -4709,7 +4709,7 @@ public sealed class Stage61DatabaseIntegrationTests
             var details = ScalarText(database,
                 "SELECT details_json FROM audit_log WHERE action='sale.cancelled' AND entity_id=(SELECT id FROM sales WHERE invoice_number='" +
                 invoice + "')");
-            using var document = System.Text.Json.JsonDocument.Parse(details);
+            using var document = System.Text.Json.JsonDocument.Parse(details!);
             var keys = document.RootElement.EnumerateObject().Select(property => property.Name)
                 .OrderBy(name => name, StringComparer.Ordinal).ToArray();
             Assert.Equal(new[] { "invoice", "reason", "restoredLines", "reversedCustomerDebtToman" }, keys);
