@@ -4214,4 +4214,62 @@ public sealed class Stage61DatabaseIntegrationTests
         });
     }
 
+
+    [Theory]
+    [InlineData(2)]
+    [InlineData(4)]
+    public void Concurrent_distinct_invoice_cancellations_preserve_all_shared_variant_stock_returns(int concurrentInvoices)
+    {
+        WithDatabase(database =>
+        {
+            var (_, customerId, shiftId) = CreateContext(database);
+            var seller = LoadSession(database, "qa-stage61");
+            var variant = LoadVariant(database, 1);
+            var initialStock = variant.StockQuantity;
+            var operationPrefix = "stage61-distinct-concurrent-cancel-" + concurrentInvoices + "-";
+            var invoices = Enumerable.Range(0, concurrentInvoices)
+                .Select(index => new SalesService(database).CommitSale(
+                    [new CartLine { Variant = variant, Quantity = 1 }],
+                    0,
+                    [new PaymentAllocation("کارتخوان", variant.SalePriceToman, "card")],
+                    operationPrefix + index,
+                    customerId,
+                    shiftId,
+                    seller.Username))
+                .ToArray();
+
+            using var startGate = new Barrier(concurrentInvoices);
+            var attempts = invoices.Select(invoice => Task.Run(() =>
+            {
+                if (!startGate.SignalAndWait(TimeSpan.FromSeconds(15)))
+                    return (Succeeded: false, Error: (Exception?)new TimeoutException("Concurrent cancellation start gate timed out."));
+                try
+                {
+                    new SalesService(database).CancelInvoice(invoice, seller, "لغو هم‌زمان فاکتورهای مستقل برای آزمون");
+                    return (Succeeded: true, Error: (Exception?)null);
+                }
+                catch (Exception error)
+                {
+                    return (Succeeded: false, Error: error);
+                }
+            })).ToArray();
+
+            var outcomes = Task.WhenAll(attempts).GetAwaiter().GetResult();
+            Assert.Equal(concurrentInvoices, outcomes.Count(x => x.Succeeded));
+            Assert.DoesNotContain(outcomes, x => x.Error is TimeoutException);
+            Assert.All(outcomes, x => Assert.True(x.Succeeded, x.Error?.ToString()));
+
+            Assert.Equal(concurrentInvoices, Scalar(database,
+                "SELECT COUNT(*) FROM sales WHERE operation_key LIKE '" + operationPrefix + "%' AND cancelled_at IS NOT NULL;"));
+            Assert.Equal(initialStock, Scalar(database,
+                "SELECT stock_quantity FROM variants WHERE id=1;"));
+            Assert.Equal(concurrentInvoices, Scalar(database,
+                "SELECT COUNT(*) FROM stock_movements sm JOIN sales s ON s.id=sm.reference_id WHERE sm.movement_type='sale_cancelled' AND sm.reference_type='sale' AND s.operation_key LIKE '" + operationPrefix + "%';"));
+            Assert.Equal(concurrentInvoices, Scalar(database,
+                "SELECT COALESCE(SUM(sm.quantity_delta),0) FROM stock_movements sm JOIN sales s ON s.id=sm.reference_id WHERE sm.movement_type='sale_cancelled' AND sm.reference_type='sale' AND s.operation_key LIKE '" + operationPrefix + "%';"));
+            Assert.Equal(concurrentInvoices, Scalar(database,
+                "SELECT COUNT(*) FROM audit_log WHERE action='sale.cancelled' AND entity_id IN (SELECT CAST(id AS TEXT) FROM sales WHERE operation_key LIKE '" + operationPrefix + "%');"));
+        });
+    }
+
 }
