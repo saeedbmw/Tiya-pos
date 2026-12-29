@@ -9,6 +9,120 @@ namespace TiyaPos.Stage61.Tests;
 public sealed class BackupServiceTests
 {
     [Fact]
+    public void Wal_checkpoint_full_and_truncate_report_busy_until_reader_snapshot_is_released()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"tiya-wal-checkpoint-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(root);
+        var path = Path.Combine(root, "wal.db");
+        var connectionString = new SqliteConnectionStringBuilder
+        {
+            DataSource = path,
+            Mode = SqliteOpenMode.ReadWriteCreate,
+            Pooling = false,
+            DefaultTimeout = 0
+        }.ToString();
+
+        try
+        {
+            using (var setup = new SqliteConnection(connectionString))
+            {
+                setup.Open();
+                using var command = setup.CreateCommand();
+                command.CommandText = "PRAGMA journal_mode=WAL; CREATE TABLE sample(id INTEGER PRIMARY KEY, value TEXT); INSERT INTO sample(value) VALUES('initial');";
+                command.ExecuteNonQuery();
+            }
+
+            using var reader = new SqliteConnection(connectionString);
+            using var writer = new SqliteConnection(connectionString);
+            using var checkpoint = new SqliteConnection(connectionString);
+            reader.Open();
+            writer.Open();
+            checkpoint.Open();
+
+            using var readTransaction = reader.BeginTransaction();
+            using (var read = reader.CreateCommand())
+            {
+                read.Transaction = readTransaction;
+                read.CommandText = "SELECT COUNT(*) FROM sample";
+                Assert.Equal(1L, Convert.ToInt64(read.ExecuteScalar()));
+            }
+
+            using (var write = writer.CreateCommand())
+            {
+                write.CommandText = "INSERT INTO sample(value) VALUES('written-after-reader-snapshot')";
+                write.ExecuteNonQuery();
+            }
+
+            Assert.Equal(1, ReadCheckpointBusy(checkpoint, "FULL"));
+            Assert.Equal(1, ReadCheckpointBusy(checkpoint, "TRUNCATE"));
+
+            readTransaction.Rollback();
+
+            Assert.Equal(0, ReadCheckpointBusy(checkpoint, "TRUNCATE"));
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Create_backup_stops_without_publishing_when_full_wal_checkpoint_is_busy()
+    {
+        WithDatabase((database, root) =>
+        {
+            ExecuteRaw(database.DatabasePath, "PRAGMA journal_mode=WAL;");
+            var backupPath = Path.Combine(root, "blocked", "must-not-publish.db");
+            var originalName = ScalarText(database, "SELECT name FROM products ORDER BY id LIMIT 1");
+            var connectionString = new SqliteConnectionStringBuilder
+            {
+                DataSource = database.DatabasePath,
+                Mode = SqliteOpenMode.ReadWrite,
+                Pooling = false,
+                DefaultTimeout = 0
+            }.ToString();
+
+            using var reader = new SqliteConnection(connectionString);
+            using var writer = new SqliteConnection(connectionString);
+            reader.Open();
+            writer.Open();
+            using var readTransaction = reader.BeginTransaction();
+            using (var read = reader.CreateCommand())
+            {
+                read.Transaction = readTransaction;
+                read.CommandText = "SELECT COUNT(*) FROM products";
+                _ = read.ExecuteScalar();
+            }
+
+            using (var write = writer.CreateCommand())
+            {
+                write.CommandText = "UPDATE products SET name='WAL-WRITER-STATE' WHERE id=(SELECT MIN(id) FROM products)";
+                write.ExecuteNonQuery();
+            }
+
+            var service = new BackupService(database);
+            var error = Assert.Throws<IOException>(() => service.CreateBackup(backupPath, Manager()));
+
+            Assert.Contains("checkpoint is busy", error.Message, StringComparison.OrdinalIgnoreCase);
+            Assert.False(File.Exists(backupPath));
+            Assert.False(File.Exists(backupPath + ".json"));
+            Assert.Empty(Directory.GetFiles(root, "*.tmp", SearchOption.AllDirectories));
+            Assert.Equal("WAL-WRITER-STATE", ScalarText(database, "SELECT name FROM products ORDER BY id LIMIT 1"));
+            Assert.Equal(originalName, ScalarText(new PosDatabase(backupPath), "SELECT name FROM products ORDER BY id LIMIT 1"));
+        });
+    }
+
+    private static int ReadCheckpointBusy(SqliteConnection connection, string mode)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = $"PRAGMA wal_checkpoint({mode});";
+        using var result = command.ExecuteReader();
+        Assert.True(result.Read());
+        return result.GetInt32(0);
+    }
+
+    [Fact]
     public void Create_backup_writes_integrity_checked_database_and_manifest()
     {
         WithDatabase((database, root) =>
