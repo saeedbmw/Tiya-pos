@@ -105,6 +105,165 @@ public sealed class ShiftServiceAuthorizationTests
         });
     }
 
+
+    [Fact]
+    public void OpenShift_rejects_negative_cash_and_duplicate_open_shift_without_extra_writes()
+    {
+        WithDatabase(database =>
+        {
+            var seller = SeedUser(database, "shift-open-seller", "seller");
+            var service = new ShiftService(database);
+
+            Assert.Throws<ArgumentOutOfRangeException>(() => service.OpenShift(seller, -1));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM shift_sessions;"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE entity_type='shift';"));
+
+            var shiftId = service.OpenShift(seller, 12500, "شروع صندوق");
+            Assert.Equal(shiftId, service.GetOpenShiftId(seller));
+            Assert.Throws<InvalidOperationException>(() => service.OpenShift(seller, 5000, "شیفت تکراری"));
+
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM shift_sessions WHERE status='open';"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='shift.opened';"));
+            Assert.Equal(12500L, Scalar(database, "SELECT opening_cash_toman FROM shift_sessions WHERE id=" + shiftId + ";"));
+        });
+    }
+
+    [Fact]
+    public void Cash_movements_update_shift_snapshot_and_write_one_audit_per_movement()
+    {
+        WithDatabase(database =>
+        {
+            var seller = SeedUser(database, "shift-cash-seller", "seller");
+            var service = new ShiftService(database);
+            var shiftId = service.OpenShift(seller, 50000);
+
+            service.AddCashMovement(seller, shiftId, "cash_in", 7000, "تأمین پول خرد");
+            service.AddCashMovement(seller, shiftId, "cash_out", 2500, "هزینه ارسال");
+
+            var snapshot = Assert.IsType<ShiftSnapshot>(service.GetSnapshot(shiftId, seller));
+            Assert.Equal(50000L, snapshot.OpeningCash);
+            Assert.Equal(7000L, snapshot.CashIn);
+            Assert.Equal(2500L, snapshot.CashOut);
+            Assert.Equal(54500L, snapshot.ExpectedCash);
+            Assert.Equal(2L, Scalar(database, "SELECT COUNT(*) FROM shift_cash_movements WHERE shift_id=" + shiftId + ";"));
+            Assert.Equal(2L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='shift.cash_movement' AND entity_id='" + shiftId + "';"));
+            Assert.Equal("shift-cash-seller", ScalarText(database, "SELECT created_by FROM shift_cash_movements WHERE shift_id=" + shiftId + " ORDER BY id LIMIT 1;"));
+            Assert.Equal("تأمین پول خرد", ScalarText(database, "SELECT reason FROM shift_cash_movements WHERE shift_id=" + shiftId + " AND movement_type='cash_in';"));
+        });
+    }
+
+    [Fact]
+    public void CloseShift_calculates_expected_cash_from_active_cash_sales_and_cash_movements_only()
+    {
+        WithDatabase(database =>
+        {
+            var seller = SeedUser(database, "shift-close-seller", "seller");
+            var service = new ShiftService(database);
+            var shiftId = service.OpenShift(seller, 50000);
+
+            SeedSale(database, shiftId, "shift-active-sale", "SHIFT-ACTIVE", false,
+                ("نقدی", 12000), ("کارتخوان", 70000), ("نسیه", 3000));
+            SeedSale(database, shiftId, "shift-cancelled-sale", "SHIFT-CANCELLED", true,
+                ("نقدی", 9000));
+            service.AddCashMovement(seller, shiftId, "cash_in", 4000, "پول خرد");
+            service.AddCashMovement(seller, shiftId, "cash_out", 2500, "هزینه ارسال");
+
+            var result = service.CloseShift(seller, shiftId, 63000, "پایان روز");
+
+            Assert.Equal(63500L, result.ExpectedCash);
+            Assert.Equal(63000L, result.ActualCash);
+            Assert.Equal(-500L, result.Difference);
+            Assert.Equal(12000L, result.CashSales);
+            Assert.Equal(70000L, result.CardSales);
+            Assert.Equal(3000L, result.CreditSales);
+            Assert.Equal("closed", ScalarText(database, "SELECT status FROM shift_sessions WHERE id=" + shiftId + ";"));
+            Assert.Equal(63500L, Scalar(database, "SELECT expected_cash_toman FROM shift_sessions WHERE id=" + shiftId + ";"));
+            Assert.Equal(-500L, Scalar(database, "SELECT cash_difference_toman FROM shift_sessions WHERE id=" + shiftId + ";"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='shift.closed' AND entity_id='" + shiftId + "';"));
+        });
+    }
+
+    [Fact]
+    public void CloseShift_audit_failure_rolls_back_shift_status_and_close_totals()
+    {
+        WithDatabase(database =>
+        {
+            var seller = SeedUser(database, "shift-audit-seller", "seller");
+            var service = new ShiftService(database);
+            var shiftId = service.OpenShift(seller, 20000);
+            Execute(database, """
+                CREATE TRIGGER reject_stage61_shift_close_audit
+                BEFORE INSERT ON audit_log
+                WHEN NEW.action='shift.closed'
+                BEGIN
+                    SELECT RAISE(ABORT, 'shift close audit unavailable');
+                END;
+                """);
+
+            Assert.Throws<SqliteException>(() => service.CloseShift(seller, shiftId, 20000));
+
+            Assert.Equal("open", ScalarText(database, "SELECT status FROM shift_sessions WHERE id=" + shiftId + ";"));
+            Assert.Null(ScalarText(database, "SELECT closed_at FROM shift_sessions WHERE id=" + shiftId + ";"));
+            Assert.Null(Scalar(database, "SELECT expected_cash_toman FROM shift_sessions WHERE id=" + shiftId + ";"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='shift.closed';"));
+        });
+    }
+
+    [Fact]
+    public void Closed_shift_rejects_further_cash_movements_and_duplicate_close_without_new_records()
+    {
+        WithDatabase(database =>
+        {
+            var seller = SeedUser(database, "shift-final-seller", "seller");
+            var service = new ShiftService(database);
+            var shiftId = service.OpenShift(seller, 10000);
+            service.CloseShift(seller, shiftId, 10000);
+
+            Assert.Throws<InvalidOperationException>(() =>
+                service.AddCashMovement(seller, shiftId, "cash_in", 1000, "بعد از بستن"));
+            Assert.Throws<InvalidOperationException>(() => service.CloseShift(seller, shiftId, 10000));
+
+            Assert.Equal("closed", ScalarText(database, "SELECT status FROM shift_sessions WHERE id=" + shiftId + ";"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM shift_cash_movements WHERE shift_id=" + shiftId + ";"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='shift.closed' AND entity_id='" + shiftId + "';"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='shift.cash_movement';"));
+        });
+    }
+
+    private static long SeedSale(
+        PosDatabase database, long shiftId, string operationKey, string invoiceNumber, bool cancelled,
+        params (string Method, long Amount)[] payments)
+    {
+        using var db = database.OpenConnection();
+        using var tx = db.BeginTransaction();
+        using var sale = db.CreateCommand();
+        sale.Transaction = tx;
+        sale.CommandText = """
+            INSERT INTO sales(operation_key,invoice_number,subtotal_toman,discount_toman,total_toman,
+                payment_method,received_toman,created_by,shift_id,cancelled_at)
+            VALUES($key,$invoice,0,0,0,'test',0,'shift-test',$shift,$cancelled);
+            SELECT last_insert_rowid();
+            """;
+        sale.Parameters.AddWithValue("$key", operationKey);
+        sale.Parameters.AddWithValue("$invoice", invoiceNumber);
+        sale.Parameters.AddWithValue("$shift", shiftId);
+        sale.Parameters.AddWithValue("$cancelled", cancelled ? "2026-12-29 10:00:00" : DBNull.Value);
+        var saleId = Convert.ToInt64(sale.ExecuteScalar());
+
+        foreach (var payment in payments)
+        {
+            using var insert = db.CreateCommand();
+            insert.Transaction = tx;
+            insert.CommandText = "INSERT INTO sale_payments(sale_id,method,amount_toman) VALUES($sale,$method,$amount)";
+            insert.Parameters.AddWithValue("$sale", saleId);
+            insert.Parameters.AddWithValue("$method", payment.Method);
+            insert.Parameters.AddWithValue("$amount", payment.Amount);
+            insert.ExecuteNonQuery();
+        }
+        tx.Commit();
+        return saleId;
+    }
+
     private static UserSession SeedUser(PosDatabase database, string username, string role)
     {
         using var db = database.OpenConnection();
