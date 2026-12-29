@@ -182,7 +182,7 @@ public sealed class BackupService(PosDatabase database)
     {
         try
         {
-            if (!IsValidManifest(path)) return false;
+            if (!IsValidManifest(path) || !IsAutomaticBackup(path)) return false;
             using var connection = new SqliteConnection(new SqliteConnectionStringBuilder
             {
                 DataSource = path,
@@ -246,7 +246,10 @@ public sealed class BackupService(PosDatabase database)
 
     private void PruneAutomaticBackups(string directory)
     {
-        var files = Directory.GetFiles(directory, "TIYA_AUTO_*.db").OrderByDescending(File.GetLastWriteTimeUtc).ToList();
+        var files = Directory.GetFiles(directory, "TIYA_AUTO_*.db")
+            .Where(IsAutomaticBackup)
+            .OrderByDescending(File.GetLastWriteTimeUtc)
+            .ToList();
         foreach (var old in files.Skip(AutomaticRetention))
         {
             try { File.Delete(old); var manifest = old + ".json"; if (File.Exists(manifest)) File.Delete(manifest); } catch { /* retain if in use */ }
