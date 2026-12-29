@@ -48,7 +48,7 @@ public sealed class ShiftService(PosDatabase database)
     public ShiftSnapshot? GetSnapshot(long shiftId, UserSession actor)
     {
         using var db = database.OpenConnection();
-        var actorName = RequireActiveUser(db, null, actor);
+        RequireActiveUser(db, null, actor);
         using (var owner = db.CreateCommand())
         {
             owner.CommandText = "SELECT user_id FROM shift_sessions WHERE id=$id";
