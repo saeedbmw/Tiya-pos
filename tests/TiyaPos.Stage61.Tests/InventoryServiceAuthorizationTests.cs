@@ -227,6 +227,46 @@ public sealed class InventoryServiceAuthorizationTests
 
 
     [Fact]
+    public void Supplier_split_payment_defaults_to_ninety_percent_cash_and_ten_percent_check_and_replays_atomically()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+            var supplierId = service.AddSupplier("تأمین‌کننده پرداخت ترکیبی", null, null);
+            service.ReceivePurchase(supplierId, "INV-SPLIT-PAY-01", [new PurchaseLineInput(1, 1, 10000)], null, "split-pay-setup");
+            const string key = "supplier-split-payment-stage61";
+            var first = service.RecordSupplierPaymentSplit(supplierId, 10000, 90, "CHK-900", "1405/12/29", null, null, key);
+            var replay = service.RecordSupplierPaymentSplit(supplierId, 10000, 90, "CHK-900", "1405/12/29", null, null, key);
+            Assert.Equal(first, replay);
+            Assert.Equal(0L, service.SupplierBalance(supplierId));
+            Assert.Equal(1L, Scalar(database, $"SELECT COUNT(*) FROM supplier_payments WHERE supplier_id={supplierId} AND method='نقدی' AND amount_toman=9000"));
+            Assert.Equal(1L, Scalar(database, $"SELECT COUNT(*) FROM supplier_payments WHERE supplier_id={supplierId} AND method='چک' AND amount_toman=1000 AND reference='CHK-900'"));
+            Assert.Equal(2L, Scalar(database, $"SELECT COUNT(*) FROM supplier_ledger WHERE supplier_id={supplierId} AND entry_type='payment'"));
+            Assert.Equal(1L, Scalar(database, $"SELECT COUNT(*) FROM supplier_payment_batches WHERE operation_key='{key}'"));
+            Assert.Equal(1L, Scalar(database, $"SELECT COUNT(*) FROM audit_log WHERE action='supplier_payment_recorded' AND entity_id='{supplierId}'"));
+        });
+    }
+
+    [Fact]
+    public void Supplier_split_payment_all_cash_needs_no_check_details_and_rejects_changed_replay()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+            var supplierId = service.AddSupplier("تأمین‌کننده نقدی کامل", null, null);
+            service.ReceivePurchase(supplierId, "INV-SPLIT-PAY-02", [new PurchaseLineInput(1, 1, 5000)], null, "split-cash-setup");
+            const string key = "supplier-all-cash-stage61";
+            service.RecordSupplierPaymentSplit(supplierId, 5000, 100, null, null, null, null, key);
+            Assert.Equal(0L, service.SupplierBalance(supplierId));
+            Assert.Equal(1L, Scalar(database, $"SELECT COUNT(*) FROM supplier_payments WHERE supplier_id={supplierId} AND method='نقدی' AND amount_toman=5000"));
+            Assert.Equal(0L, Scalar(database, $"SELECT COUNT(*) FROM supplier_payments WHERE supplier_id={supplierId} AND method='چک'"));
+            Assert.Throws<InvalidOperationException>(() => service.RecordSupplierPaymentSplit(supplierId, 5000, 80, "CHK-NEW", "1405/12/29", null, null, key));
+            Assert.Equal(1L, Scalar(database, $"SELECT COUNT(*) FROM supplier_payment_batches WHERE operation_key='{key}'"));
+            Assert.Equal(1L, Scalar(database, $"SELECT COUNT(*) FROM supplier_ledger WHERE supplier_id={supplierId} AND entry_type='payment'"));
+        });
+    }
+
+    [Fact]
     public void Supplier_payment_replay_with_same_operation_key_does_not_duplicate_payment_or_ledger()
     {
         WithDatabase((database, _, manager) =>

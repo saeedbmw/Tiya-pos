@@ -16,12 +16,13 @@
     <Border Background="White" CornerRadius="14" Padding="14" BorderBrush="{StaticResource Line}" BorderThickness="1" Margin="0,0,0,12"><StackPanel>
      <TextBlock Text="حساب تأمین‌کننده و پرداخت" FontSize="17" FontWeight="SemiBold" Margin="0,0,0,8"/>
      <TextBlock x:Name="SupplierBalanceText" Text="یک تأمین‌کننده انتخاب کنید." Foreground="{StaticResource Muted}" Margin="0,0,0,6"/>
-     <TextBox x:Name="SupplierPaymentAmount" Margin="0,3" ToolTip="مبلغ پرداخت به تومان"/>
-     <ComboBox x:Name="SupplierPaymentMethod" Margin="0,3" Height="38" SelectedIndex="0"><ComboBoxItem Content="نقدی"/><ComboBoxItem Content="کارت‌به‌کارت"/><ComboBoxItem Content="چک"/></ComboBox>
-     <TextBox x:Name="SupplierPaymentReference" Margin="0,3" ToolTip="شماره پیگیری یا شماره چک"/>
+     <TextBox x:Name="SupplierPaymentAmount" Margin="0,3" ToolTip="کل مبلغ پرداخت به تومان"/>
+     <TextBox x:Name="SupplierCashPercent" Margin="0,3" Text="90" ToolTip="درصد نقدی (پیش‌فرض ۹۰؛ برای تماماً نقدی ۱۰۰)"/>
+     <TextBlock Text="باقی‌مانده به‌صورت چک ثبت می‌شود. برای پرداخت نقدی کامل، درصد را ۱۰۰ بگذارید." FontSize="11" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,2,0,5"/>
+     <TextBox x:Name="SupplierPaymentReference" Margin="0,3" ToolTip="شماره چک (فقط در صورت وجود مبلغ چک)"/>
      <TextBox x:Name="SupplierCheckDueDate" Margin="0,3" ToolTip="تاریخ سررسید چک (شمسی)"/>
      <TextBox x:Name="SupplierCheckImagePath" Margin="0,3" ToolTip="مسیر عکس چک (اختیاری)"/>
-     <Button Content="ثبت پرداخت تأمین‌کننده" Click="SupplierPayment_Click" Margin="0,7,0,0"/>
+     <Button Content="ثبت پرداخت نقد و چک" Click="SupplierPayment_Click" Margin="0,7,0,0"/>
     </StackPanel></Border>
     <Border Background="White" CornerRadius="14" Padding="14" BorderBrush="{StaticResource Line}" BorderThickness="1" Margin="0,0,0,12"><StackPanel>
      <TextBlock Text="انبارگردانی و کالای معیوب" FontSize="17" FontWeight="SemiBold" Margin="0,0,0,8"/>

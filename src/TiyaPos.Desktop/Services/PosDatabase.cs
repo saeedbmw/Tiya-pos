@@ -85,6 +85,16 @@ public sealed class PosDatabase
           note TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, created_by TEXT NOT NULL DEFAULT 'local-operator',
           operation_key TEXT
         );
+        CREATE TABLE IF NOT EXISTS supplier_payment_batches (
+          operation_key TEXT PRIMARY KEY, supplier_id INTEGER NOT NULL REFERENCES suppliers(id),
+          total_amount_toman INTEGER NOT NULL CHECK(total_amount_toman > 0),
+          cash_amount_toman INTEGER NOT NULL CHECK(cash_amount_toman >= 0),
+          check_amount_toman INTEGER NOT NULL CHECK(check_amount_toman >= 0),
+          check_reference TEXT, check_due_date TEXT, check_image_path TEXT, note TEXT,
+          cash_payment_id INTEGER, check_payment_id INTEGER,
+          created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          CHECK(cash_amount_toman + check_amount_toman = total_amount_toman)
+        );
         CREATE TABLE IF NOT EXISTS stocktake_sessions (
           id INTEGER PRIMARY KEY, operation_key TEXT NOT NULL UNIQUE, note TEXT,
           created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, created_by TEXT NOT NULL DEFAULT 'local-operator'

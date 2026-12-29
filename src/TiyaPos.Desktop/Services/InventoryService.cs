@@ -281,6 +281,99 @@ public sealed class InventoryService(PosDatabase database, UserSession actor)
         cmd.Parameters.AddWithValue("$s",supplierId); return Convert.ToInt64(cmd.ExecuteScalar()??0L);
     }
 
+    public long RecordSupplierPaymentSplit(long supplierId, long totalAmount, int cashPercent, string? checkReference,
+        string? checkDueDate, string? checkImagePath, string? note, string operationKey)
+    {
+        var key = operationKey?.Trim();
+        if (string.IsNullOrWhiteSpace(key) || key.Length > 128)
+            throw new InvalidOperationException("شناسه یکتای پرداخت الزامی است.");
+        if (totalAmount <= 0) throw new InvalidOperationException("مبلغ پرداخت باید بیشتر از صفر باشد.");
+        if (cashPercent is < 0 or > 100) throw new InvalidOperationException("درصد نقدی باید بین صفر تا صد باشد.");
+        var cashAmount = checked((long)Math.Round(totalAmount * (cashPercent / 100m), MidpointRounding.AwayFromZero));
+        var checkAmount = totalAmount - cashAmount;
+        var normalizedReference = string.IsNullOrWhiteSpace(checkReference) ? null : checkReference.Trim();
+        var normalizedDueDate = string.IsNullOrWhiteSpace(checkDueDate) ? null : checkDueDate.Trim();
+        var normalizedImage = string.IsNullOrWhiteSpace(checkImagePath) ? null : checkImagePath.Trim();
+        var normalizedNote = string.IsNullOrWhiteSpace(note) ? null : note.Trim();
+        if (checkAmount > 0 && (string.IsNullOrWhiteSpace(normalizedReference) || string.IsNullOrWhiteSpace(normalizedDueDate)))
+            throw new InvalidOperationException("برای بخش پرداخت با چک، شماره چک و تاریخ سررسید الزامی است.");
+        if (checkAmount == 0 && (normalizedReference is not null || normalizedDueDate is not null || normalizedImage is not null))
+            throw new InvalidOperationException("وقتی مبلغ چک صفر است، اطلاعات چک نباید وارد شود.");
+
+        using var db = _database.OpenConnection();
+        using var tx = db.BeginTransaction();
+        var actorName = RequireManager(db, tx);
+        using (var prior = db.CreateCommand())
+        {
+            prior.Transaction = tx;
+            prior.CommandText = "SELECT supplier_id,total_amount_toman,cash_amount_toman,check_amount_toman,check_reference,check_due_date,check_image_path,note,cash_payment_id,check_payment_id FROM supplier_payment_batches WHERE operation_key=$k";
+            prior.Parameters.AddWithValue("$k", key);
+            using var reader = prior.ExecuteReader();
+            if (reader.Read())
+            {
+                var same = reader.GetInt64(0) == supplierId && reader.GetInt64(1) == totalAmount &&
+                    reader.GetInt64(2) == cashAmount && reader.GetInt64(3) == checkAmount &&
+                    (reader.IsDBNull(4) ? null : reader.GetString(4)) == normalizedReference &&
+                    (reader.IsDBNull(5) ? null : reader.GetString(5)) == normalizedDueDate &&
+                    (reader.IsDBNull(6) ? null : reader.GetString(6)) == normalizedImage &&
+                    (reader.IsDBNull(7) ? null : reader.GetString(7)) == normalizedNote;
+                var paymentId = !reader.IsDBNull(8) ? reader.GetInt64(8) : reader.GetInt64(9);
+                if (!same) throw new InvalidOperationException("این شناسه عملیات قبلاً با اطلاعات پرداخت متفاوت استفاده شده است.");
+                reader.Close(); tx.Commit(); return paymentId;
+            }
+        }
+        using (var balance = db.CreateCommand())
+        {
+            balance.Transaction = tx;
+            balance.CommandText = "SELECT COALESCE(SUM(CASE WHEN entry_type='purchase' THEN amount_toman ELSE -amount_toman END),0) FROM supplier_ledger WHERE supplier_id=$s";
+            balance.Parameters.AddWithValue("$s", supplierId);
+            if (Convert.ToInt64(balance.ExecuteScalar() ?? 0L) < totalAmount)
+                throw new InvalidOperationException("مبلغ پرداخت از بدهی باز تأمین‌کننده بیشتر است.");
+        }
+        long? cashPaymentId = null, checkPaymentId = null;
+        long InsertPayment(long amount, string method, string? reference, string? dueDate, string? image, string? paymentNote, string status)
+        {
+            using var payment = db.CreateCommand(); payment.Transaction = tx;
+            payment.CommandText = "INSERT INTO supplier_payments(supplier_id,amount_toman,method,reference,check_due_date,check_image_path,status,note,created_by,operation_key) VALUES($s,$a,$m,$r,$d,$i,$st,$n,$u,NULL); SELECT last_insert_rowid();";
+            payment.Parameters.AddWithValue("$s", supplierId); payment.Parameters.AddWithValue("$a", amount);
+            payment.Parameters.AddWithValue("$m", method); payment.Parameters.AddWithValue("$r", (object?)reference ?? DBNull.Value);
+            payment.Parameters.AddWithValue("$d", (object?)dueDate ?? DBNull.Value); payment.Parameters.AddWithValue("$i", (object?)image ?? DBNull.Value);
+            payment.Parameters.AddWithValue("$st", status); payment.Parameters.AddWithValue("$n", (object?)paymentNote ?? DBNull.Value);
+            payment.Parameters.AddWithValue("$u", actorName);
+            var id = Convert.ToInt64(payment.ExecuteScalar());
+            using var ledger = db.CreateCommand(); ledger.Transaction = tx;
+            ledger.CommandText = "INSERT INTO supplier_ledger(supplier_id,payment_id,entry_type,amount_toman,note,created_by) VALUES($s,$p,'payment',$a,$n,$u)";
+            ledger.Parameters.AddWithValue("$s", supplierId); ledger.Parameters.AddWithValue("$p", id);
+            ledger.Parameters.AddWithValue("$a", amount); ledger.Parameters.AddWithValue("$n", method == "چک" ? "پرداخت با چک صادرشده" : "پرداخت نقدی");
+            ledger.Parameters.AddWithValue("$u", actorName); ledger.ExecuteNonQuery();
+            return id;
+        }
+        if (cashAmount > 0) cashPaymentId = InsertPayment(cashAmount, "نقدی", null, null, null, normalizedNote, "ثبت_شده");
+        if (checkAmount > 0) checkPaymentId = InsertPayment(checkAmount, "چک", normalizedReference, normalizedDueDate, normalizedImage, normalizedNote, "صادر_شده");
+        using (var batch = db.CreateCommand())
+        {
+            batch.Transaction = tx;
+            batch.CommandText = "INSERT INTO supplier_payment_batches(operation_key,supplier_id,total_amount_toman,cash_amount_toman,check_amount_toman,check_reference,check_due_date,check_image_path,note,cash_payment_id,check_payment_id) VALUES($k,$s,$t,$c,$h,$r,$d,$i,$n,$cp,$hp)";
+            batch.Parameters.AddWithValue("$k", key); batch.Parameters.AddWithValue("$s", supplierId);
+            batch.Parameters.AddWithValue("$t", totalAmount); batch.Parameters.AddWithValue("$c", cashAmount);
+            batch.Parameters.AddWithValue("$h", checkAmount); batch.Parameters.AddWithValue("$r", (object?)normalizedReference ?? DBNull.Value);
+            batch.Parameters.AddWithValue("$d", (object?)normalizedDueDate ?? DBNull.Value); batch.Parameters.AddWithValue("$i", (object?)normalizedImage ?? DBNull.Value);
+            batch.Parameters.AddWithValue("$n", (object?)normalizedNote ?? DBNull.Value);
+            batch.Parameters.AddWithValue("$cp", (object?)cashPaymentId ?? DBNull.Value); batch.Parameters.AddWithValue("$hp", (object?)checkPaymentId ?? DBNull.Value);
+            batch.ExecuteNonQuery();
+        }
+        using (var audit = db.CreateCommand())
+        {
+            audit.Transaction = tx;
+            audit.CommandText = "INSERT INTO audit_log(actor,action,entity_type,entity_id,details_json) VALUES($u,'supplier_payment_recorded','supplier',$s,$d)";
+            audit.Parameters.AddWithValue("$u", actorName); audit.Parameters.AddWithValue("$s", supplierId.ToString());
+            audit.Parameters.AddWithValue("$d", System.Text.Json.JsonSerializer.Serialize(new { totalAmount, cashAmount, checkAmount, cashPercent, cashPaymentId, checkPaymentId, operationKey = key }));
+            audit.ExecuteNonQuery();
+        }
+        tx.Commit();
+        return cashPaymentId ?? checkPaymentId!.Value;
+    }
+
     public long RecordSupplierPayment(long supplierId,long amount,string method,string? reference,string? checkDueDate,string? checkImagePath,string? note)
         => RecordSupplierPayment(supplierId,amount,method,reference,checkDueDate,checkImagePath,note,Guid.NewGuid().ToString("N"));
 
