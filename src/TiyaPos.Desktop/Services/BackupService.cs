@@ -83,6 +83,7 @@ public sealed class BackupService(PosDatabase database)
         var emergency = Path.Combine(DefaultBackupDirectory, $"TIYA_BEFORE_RESTORE_{DateTime.Now:yyyyMMdd_HHmmss}.db");
         CreateBackup(emergency, actor, automatic: true);
         using var backup = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = fullPath, Mode = SqliteOpenMode.ReadOnly }.ToString());
+        backup.Open();
         using var live = database.OpenConnection();
         using (var checkpoint = live.CreateCommand()) { checkpoint.CommandText = "PRAGMA wal_checkpoint(TRUNCATE);"; checkpoint.ExecuteNonQuery(); }
         backup.BackupDatabase(live);
