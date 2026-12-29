@@ -354,6 +354,97 @@ public sealed class AuthServiceTests
         });
     }
 
+    [Fact]
+    public void CreateSeller_rejects_forged_and_revoked_manager_sessions_without_writes()
+    {
+        WithDatabase(database =>
+        {
+            var service = new AuthService(database);
+            var manager = CreateManager(service);
+            var forged = new UserSession(manager.UserId, "intruder", "مدیر جعلی", "manager");
+
+            Assert.Throws<UnauthorizedAccessException>(() => service.CreateSeller(forged, "seller", "فروشنده", SellerPassword));
+            Execute(database, "UPDATE app_users SET is_active=0 WHERE id=" + manager.UserId);
+            Assert.Throws<UnauthorizedAccessException>(() => service.CreateSeller(manager, "seller", "فروشنده", SellerPassword));
+
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM app_users"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='seller_created'"));
+        });
+    }
+
+    [Fact]
+    public void ResetPassword_rejects_forged_and_revoked_manager_sessions_without_side_effects()
+    {
+        WithDatabase(database =>
+        {
+            var service = new AuthService(database);
+            var manager = CreateManager(service);
+            service.CreateSeller(manager, "seller", "فروشنده", SellerPassword);
+            var forged = new UserSession(manager.UserId, "intruder", "مدیر جعلی", "manager");
+            var before = Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='password_reset'");
+
+            Assert.Throws<UnauthorizedAccessException>(() => service.ResetPassword(forged, "seller", "New-Strong-123!"));
+            Execute(database, "UPDATE app_users SET is_active=0 WHERE id=" + manager.UserId);
+            Assert.Throws<UnauthorizedAccessException>(() => service.ResetPassword(manager, "seller", "New-Strong-123!"));
+
+            Assert.Equal(LoginStatus.Success, service.Authenticate("seller", SellerPassword).Status);
+            Assert.Equal(before, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='password_reset'"));
+        });
+    }
+
+    [Fact]
+    public void SetUserActive_rejects_forged_and_revoked_manager_sessions_without_side_effects()
+    {
+        WithDatabase(database =>
+        {
+            var service = new AuthService(database);
+            var manager = CreateManager(service);
+            service.CreateSeller(manager, "seller", "فروشنده", SellerPassword);
+            var forged = new UserSession(manager.UserId, "intruder", "مدیر جعلی", "manager");
+            var before = Scalar(database, "SELECT is_active FROM app_users WHERE username='seller'");
+            var audits = Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action IN ('user_activated','user_deactivated')");
+
+            Assert.Throws<UnauthorizedAccessException>(() => service.SetUserActive(forged, "seller", false));
+            Execute(database, "UPDATE app_users SET is_active=0 WHERE id=" + manager.UserId);
+            Assert.Throws<UnauthorizedAccessException>(() => service.SetUserActive(manager, "seller", false));
+
+            Assert.Equal(before, Scalar(database, "SELECT is_active FROM app_users WHERE username='seller'"));
+            Assert.Equal(audits, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action IN ('user_activated','user_deactivated')"));
+        });
+    }
+
+    [Fact]
+    public void ListUsers_rejects_forged_and_revoked_manager_sessions()
+    {
+        WithDatabase(database =>
+        {
+            var service = new AuthService(database);
+            var manager = CreateManager(service);
+            var forged = new UserSession(manager.UserId, "intruder", "مدیر جعلی", "manager");
+
+            Assert.Throws<UnauthorizedAccessException>(() => service.ListUsers(forged));
+            Execute(database, "UPDATE app_users SET is_active=0 WHERE id=" + manager.UserId);
+            Assert.Throws<UnauthorizedAccessException>(() => service.ListUsers(manager));
+        });
+    }
+
+    [Fact]
+    public void ChangeOwnPassword_rejects_session_with_mismatched_database_identity_without_writes()
+    {
+        WithDatabase(database =>
+        {
+            var service = new AuthService(database);
+            var manager = CreateManager(service);
+            var forged = new UserSession(manager.UserId, "other-user", "کاربر دیگر", "manager");
+            var before = Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='password_changed'");
+
+            Assert.Throws<UnauthorizedAccessException>(() => service.ChangeOwnPassword(forged, ManagerPassword, "New-Strong-123!"));
+
+            Assert.Equal(LoginStatus.Success, service.Authenticate("admin", ManagerPassword).Status);
+            Assert.Equal(before, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='password_changed'"));
+        });
+    }
+
     private static UserSession CreateManager(AuthService service)
     {
         service.CreateInitialManager("admin", "مدیر", ManagerPassword);

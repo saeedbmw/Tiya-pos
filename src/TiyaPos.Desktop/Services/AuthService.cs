@@ -60,9 +60,17 @@ public sealed class AuthService
     {
         ValidatePassword(newPassword);
         using var db = _database.OpenConnection(); using var tx = db.BeginTransaction();
-        using var read = db.CreateCommand(); read.Transaction = tx; read.CommandText = "SELECT password_hash FROM app_users WHERE id=$id AND is_active=1"; read.Parameters.AddWithValue("$id", actor.UserId);
-        var stored = read.ExecuteScalar() as string;
-        if (stored is null || !VerifyPassword(currentPassword, stored)) throw new InvalidOperationException("رمز فعلی صحیح نیست.");
+        using var read = db.CreateCommand(); read.Transaction = tx; read.CommandText = "SELECT username,role,password_hash FROM app_users WHERE id=$id AND is_active=1"; read.Parameters.AddWithValue("$id", actor.UserId);
+        using var reader = read.ExecuteReader();
+        if (!reader.Read()) throw new UnauthorizedAccessException("نشست کاربر معتبر یا فعال نیست.");
+        var storedUsername = reader.GetString(0);
+        var storedRole = reader.GetString(1);
+        var stored = reader.GetString(2);
+        reader.Close();
+        if (!string.Equals(storedUsername, actor.Username, StringComparison.Ordinal) ||
+            !string.Equals(storedRole, actor.Role, StringComparison.Ordinal))
+            throw new UnauthorizedAccessException("هویت نشست با حساب کاربری مطابقت ندارد.");
+        if (!VerifyPassword(currentPassword, stored)) throw new InvalidOperationException("رمز فعلی صحیح نیست.");
         using var update = db.CreateCommand(); update.Transaction = tx; update.CommandText = "UPDATE app_users SET password_hash=$h,password_changed_at=CURRENT_TIMESTAMP WHERE id=$id";
         update.Parameters.AddWithValue("$h", HashPassword(newPassword)); update.Parameters.AddWithValue("$id", actor.UserId); update.ExecuteNonQuery();
         Audit(db, tx, actor.Username, "password_changed", "app_user", actor.Username, "تغییر رمز توسط خود کاربر"); tx.Commit();
@@ -140,7 +148,23 @@ public sealed class AuthService
     }
     private static void Audit(SqliteConnection db,SqliteTransaction tx,string actor,string action,string entity,string? id,string details)
     { using var cmd=db.CreateCommand();cmd.Transaction=tx;cmd.CommandText="INSERT INTO audit_log(actor,action,entity_type,entity_id,details_json) VALUES($a,$x,$e,$i,$d)";cmd.Parameters.AddWithValue("$a",actor);cmd.Parameters.AddWithValue("$x",action);cmd.Parameters.AddWithValue("$e",entity);cmd.Parameters.AddWithValue("$i",(object?)id??DBNull.Value);cmd.Parameters.AddWithValue("$d",details);cmd.ExecuteNonQuery(); }
-    private static void RequireManager(UserSession actor) { if (!actor.IsManager) throw new UnauthorizedAccessException("این عملیات فقط برای مدیر مجاز است."); }
+    private void RequireManager(UserSession actor)
+    {
+        if (actor is null || !actor.IsManager)
+            throw new UnauthorizedAccessException("این عملیات فقط برای مدیر مجاز است.");
+
+        using var db = _database.OpenConnection();
+        using var cmd = db.CreateCommand();
+        cmd.CommandText = "SELECT username,role,is_active FROM app_users WHERE id=$id";
+        cmd.Parameters.AddWithValue("$id", actor.UserId);
+        using var reader = cmd.ExecuteReader();
+        if (!reader.Read() ||
+            reader.GetInt32(2) != 1 ||
+            !string.Equals(reader.GetString(1), "manager", StringComparison.Ordinal) ||
+            !string.Equals(reader.GetString(0), actor.Username, StringComparison.Ordinal) ||
+            !string.Equals(actor.Role, "manager", StringComparison.Ordinal))
+            throw new UnauthorizedAccessException("نشست مدیر معتبر یا فعال نیست.");
+    }
     private static void ValidateCredentials(string username,string password) { if(string.IsNullOrWhiteSpace(username)||username.Trim().Length<3||username.Length>64) throw new ArgumentException("نام کاربری باید حداقل ۳ نویسه باشد."); ValidatePassword(password); }
     private static void ValidatePassword(string password) { if(string.IsNullOrWhiteSpace(password)||password.Length<10) throw new ArgumentException("رمز عبور باید حداقل ۱۰ نویسه داشته باشد."); }
     private static string HashPassword(string password) { var salt=RandomNumberGenerator.GetBytes(16); var hash=Rfc2898DeriveBytes.Pbkdf2(Encoding.UTF8.GetBytes(password),salt,Iterations,HashAlgorithmName.SHA256,32); return $"pbkdf2-sha256${Iterations}${Convert.ToBase64String(salt)}${Convert.ToBase64String(hash)}"; }
