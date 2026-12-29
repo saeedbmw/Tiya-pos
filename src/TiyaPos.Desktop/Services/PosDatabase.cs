@@ -85,7 +85,6 @@ public sealed class PosDatabase
           note TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, created_by TEXT NOT NULL DEFAULT 'local-operator',
           operation_key TEXT
         );
-        CREATE UNIQUE INDEX IF NOT EXISTS ux_supplier_payments_operation_key ON supplier_payments(operation_key) WHERE operation_key IS NOT NULL;
         CREATE TABLE IF NOT EXISTS stocktake_sessions (
           id INTEGER PRIMARY KEY, operation_key TEXT NOT NULL UNIQUE, note TEXT,
           created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, created_by TEXT NOT NULL DEFAULT 'local-operator'
