@@ -124,6 +124,171 @@ public sealed class Stage61DatabaseIntegrationTests
     }
 
     [Fact]
+    public void Sales_recovery_checkpoint_replaces_cart_and_discount_but_preserves_operation_identity()
+    {
+        WithDatabase(database =>
+        {
+            var (_, customerId, _) = CreateContext(database);
+            var first = LoadVariant(database, 1);
+            var second = LoadVariant(database, 2);
+            const string cacheKey = "sales-cart-user-checkpoint-latest";
+            const string operationKey = "stage61-sales-checkpoint-stable-operation";
+            var cache = new RecoveryCacheService(database);
+            cache.Save(cacheKey, "sales-cart",
+                new TiyaPos.ViewModels.SalesViewModel.SalesRecoveryPayload(
+                    [new TiyaPos.ViewModels.SalesViewModel.RecoveryLine(first.Id, 1)], 0, operationKey, customerId, "open-cart-checkpoint"));
+            cache.Save(cacheKey, "sales-cart",
+                new TiyaPos.ViewModels.SalesViewModel.SalesRecoveryPayload(
+                    [new TiyaPos.ViewModels.SalesViewModel.RecoveryLine(first.Id, 2),
+                     new TiyaPos.ViewModels.SalesViewModel.RecoveryLine(second.Id, 1)],
+                    125, operationKey, customerId, "open-cart-checkpoint"));
+
+            var restarted = new RecoveryCacheService(database);
+            var snapshot = Assert.IsType<RecoverySnapshot>(restarted.Get(cacheKey));
+            var restored = Assert.IsType<TiyaPos.ViewModels.SalesViewModel.SalesRecoveryPayload>(
+                restarted.Deserialize<TiyaPos.ViewModels.SalesViewModel.SalesRecoveryPayload>(snapshot));
+            Assert.Equal(operationKey, restored.OperationKey);
+            Assert.Equal(customerId, restored.CustomerId);
+            Assert.Equal("open-cart-checkpoint", restored.OpenCartId);
+            Assert.Equal(125, restored.DiscountToman);
+            Assert.Collection(restored.Lines,
+                line => { Assert.Equal(first.Id, line.VariantId); Assert.Equal(2, line.Quantity); },
+                line => { Assert.Equal(second.Id, line.VariantId); Assert.Equal(1, line.Quantity); });
+        });
+    }
+
+    [Fact]
+    public void Failed_recovered_sale_rolls_back_earlier_lines_and_keeps_recovery_checkpoint()
+    {
+        WithDatabase(database =>
+        {
+            var (_, customerId, shiftId) = CreateContext(database);
+            var first = LoadVariant(database, 1);
+            var second = LoadVariant(database, 2);
+            Execute(database, $"UPDATE variants SET stock_quantity=0 WHERE id={second.Id};");
+            const string operationKey = "stage61-sales-recovery-failed-checkout";
+            const string cacheKey = "sales-cart-user-failed-checkout";
+            var cache = new RecoveryCacheService(database);
+            var payload = new TiyaPos.ViewModels.SalesViewModel.SalesRecoveryPayload(
+                [new TiyaPos.ViewModels.SalesViewModel.RecoveryLine(first.Id, 1),
+                 new TiyaPos.ViewModels.SalesViewModel.RecoveryLine(second.Id, 1)],
+                0, operationKey, customerId, null);
+            cache.Save(cacheKey, "sales-cart", payload);
+            var beforeFirst = Scalar(database, $"SELECT stock_quantity FROM variants WHERE id={first.Id};");
+
+            Assert.Throws<InvalidOperationException>(() => new SalesService(database).CommitSale(
+                [new CartLine { Variant = first }, new CartLine { Variant = second }],
+                0,
+                [new PaymentAllocation("نقدی", first.SalePriceToman + second.SalePriceToman, "cash")],
+                operationKey, customerId, shiftId, "qa-stage61"));
+
+            Assert.Equal(beforeFirst, Scalar(database, $"SELECT stock_quantity FROM variants WHERE id={first.Id};"));
+            Assert.Equal(0L, Scalar(database, $"SELECT COUNT(*) FROM sales WHERE operation_key='{operationKey}';"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM sale_payments;"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE reference_type='sale';"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='sale.created';"));
+            var retained = Assert.IsType<RecoverySnapshot>(cache.Get(cacheKey));
+            Assert.Equal(payload, cache.Deserialize<TiyaPos.ViewModels.SalesViewModel.SalesRecoveryPayload>(retained));
+        });
+    }
+
+    [Fact]
+    public void Recovered_sale_can_retry_after_stock_is_restored_using_the_same_operation_key()
+    {
+        WithDatabase(database =>
+        {
+            var (_, customerId, shiftId) = CreateContext(database);
+            var variant = LoadVariant(database, 1);
+            const string operationKey = "stage61-sales-recovery-retry-same-key";
+            const string cacheKey = "sales-cart-user-retry-same-key";
+            var cache = new RecoveryCacheService(database);
+            var payload = new TiyaPos.ViewModels.SalesViewModel.SalesRecoveryPayload(
+                [new TiyaPos.ViewModels.SalesViewModel.RecoveryLine(variant.Id, 1)], 0, operationKey, customerId, null);
+            cache.Save(cacheKey, "sales-cart", payload);
+            Execute(database, $"UPDATE variants SET stock_quantity=0 WHERE id={variant.Id};");
+            var payments = new[] { new PaymentAllocation("نقدی", variant.SalePriceToman, "cash") };
+            Assert.Throws<InvalidOperationException>(() => new SalesService(database).CommitSale(
+                [new CartLine { Variant = variant }], 0, payments, operationKey, customerId, shiftId, "qa-stage61"));
+            Assert.NotNull(cache.Get(cacheKey));
+
+            Execute(database, $"UPDATE variants SET stock_quantity=1 WHERE id={variant.Id};");
+            var sales = new SalesService(database);
+            var invoice = sales.CommitSale([new CartLine { Variant = variant }], 0, payments,
+                TiyaPos.ViewModels.SalesViewModel.ResolveRecoveryOperationKey(payload.OperationKey),
+                customerId, shiftId, "qa-stage61");
+            var replay = sales.CommitSale([new CartLine { Variant = variant }], 0, payments,
+                payload.OperationKey!, customerId, shiftId, "qa-stage61");
+
+            Assert.Equal(invoice, replay);
+            Assert.Equal(invoice, sales.FindCommittedInvoiceByOperationKey(operationKey));
+            Assert.Equal(1L, Scalar(database, $"SELECT COUNT(*) FROM sales WHERE operation_key='{operationKey}';"));
+            Assert.Equal(0L, Scalar(database, $"SELECT stock_quantity FROM variants WHERE id={variant.Id};"));
+            Assert.Equal(1L, Scalar(database, $"SELECT COUNT(*) FROM sale_payments WHERE sale_id=(SELECT id FROM sales WHERE operation_key='{operationKey}');"));
+            Assert.Equal(1L, Scalar(database, $"SELECT COUNT(*) FROM stock_movements WHERE reference_type='sale' AND reference_id=(SELECT id FROM sales WHERE operation_key='{operationKey}');"));
+            Assert.Equal(1L, Scalar(database, $"SELECT COUNT(*) FROM audit_log WHERE action='sale.created' AND entity_id=(SELECT id FROM sales WHERE operation_key='{operationKey}');"));
+        });
+    }
+
+    [Fact]
+    public void Successful_recovered_sale_clears_only_its_matching_checkpoint_and_preserves_other_user_cart()
+    {
+        WithDatabase(database =>
+        {
+            var (_, customerId, shiftId) = CreateContext(database);
+            var variant = LoadVariant(database, 1);
+            const string operationKey = "stage61-sales-recovery-clear-own-checkpoint";
+            const string cacheKey = "sales-cart-user-clear-own";
+            const string otherKey = "sales-cart-user-other";
+            var cache = new RecoveryCacheService(database);
+            var payload = new TiyaPos.ViewModels.SalesViewModel.SalesRecoveryPayload(
+                [new TiyaPos.ViewModels.SalesViewModel.RecoveryLine(variant.Id, 1)], 0, operationKey, customerId, null);
+            cache.Save(cacheKey, "sales-cart", payload);
+            cache.Save(otherKey, "sales-cart", new { OperationKey = "other-user-operation", Value = 9 });
+
+            var invoice = new SalesService(database).CommitSale(
+                [new CartLine { Variant = variant }], 0,
+                [new PaymentAllocation("نقدی", variant.SalePriceToman, "cash")],
+                operationKey, customerId, shiftId, "qa-stage61");
+
+            Assert.NotNull(new SalesService(database).FindCommittedInvoiceByOperationKey(payload.OperationKey));
+            Assert.True(cache.ClearIfMatches(cacheKey, "sales-cart", payload));
+            Assert.Null(cache.Get(cacheKey));
+            Assert.NotNull(cache.Get(otherKey));
+            Assert.Equal(invoice, ScalarText(database, $"SELECT invoice_number FROM sales WHERE operation_key='{operationKey}';"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM recovery_cache;"));
+        });
+    }
+
+    [Fact]
+    public void Stale_sales_recovery_cleanup_cannot_remove_a_newer_operation_after_checkout_restart()
+    {
+        WithDatabase(database =>
+        {
+            var (_, customerId, _) = CreateContext(database);
+            var variant = LoadVariant(database, 1);
+            const string cacheKey = "sales-cart-user-stale-cleanup";
+            var cache = new RecoveryCacheService(database);
+            var oldPayload = new TiyaPos.ViewModels.SalesViewModel.SalesRecoveryPayload(
+                [new TiyaPos.ViewModels.SalesViewModel.RecoveryLine(variant.Id, 1)], 0,
+                "stage61-sales-old-operation", customerId, null);
+            var newerPayload = new TiyaPos.ViewModels.SalesViewModel.SalesRecoveryPayload(
+                [new TiyaPos.ViewModels.SalesViewModel.RecoveryLine(variant.Id, 2)], 50,
+                "stage61-sales-new-operation", customerId, "open-cart-new");
+            cache.Save(cacheKey, "sales-cart", oldPayload);
+            cache.Save(cacheKey, "sales-cart", newerPayload);
+
+            Assert.False(cache.ClearIfMatches(cacheKey, "sales-cart", oldPayload));
+            var retained = Assert.IsType<RecoverySnapshot>(cache.Get(cacheKey));
+            var restored = Assert.IsType<TiyaPos.ViewModels.SalesViewModel.SalesRecoveryPayload>(
+                cache.Deserialize<TiyaPos.ViewModels.SalesViewModel.SalesRecoveryPayload>(retained));
+            Assert.Equal(newerPayload.OperationKey, restored.OperationKey);
+            Assert.Equal(newerPayload.DiscountToman, restored.DiscountToman);
+            Assert.Equal(newerPayload.OpenCartId, restored.OpenCartId);
+            Assert.Equal(2, Assert.Single(restored.Lines).Quantity);
+        });
+    }
+
+    [Fact]
     public void Customer_lookup_by_id_returns_active_record_and_excludes_deactivated_customers()
     {
         WithDatabase(database =>
