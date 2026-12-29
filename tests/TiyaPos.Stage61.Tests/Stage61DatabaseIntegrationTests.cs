@@ -4018,7 +4018,7 @@ public sealed class Stage61DatabaseIntegrationTests
             var today = DateOnly.FromDateTime(DateTime.UtcNow);
             var breakdown = Assert.Single(new ReportsService(database).GetPaymentBreakdown(today, today, manager));
             Assert.Equal("card_transfer", breakdown.MethodId);
-            Assert.Equal(variant.SalePriceToman, breakdown.AmountToman);
+            Assert.Equal(variant.SalePriceToman, breakdown.Amount);
 
             var cardTransfers = Assert.Single(new ReportsService(database).GetCardTransferSales(today, today, manager));
             Assert.Equal(activeInvoice, cardTransfers.InvoiceNumber);
