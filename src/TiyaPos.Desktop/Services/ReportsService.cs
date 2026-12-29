@@ -175,8 +175,9 @@ public sealed class ReportsService(PosDatabase database)
 
     public IReadOnlyList<LowStockItem> GetLowStock(UserSession actor)
     {
+        using var db=database.OpenConnection();using var tx=db.BeginTransaction(); RequireManager(db,tx,actor);
         var threshold = new StoreSettingsService(database).Load().LowStockThreshold;
-        using var db=database.OpenConnection();using var tx=db.BeginTransaction(); RequireManager(db,tx,actor); using var cmd=db.CreateCommand(); cmd.Transaction=tx;
+        using var cmd=db.CreateCommand(); cmd.Transaction=tx;
         cmd.CommandText="SELECT p.name,COALESCE(v.size,''),COALESCE(v.color,''),v.stock_quantity,MAX(v.min_stock_quantity,$threshold) FROM variants v JOIN products p ON p.id=v.product_id WHERE v.is_active=1 AND v.stock_quantity<=MAX(v.min_stock_quantity,$threshold) ORDER BY v.stock_quantity,p.name LIMIT 200";
         cmd.Parameters.AddWithValue("$threshold", threshold);
         using var r=cmd.ExecuteReader();var rows=new List<LowStockItem>();while(r.Read())rows.Add(new(r.GetString(0),r.GetString(1),r.GetString(2),r.GetInt32(3),r.GetInt32(4)));return rows;

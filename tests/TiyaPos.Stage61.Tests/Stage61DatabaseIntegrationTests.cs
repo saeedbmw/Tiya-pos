@@ -1335,6 +1335,66 @@ public sealed class Stage61DatabaseIntegrationTests
     }
 
     [Fact]
+    public void Inventory_sensitive_reads_require_a_persisted_active_manager_without_side_effects()
+    {
+        WithDatabase(database =>
+        {
+            CreateContext(database);
+            var seller = LoadSession(database, "qa-stage61");
+            var manager = LoadSession(database, "qa-manager");
+            var managerInventory = new InventoryService(database, manager);
+            var supplierId = managerInventory.AddSupplier("Stage61 security supplier", null, null);
+            managerInventory.ReceivePurchase(supplierId, "SEC-001",
+                [new PurchaseLineInput(1, 2, 123)], "security test setup", "stage61-inventory-security-setup");
+
+            var sellerInventory = new InventoryService(database, seller);
+            void AssertDenied(UserSession session)
+            {
+                var service = new InventoryService(database, session);
+                Assert.Throws<UnauthorizedAccessException>(() => service.Search());
+                Assert.Throws<UnauthorizedAccessException>(() => service.Suppliers());
+                Assert.Throws<UnauthorizedAccessException>(() => service.SupplierBalance(supplierId));
+            }
+
+            var auditBefore = Scalar(database, "SELECT COUNT(*) FROM audit_log;");
+            var ledgerBefore = Scalar(database, "SELECT COUNT(*) FROM supplier_ledger;");
+            var stockBefore = Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1;");
+            AssertDenied(seller);
+            AssertDenied(seller with { Role = "manager" });
+            AssertDenied(manager with { UserId = manager.UserId + 1000 });
+            AssertDenied(manager with { Username = "forged-manager" });
+
+            var inventory = Assert.Single(managerInventory.Search().Where(x => x.VariantId == 1));
+            Assert.Equal(123L, inventory.PurchasePrice);
+            Assert.Contains(managerInventory.Suppliers(), x => x.Id == supplierId);
+            Assert.Equal(246L, managerInventory.SupplierBalance(supplierId));
+
+            Execute(database, "UPDATE app_users SET is_active=0 WHERE username='qa-manager';");
+            AssertDenied(manager);
+            Assert.Equal(auditBefore, Scalar(database, "SELECT COUNT(*) FROM audit_log;"));
+            Assert.Equal(ledgerBefore, Scalar(database, "SELECT COUNT(*) FROM supplier_ledger;"));
+            Assert.Equal(stockBefore, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1;"));
+        });
+    }
+
+    [Fact]
+    public void Unauthorized_low_stock_report_checks_manager_before_loading_store_settings()
+    {
+        WithDatabase(database =>
+        {
+            CreateContext(database);
+            Execute(database, """
+                INSERT INTO store_settings(settings_key,settings_json,revision,updated_by,updated_at)
+                VALUES('store','not-json',1,'qa-stage61',CURRENT_TIMESTAMP)
+                ON CONFLICT(settings_key) DO UPDATE SET settings_json='not-json',revision=revision+1;
+                """);
+
+            var seller = LoadSession(database, "qa-stage61");
+            Assert.Throws<UnauthorizedAccessException>(() => new ReportsService(database).GetLowStock(seller));
+        });
+    }
+
+    [Fact]
     public void Legacy_return_tables_are_backed_up_then_removed_in_dependency_order()
     {
         var root = Path.Combine(Path.GetTempPath(), $"tiya-stage61-legacy-{Guid.NewGuid():N}");
