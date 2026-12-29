@@ -70,6 +70,62 @@ public sealed class OpenCartServiceTests
     }
 
     [Fact]
+    public void Concurrent_saves_of_independent_open_carts_persist_each_cart_and_audit()
+    {
+        WithDatabase(database =>
+        {
+            SeedVariant(database, 1, 101, 5);
+            SeedVariant(database, 2, 102, 8);
+            var service = new OpenCartService(database);
+
+            var firstSave = Task.Run(() => service.Save([Line(1, 5, 2)], 100));
+            var secondSave = Task.Run(() => service.Save([Line(2, 8, 3)], 250));
+            Task.WaitAll(firstSave, secondSave);
+
+            var firstId = firstSave.Result;
+            var secondId = secondSave.Result;
+            Assert.NotEqual(firstId, secondId);
+            Assert.Equal(2L, Scalar(database, "SELECT COUNT(*) FROM open_carts"));
+            Assert.Equal(2L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='cart.saved'"));
+            var first = Assert.IsType<(string Id, List<CartLine> Lines, long Discount)>(service.Load(firstId));
+            var second = Assert.IsType<(string Id, List<CartLine> Lines, long Discount)>(service.Load(secondId));
+            Assert.Equal(TestVariantId(1), first.Lines.Single().Variant.Id);
+            Assert.Equal(2, first.Lines.Single().Quantity);
+            Assert.Equal(100, first.Discount);
+            Assert.Equal(TestVariantId(2), second.Lines.Single().Variant.Id);
+            Assert.Equal(3, second.Lines.Single().Quantity);
+            Assert.Equal(250, second.Discount);
+        });
+    }
+
+    [Fact]
+    public void Concurrent_updates_of_same_open_cart_preserve_one_complete_payload_and_both_audits()
+    {
+        WithDatabase(database =>
+        {
+            SeedVariant(database, 1, 101, 5);
+            SeedVariant(database, 2, 102, 8);
+            var service = new OpenCartService(database);
+            var id = service.Save([Line(1, 5, 1)], 50, "cart-concurrent-update");
+
+            var firstUpdate = Task.Run(() => service.Save([Line(1, 5, 4)], 125, id));
+            var secondUpdate = Task.Run(() => service.Save([Line(2, 8, 6)], 475, id));
+            Task.WaitAll(firstUpdate, secondUpdate);
+
+            Assert.Equal(id, firstUpdate.Result);
+            Assert.Equal(id, secondUpdate.Result);
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM open_carts WHERE id=$id", ("$id", id)));
+            Assert.Equal(3L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='cart.saved' AND entity_id=$id", ("$id", id)));
+
+            var stored = Assert.IsType<(string Id, List<CartLine> Lines, long Discount)>(service.Load(id));
+            var line = Assert.Single(stored.Lines);
+            var isFirstPayload = line.Variant.Id == TestVariantId(1) && line.Quantity == 4 && stored.Discount == 125;
+            var isSecondPayload = line.Variant.Id == TestVariantId(2) && line.Quantity == 6 && stored.Discount == 475;
+            Assert.True(isFirstPayload || isSecondPayload, "The stored cart must match one complete submitted snapshot.");
+        });
+    }
+
+    [Fact]
     public void Save_and_load_with_customer_preserve_customer_identity()
     {
         WithDatabase(database =>
@@ -401,6 +457,25 @@ public sealed class OpenCartServiceTests
             Assert.Equal(2, restored.Lines.Single().Quantity);
             Assert.Equal(125, restored.Discount);
             Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='cart.saved' AND entity_id=$id", ("$id", id)));
+        });
+    }
+
+    [Fact]
+    public void Concurrent_delete_requests_for_same_open_cart_create_exactly_one_resume_audit()
+    {
+        WithDatabase(database =>
+        {
+            SeedVariant(database, 1, 101, 5);
+            var service = new OpenCartService(database);
+            var id = service.Save([Line(1, 5, 1)], 0);
+
+            var firstDelete = Task.Run(() => service.Delete(id));
+            var secondDelete = Task.Run(() => service.Delete(id));
+            Task.WaitAll(firstDelete, secondDelete);
+
+            Assert.Null(service.Load(id));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM open_carts WHERE id=$id", ("$id", id)));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='cart.resumed' AND entity_type='open_cart' AND entity_id=$id", ("$id", id)));
         });
     }
 
