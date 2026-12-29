@@ -34,7 +34,7 @@ check("backup database and manifest are published from staging files", "File.Mov
 check("restore requires manager authorization", "if (!actor.IsManager) throw new UnauthorizedAccessException" in backup)
 check("restore validates source before emergency snapshot", backup.find("ValidateDatabase(source);") >= 0 and backup.find("ValidateDatabase(source);") < backup.find("var emergency ="))
 check("restore creates emergency backup before replacing live database", backup.find("CreateBackup(emergency, actor, automatic: true);") >= 0 and backup.find("CreateBackup(emergency, actor, automatic: true);") < backup.find("backup.BackupDatabase(live);"))
-check("database integrity check is enforced", "PRAGMA integrity_check;" in backup and "result), \"ok\"" in backup)
+check("database integrity check is enforced", "PRAGMA integrity_check;" in backup and 'string.Equals(result, "ok", StringComparison.OrdinalIgnoreCase)' in backup)
 check("foreign-key violations are checked", "PRAGMA foreign_key_check;" in backup)
 check("required TIYA core tables are validated", all(f'"{table}"' in backup for table in ("products", "variants", "sales", "sale_payments", "app_users", "audit_log", "store_settings", "recovery_cache")))
 check("automatic backup reuse requires a valid automatic manifest", "if (!IsValidManifest(path) || !IsAutomaticBackup(path)) return false;" in backup)
