@@ -87,13 +87,12 @@ public sealed class BackupService(PosDatabase database)
         return path;
     }
 
-    public string CreateOnDemandBackup(string? directory = null)
+    public string CreateOnDemandBackup(UserSession actor, string? directory = null)
     {
         var folder = string.IsNullOrWhiteSpace(directory) ? DefaultBackupDirectory : Path.GetFullPath(directory.Trim());
         var fileName = CreateManualBackupFileName();
         var uniqueName = Path.GetFileNameWithoutExtension(fileName) + "_" + Guid.NewGuid().ToString("N") + Path.GetExtension(fileName);
-        return CreateBackup(Path.Combine(folder, uniqueName),
-            new UserSession(0, "system", "System", "manager"), automatic: false);
+        return CreateBackup(Path.Combine(folder, uniqueName), actor, automatic: false);
     }
 
     public IReadOnlyList<BackupInfo> ListBackups(string? directory = null)
@@ -121,18 +120,42 @@ public sealed class BackupService(PosDatabase database)
         var restoreTime = DateTime.Now;
         var emergency = Path.Combine(DefaultBackupDirectory, $"TIYA_BEFORE_RESTORE_{PersianDateStamp(restoreTime)}_{restoreTime:HHmmss}_{Guid.NewGuid():N}.db");
         CreateBackup(emergency, actor, automatic: true);
-        using var backup = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = fullPath, Mode = SqliteOpenMode.ReadOnly }.ToString());
+        using var backup = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = fullPath, Mode = SqliteOpenMode.ReadOnly, Pooling = false }.ToString());
         backup.Open();
         using var live = database.OpenConnection();
         using (var checkpoint = live.CreateCommand()) { checkpoint.CommandText = "PRAGMA wal_checkpoint(TRUNCATE);"; checkpoint.ExecuteNonQuery(); }
-        backup.BackupDatabase(live);
-        using (var verify = live.CreateCommand())
+        try
         {
-            verify.CommandText = "PRAGMA integrity_check;";
-            if (!string.Equals(Convert.ToString(verify.ExecuteScalar()), "ok", StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException("پس از بازیابی، بررسی سلامت پایگاه داده موفق نبود. نسخه اضطراری در پوشه پشتیبان موجود است.");
+            backup.BackupDatabase(live);
+            // Validate the database after it has been copied into the live connection,
+            // not only the source file. This also checks the required TIYA schema and FKs.
+            ValidateDatabase(live);
+            WriteAudit(actor.Username, "backup.restore", $"source={fullPath}; emergency={emergency}");
         }
-        WriteAudit(actor.Username, "backup.restore", $"source={fullPath}; emergency={emergency}");
+        catch (Exception restoreFailure)
+        {
+            // Restore is all-or-recover: if replacement, validation, or audit fails,
+            // put the pre-restore emergency snapshot back before reporting failure.
+            try
+            {
+                using var emergencySource = new SqliteConnection(new SqliteConnectionStringBuilder
+                {
+                    DataSource = emergency,
+                    Mode = SqliteOpenMode.ReadOnly,
+                    Pooling = false
+                }.ToString());
+                emergencySource.Open();
+                emergencySource.BackupDatabase(live);
+                ValidateDatabase(live);
+            }
+            catch (Exception rollbackFailure)
+            {
+                throw new AggregateException(
+                    "بازیابی ناموفق بود و بازگردانی نسخه اضطراری نیز کامل نشد. فایل نسخه اضطراری را حفظ کنید.",
+                    restoreFailure, rollbackFailure);
+            }
+            throw;
+        }
     }
 
     private static string PersianDateStamp(DateTime localTime)
