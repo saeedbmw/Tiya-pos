@@ -297,6 +297,90 @@ public sealed class BackupServiceTests
         });
     }
 
+
+    [Fact]
+    public void Restore_emergency_backup_contains_the_live_database_state_before_replacement()
+    {
+        WithDatabase((database, root) =>
+        {
+            var service = new BackupService(database);
+            var backupPath = Path.Combine(root, "source", "known-good.db");
+            service.CreateBackup(backupPath, Manager());
+            Execute(database, "UPDATE products SET name='STATE-BEFORE-RESTORE' WHERE id=(SELECT MIN(id) FROM products)");
+
+            service.Restore(backupPath, Manager());
+
+            var emergency = Assert.Single(Directory.GetFiles(service.DefaultBackupDirectory, "TIYA_BEFORE_RESTORE_*.db"));
+            Assert.Equal("ok", Integrity(emergency));
+            Assert.Equal("STATE-BEFORE-RESTORE",
+                ScalarText(new PosDatabase(emergency), "SELECT name FROM products ORDER BY id LIMIT 1"));
+            Assert.Equal("ok", Integrity(database.DatabasePath));
+        });
+    }
+
+    [Fact]
+    public void Restore_rejects_live_database_path_without_creating_emergency_backup_or_audit()
+    {
+        WithDatabase((database, root) =>
+        {
+            var service = new BackupService(database);
+            var originalName = ScalarText(database, "SELECT name FROM products ORDER BY id LIMIT 1");
+
+            Assert.Throws<InvalidOperationException>(() => service.Restore(database.DatabasePath, Manager()));
+
+            Assert.Equal(originalName, ScalarText(database, "SELECT name FROM products ORDER BY id LIMIT 1"));
+            Assert.False(Directory.Exists(service.DefaultBackupDirectory));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='backup.restore'"));
+        });
+    }
+
+    [Fact]
+    public void Create_automatic_backup_marks_manifest_and_audit_as_automatic()
+    {
+        WithDatabase((database, root) =>
+        {
+            var backupPath = Path.Combine(root, "automatic", "scheduled.db");
+            new BackupService(database).CreateBackup(backupPath, Manager(), automatic: true);
+
+            using var manifest = JsonDocument.Parse(File.ReadAllText(backupPath + ".json"));
+            Assert.True(manifest.RootElement.GetProperty("automatic").GetBoolean());
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='backup.automatic'"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='backup.manual'"));
+        });
+    }
+
+    [Fact]
+    public void Create_backup_rejects_blank_destination_without_creating_audit_or_backup_directory()
+    {
+        WithDatabase((database, root) =>
+        {
+            var service = new BackupService(database);
+
+            Assert.Throws<ArgumentException>(() => service.CreateBackup("   ", Manager()));
+
+            Assert.False(Directory.Exists(Path.Combine(root, "Backups")));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action LIKE 'backup.%'"));
+        });
+    }
+
+    [Fact]
+    public void Restore_rejects_directory_as_backup_without_creating_emergency_snapshot()
+    {
+        WithDatabase((database, root) =>
+        {
+            var directoryPath = Path.Combine(root, "not-a-file");
+            Directory.CreateDirectory(directoryPath);
+            var service = new BackupService(database);
+            var originalName = ScalarText(database, "SELECT name FROM products ORDER BY id LIMIT 1");
+
+            Assert.Throws<FileNotFoundException>(() => service.Restore(directoryPath, Manager()));
+
+            Assert.Equal(originalName, ScalarText(database, "SELECT name FROM products ORDER BY id LIMIT 1"));
+            Assert.False(Directory.Exists(service.DefaultBackupDirectory));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='backup.restore'"));
+        });
+    }
+
     private static UserSession Manager() => new(1, "manager", "Manager", "manager");
     private static UserSession Seller() => new(2, "seller", "Seller", "seller");
 
