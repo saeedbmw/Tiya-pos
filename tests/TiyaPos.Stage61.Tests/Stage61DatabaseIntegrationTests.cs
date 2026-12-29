@@ -4374,6 +4374,8 @@ public sealed class Stage61DatabaseIntegrationTests
     {
         WithDatabase(database =>
         {
+            CreateContext(database);
+            var manager = LoadSession(database, "qa-manager");
             var service = new StoreSettingsService(database);
             var settings = StoreSettingsService.Defaults with
             {
@@ -4381,7 +4383,7 @@ public sealed class Stage61DatabaseIntegrationTests
                 ReceiptPaperWidthMm = 58
             };
 
-            service.Save(settings, "qa-manager", 0);
+            service.Save(settings, manager, 0);
             var loaded = service.Load();
 
             Assert.Equal("TIYA Thermal", loaded.ReceiptPrinterName);
