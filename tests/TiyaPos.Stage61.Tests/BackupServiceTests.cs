@@ -568,6 +568,100 @@ public sealed class BackupServiceTests
         });
     }
 
+    [Fact]
+    public void Create_backup_rejects_manifest_directory_without_replacing_existing_backup()
+    {
+        WithDatabase((database, root) =>
+        {
+            var backupPath = Path.Combine(root, "protected", "snapshot.db");
+            var service = new BackupService(database);
+            service.CreateBackup(backupPath, Manager());
+            var originalName = ScalarText(new PosDatabase(backupPath), "SELECT name FROM products ORDER BY id LIMIT 1");
+            Execute(database, "UPDATE products SET name='NEW-LIVE-STATE' WHERE id=(SELECT MIN(id) FROM products)");
+            Directory.CreateDirectory(backupPath + ".json");
+
+            Assert.Throws<IOException>(() => service.CreateBackup(backupPath, Manager()));
+
+            Assert.Equal("ok", Integrity(backupPath));
+            Assert.Equal(originalName, ScalarText(new PosDatabase(backupPath), "SELECT name FROM products ORDER BY id LIMIT 1"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='backup.manual'"));
+        });
+    }
+
+    [Fact]
+    public void Create_backup_rejects_manifest_directory_without_publishing_database_or_audit()
+    {
+        WithDatabase((database, root) =>
+        {
+            var backupPath = Path.Combine(root, "blocked", "snapshot.db");
+            Directory.CreateDirectory(Path.GetDirectoryName(backupPath)!);
+            Directory.CreateDirectory(backupPath + ".json");
+
+            Assert.Throws<IOException>(() => new BackupService(database).CreateBackup(backupPath, Manager()));
+
+            Assert.False(File.Exists(backupPath));
+            Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(backupPath)!, "snapshot.db.*.tmp"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action LIKE 'backup.%'"));
+        });
+    }
+
+    [Fact]
+    public void Create_backup_preserves_legacy_temporary_sibling_when_publishing_successfully()
+    {
+        WithDatabase((database, root) =>
+        {
+            var backupPath = Path.Combine(root, "unique-temp", "snapshot.db");
+            Directory.CreateDirectory(Path.GetDirectoryName(backupPath)!);
+            var legacyTemp = backupPath + ".tmp";
+            File.WriteAllText(legacyTemp, "do-not-touch");
+            
+            new BackupService(database).CreateBackup(backupPath, Manager());
+
+            Assert.Equal("do-not-touch", File.ReadAllText(legacyTemp));
+            Assert.Equal("ok", Integrity(backupPath));
+            Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(backupPath)!, "snapshot.db.*.tmp")
+                .Where(path => !string.Equals(path, legacyTemp, StringComparison.OrdinalIgnoreCase)));
+        });
+    }
+
+    [Fact]
+    public void Create_backup_failure_for_directory_destination_preserves_existing_temporary_sibling()
+    {
+        WithDatabase((database, root) =>
+        {
+            var destinationDirectory = Path.Combine(root, "destination-is-directory.db");
+            Directory.CreateDirectory(destinationDirectory);
+            var legacyTemp = destinationDirectory + ".tmp";
+            File.WriteAllText(legacyTemp, "keep-existing-temp");
+            
+            Assert.Throws<IOException>(() =>
+                new BackupService(database).CreateBackup(destinationDirectory, Manager()));
+
+            Assert.True(Directory.Exists(destinationDirectory));
+            Assert.Equal("keep-existing-temp", File.ReadAllText(legacyTemp));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action LIKE 'backup.%'"));
+        });
+    }
+
+    [Fact]
+    public void Create_backup_concurrent_writes_to_same_destination_use_independent_staging_files()
+    {
+        WithDatabase((database, root) =>
+        {
+            var backupPath = Path.Combine(root, "concurrent", "snapshot.db");
+            var service = new BackupService(database);
+
+            Parallel.Invoke(
+                () => service.CreateBackup(backupPath, Manager()),
+                () => service.CreateBackup(backupPath, Manager()));
+
+            Assert.Equal("ok", Integrity(backupPath));
+            Assert.True(File.Exists(backupPath + ".json"));
+            Assert.Equal(2L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='backup.manual'"));
+            Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(backupPath)!, "snapshot.db.*.tmp"));
+        });
+    }
+
     private static UserSession Manager() => new(1, "manager", "Manager", "manager");
     private static UserSession Seller() => new(2, "seller", "Seller", "seller");
 

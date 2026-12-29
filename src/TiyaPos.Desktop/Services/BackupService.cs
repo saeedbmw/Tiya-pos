@@ -20,7 +20,14 @@ public sealed class BackupService(PosDatabase database)
         if (string.Equals(fullPath, database.DatabasePath, StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("مسیر پشتیبان نمی‌تواند با فایل اصلی پایگاه داده یکسان باشد.");
         Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
-        var temp = fullPath + ".tmp";
+        var manifestPath = fullPath + ".json";
+        // Refuse directory collisions before creating or replacing either published artifact.
+        if (Directory.Exists(fullPath)) throw new IOException("مسیر مقصد پشتیبان یک پوشه است.");
+        if (Directory.Exists(manifestPath)) throw new IOException("مسیر فایل مشخصات پشتیبان یک پوشه است.");
+
+        // Unique sibling staging files prevent concurrent operations from sharing a .tmp file.
+        var temp = fullPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        var manifestTemp = manifestPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
             using (var source = database.OpenConnection())
@@ -31,14 +38,21 @@ public sealed class BackupService(PosDatabase database)
                 source.BackupDatabase(destination);
                 ValidateDatabase(destination);
             }
-            if (File.Exists(fullPath)) File.Delete(fullPath);
-            File.Move(temp, fullPath);
+
             var manifest = new { product = "TIYA POS", formatVersion = 1, createdAtUtc = DateTime.UtcNow, automatic, databaseFile = Path.GetFileName(fullPath) };
-            File.WriteAllText(fullPath + ".json", JsonSerializer.Serialize(manifest, new JsonSerializerOptions { WriteIndented = true }));
+            File.WriteAllText(manifestTemp, JsonSerializer.Serialize(manifest, new JsonSerializerOptions { WriteIndented = true }));
+
+            // Publish by replacement; never delete the previous valid backup first.
+            File.Move(temp, fullPath, overwrite: true);
+            File.Move(manifestTemp, manifestPath, overwrite: true);
             WriteAudit(actor.Username, automatic ? "backup.automatic" : "backup.manual", fullPath);
             return fullPath;
         }
-        finally { if (File.Exists(temp)) File.Delete(temp); }
+        finally
+        {
+            if (File.Exists(temp)) File.Delete(temp);
+            if (File.Exists(manifestTemp)) File.Delete(manifestTemp);
+        }
     }
 
     public string CreateAutomaticDailyBackup()
