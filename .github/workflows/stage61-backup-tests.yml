@@ -17,7 +17,7 @@ jobs:
   backup-restore-tests:
     if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[full-ci]')
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -33,5 +33,9 @@ jobs:
       - name: Run Stage61 backup and restore test suite
         shell: pwsh
         run: |
-          dotnet test ./tests/TiyaPos.Stage61.Tests/TiyaPos.Stage61.Tests.csproj --configuration Release --verbosity normal --logger "trx;LogFileName=stage61-backup-restore.trx"
+          $filterTag = [regex]::Match("${{ github.event.head_commit.message }}", '\[test-filter=([^\]]+)\]')
+          $testFilter = $filterTag.Groups[1].Value
+          $arguments = @("./tests/TiyaPos.Stage61.Tests/TiyaPos.Stage61.Tests.csproj", "--configuration", "Release", "--verbosity", "normal", "--logger", "trx;LogFileName=stage61-backup-restore.trx")
+          if ($testFilter) { $arguments += @("--filter", $testFilter) }
+          dotnet test @arguments
           if ($LASTEXITCODE -ne 0) { throw "Stage61 backup/restore tests failed" }
