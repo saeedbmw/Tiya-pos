@@ -895,6 +895,63 @@ public sealed class BackupServiceTests
         });
     }
 
+    [Fact]
+    public void Create_automatic_backup_does_not_reuse_snapshot_when_manifest_is_missing()
+    {
+        AssertInvalidManifestIsNotReused(manifest => File.Delete(manifest));
+    }
+
+    [Fact]
+    public void Create_automatic_backup_does_not_reuse_snapshot_when_manifest_is_malformed()
+    {
+        AssertInvalidManifestIsNotReused(manifest => File.WriteAllText(manifest, "{not-json"));
+    }
+
+    [Fact]
+    public void Create_automatic_backup_does_not_reuse_snapshot_for_another_product()
+    {
+        AssertInvalidManifestIsNotReused(manifest =>
+            File.WriteAllText(manifest, File.ReadAllText(manifest).Replace("TIYA POS", "OTHER APP", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public void Create_automatic_backup_does_not_reuse_snapshot_with_unsupported_manifest_version()
+    {
+        AssertInvalidManifestIsNotReused(manifest =>
+            File.WriteAllText(manifest, File.ReadAllText(manifest).Replace("\"formatVersion\": 1", "\"formatVersion\": 99", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public void Create_automatic_backup_does_not_reuse_snapshot_when_manifest_names_another_database()
+    {
+        AssertInvalidManifestIsNotReused(manifest =>
+            File.WriteAllText(manifest, File.ReadAllText(manifest).Replace("\"databaseFile\":", "\"databaseFile\": \"different.db\", \"originalDatabaseFile\":", StringComparison.Ordinal)));
+    }
+
+    private static void AssertInvalidManifestIsNotReused(Action<string> invalidateManifest)
+    {
+        WithDatabase((database, root) =>
+        {
+            var service = new BackupService(database);
+            var folder = Path.Combine(root, "manifest-validation");
+            Directory.CreateDirectory(folder);
+            var prefix = $"TIYA_AUTO_{JalaliDate(DateTime.Now)}";
+            var candidate = Path.Combine(folder, prefix + "_100000_existing.db");
+            service.CreateBackup(candidate, Manager(), automatic: true);
+            invalidateManifest(candidate + ".json");
+
+            var selected = service.CreateAutomaticScheduledBackup("daily", folder);
+
+            Assert.NotEqual(candidate, selected);
+            Assert.True(File.Exists(selected));
+            Assert.True(File.Exists(selected + ".json"));
+            Assert.Equal("ok", Integrity(selected));
+            using var manifest = JsonDocument.Parse(File.ReadAllText(selected + ".json"));
+            Assert.Equal("TIYA POS", manifest.RootElement.GetProperty("product").GetString());
+            Assert.Equal(Path.GetFileName(selected), manifest.RootElement.GetProperty("databaseFile").GetString());
+        });
+    }
+
     private static string JalaliDate(DateTime localTime)
     {
         var calendar = new PersianCalendar();
