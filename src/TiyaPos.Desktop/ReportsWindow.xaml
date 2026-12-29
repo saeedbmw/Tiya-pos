@@ -1,0 +1,52 @@
+<Window x:Class="TiyaPos.ReportsWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="گزارش‌ها و هزینه‌ها | TIYA POS" Height="820" Width="1320" MinHeight="700" MinWidth="1050"
+        WindowStartupLocation="CenterOwner" FlowDirection="RightToLeft" FontFamily="Vazirmatn" Background="#F7F5F3">
+  <Grid Margin="22">
+    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+    <DockPanel Grid.Row="0" Margin="0,0,0,16">
+      <StackPanel><TextBlock Text="گزارش‌های مدیریتی" FontSize="24" FontWeight="Bold"/><TextBlock Text="فروش، سود برآوردی، موجودی و هزینه‌ها" Foreground="#777" Margin="0,4,0,0"/></StackPanel>
+      <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
+        <TextBlock Text="از تاریخ" VerticalAlignment="Center" Margin="0,0,6,0"/><DatePicker x:Name="FromDate" Width="145" Margin="0,0,12,0"/>
+        <TextBlock Text="تا تاریخ" VerticalAlignment="Center" Margin="0,0,6,0"/><DatePicker x:Name="ToDate" Width="145" Margin="0,0,12,0"/>
+        <Button Content="به‌روزرسانی" Click="Refresh_Click" Padding="18,8" Background="#B07C7C" Foreground="White"/>
+      </StackPanel>
+    </DockPanel>
+    <UniformGrid Grid.Row="1" Columns="5" Rows="3" Margin="0,0,0,16">
+      <Border Background="White" CornerRadius="10" Padding="12" Margin="3"><StackPanel><TextBlock Text="تعداد فاکتور" Foreground="#777"/><TextBlock x:Name="SalesCountText" FontSize="21" FontWeight="Bold"/></StackPanel></Border>
+      <Border Background="White" CornerRadius="10" Padding="12" Margin="3"><StackPanel><TextBlock Text="فروش خالص" Foreground="#777"/><TextBlock x:Name="NetSalesText" FontSize="19" FontWeight="Bold"/></StackPanel></Border>
+      <Border Background="White" CornerRadius="10" Padding="12" Margin="3"><StackPanel><TextBlock Text="تخفیف‌ها" Foreground="#777"/><TextBlock x:Name="DiscountText" FontSize="19" FontWeight="Bold"/></StackPanel></Border>
+      <Border Background="White" CornerRadius="10" Padding="12" Margin="3"><StackPanel><TextBlock Text="اعتباری ارائه‌دهنده" Foreground="#777"/><TextBlock x:Name="ProviderCreditText" FontSize="19" FontWeight="Bold"/></StackPanel></Border>
+      <Border Background="White" CornerRadius="10" Padding="12" Margin="3"><StackPanel><TextBlock Text="فروش ناخالص" Foreground="#777"/><TextBlock x:Name="GrossSalesText" FontSize="19" FontWeight="Bold"/></StackPanel></Border>
+      <Border Background="White" CornerRadius="10" Padding="12" Margin="3"><StackPanel><TextBlock Text="نقدی" Foreground="#777"/><TextBlock x:Name="CashText" FontSize="17" FontWeight="Bold"/></StackPanel></Border>
+      <Border Background="White" CornerRadius="10" Padding="12" Margin="3"><StackPanel><TextBlock Text="کارتخوان" Foreground="#777"/><TextBlock x:Name="CardText" FontSize="17" FontWeight="Bold"/></StackPanel></Border>
+      <Border Background="White" CornerRadius="10" Padding="12" Margin="3"><StackPanel><TextBlock Text="نسیه" Foreground="#777"/><TextBlock x:Name="CreditText" FontSize="17" FontWeight="Bold"/></StackPanel></Border>
+      <Border Background="White" CornerRadius="10" Padding="12" Margin="3"><StackPanel><TextBlock Text="هزینه‌ها" Foreground="#777"/><TextBlock x:Name="ExpensesText" FontSize="17" FontWeight="Bold"/></StackPanel></Border>
+      <Border Background="#F4E9ED" CornerRadius="10" Padding="12" Margin="3"><StackPanel><TextBlock Text="سود خالص برآوردی" Foreground="#75565D"/><TextBlock x:Name="NetProfitText" FontSize="17" FontWeight="Bold" Foreground="#75565D"/></StackPanel></Border>
+      <Border Background="White" CornerRadius="10" Padding="12" Margin="3"><StackPanel><TextBlock Text="بهای تمام‌شده برآوردی" Foreground="#777"/><TextBlock x:Name="CostText" FontSize="17" FontWeight="Bold"/></StackPanel></Border>
+      <Border Background="White" CornerRadius="10" Padding="12" Margin="3"><StackPanel><TextBlock Text="سود ناخالص برآوردی" Foreground="#777"/><TextBlock x:Name="GrossProfitText" FontSize="17" FontWeight="Bold"/></StackPanel></Border>
+      <Border Background="White" CornerRadius="10" Padding="12" Margin="3"><StackPanel><TextBlock Text="ارزش موجودی انبار" Foreground="#777"/><TextBlock x:Name="InventoryValueText" FontSize="17" FontWeight="Bold"/></StackPanel></Border>
+      <Border Background="White" CornerRadius="10" Padding="12" Margin="3"><StackPanel><TextBlock Text="بدهی مشتریان" Foreground="#777"/><TextBlock x:Name="CustomerDebtText" FontSize="17" FontWeight="Bold"/></StackPanel></Border>
+      <Border Background="White" CornerRadius="10" Padding="12" Margin="3"><StackPanel><TextBlock Text="بدهی تأمین‌کنندگان" Foreground="#777"/><TextBlock x:Name="SupplierDebtText" FontSize="17" FontWeight="Bold"/></StackPanel></Border>
+    </UniformGrid>
+    <TabControl Grid.Row="2">
+      <TabItem Header="پرفروش‌ها"><DataGrid x:Name="TopProductsGrid" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False" Margin="8"><DataGrid.Columns><DataGridTextColumn Header="کالا" Binding="{Binding Name}" Width="2*"/><DataGridTextColumn Header="تنوع" Binding="{Binding Variant}" Width="*"/><DataGridTextColumn Header="تعداد خالص" Binding="{Binding Quantity}" Width="*"/><DataGridTextColumn Header="فروش خالص (تومان)" Binding="{Binding NetRevenue,StringFormat={}{0:N0}}" Width="*"/></DataGrid.Columns></DataGrid></TabItem>
+      <TabItem Header="تفکیک روش‌های پرداخت"><DataGrid x:Name="PaymentBreakdownGrid" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False" Margin="8"><DataGrid.Columns><DataGridTextColumn Header="شناسه پایدار" Binding="{Binding MethodId}" Width="2*"/><DataGridTextColumn Header="گروه" Binding="{Binding MethodGroup}" Width="*"/><DataGridTextColumn Header="عنوان ثبت‌شده در فاکتور" Binding="{Binding Title}" Width="2*"/><DataGridTextColumn Header="مبلغ (تومان)" Binding="{Binding Amount,StringFormat={}{0:N0}}" Width="*"/></DataGrid.Columns></DataGrid></TabItem>
+      <TabItem Header="فروش‌های کارت‌به‌کارت"><DataGrid x:Name="CardTransferGrid" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False" Margin="8"><DataGrid.Columns><DataGridTextColumn Header="شماره فاکتور" Binding="{Binding InvoiceNumber}" Width="*"/><DataGridTextColumn Header="تاریخ و ساعت" Binding="{Binding CreatedAt}" Width="2*"/><DataGridTextColumn Header="فروشنده" Binding="{Binding Seller}" Width="*"/><DataGridTextColumn Header="مبلغ (تومان)" Binding="{Binding AmountToman,StringFormat={}{0:N0}}" Width="*"/><DataGridTextColumn Header="وضعیت ثبت" Binding="{Binding Status}" Width="2*"/></DataGrid.Columns></DataGrid></TabItem>
+      <TabItem Header="کمبود موجودی"><DataGrid x:Name="LowStockGrid" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False" Margin="8"><DataGrid.Columns><DataGridTextColumn Header="کالا" Binding="{Binding Name}" Width="2*"/><DataGridTextColumn Header="سایز" Binding="{Binding Size}"/><DataGridTextColumn Header="رنگ" Binding="{Binding Color}"/><DataGridTextColumn Header="موجودی" Binding="{Binding Stock}"/><DataGridTextColumn Header="حد هشدار" Binding="{Binding Minimum}"/></DataGrid.Columns></DataGrid></TabItem>
+      <TabItem Header="ثبت و مشاهده هزینه‌ها">
+        <DockPanel Margin="10">
+          <Border DockPanel.Dock="Top" Background="#FFF" Padding="10" CornerRadius="8" Margin="0,0,0,10">
+            <WrapPanel VerticalAlignment="Center">
+              <TextBox x:Name="ExpenseCategory" Width="130" Height="34" Margin="4" ToolTip="دسته هزینه؛ مثال اجاره"/>
+              <TextBox x:Name="ExpenseAmount" Width="140" Height="34" Margin="4" ToolTip="مبلغ به تومان"/>
+              <ComboBox x:Name="ExpenseMethod" Width="130" Height="34" Margin="4" SelectedIndex="0"><ComboBoxItem Content="نقدی"/><ComboBoxItem Content="کارتخوان"/><ComboBoxItem Content="کارت‌به‌کارت"/><ComboBoxItem Content="چک"/></ComboBox>
+              <TextBox x:Name="ExpenseDescription" Width="220" Height="34" Margin="4" ToolTip="شرح هزینه"/>
+              <Button Content="ثبت هزینه" Click="AddExpense_Click" Background="#B07C7C" Foreground="White" Padding="18,6" Margin="4"/>
+            </WrapPanel>
+          </Border>
+          <DataGrid x:Name="ExpensesGrid" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False"><DataGrid.Columns><DataGridTextColumn Header="تاریخ" Binding="{Binding CreatedAt}" Width="*"/><DataGridTextColumn Header="دسته" Binding="{Binding Category}" Width="*"/><DataGridTextColumn Header="مبلغ (تومان)" Binding="{Binding Amount,StringFormat={}{0:N0}}" Width="*"/><DataGridTextColumn Header="روش پرداخت" Binding="{Binding PaymentMethod}" Width="*"/><DataGridTextColumn Header="شرح" Binding="{Binding Description}" Width="2*"/></DataGrid.Columns></DataGrid>
+        </DockPanel>
+      </TabItem>
+    </TabControl>
+  </Grid>
+</Window>
