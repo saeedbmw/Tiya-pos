@@ -3855,4 +3855,112 @@ public sealed class Stage61DatabaseIntegrationTests
     }
 
 
+
+    [Fact]
+    public void Seller_can_cancel_sale_atomically_restore_stock_reverse_credit_and_exclude_it_from_reports()
+    {
+        WithDatabase(database =>
+        {
+            var (_, customerId, shiftId) = CreateContext(database);
+            var seller = LoadSession(database, "qa-stage61");
+            var manager = LoadSession(database, "qa-manager");
+            var variant = LoadVariant(database, 1);
+            var initialStock = variant.StockQuantity;
+            var invoice = new SalesService(database).CommitSale(
+                [new CartLine { Variant = variant, Quantity = 2 }], 0,
+                [new PaymentAllocation("نسیه", variant.SalePriceToman * 2, "store_credit")],
+                "stage61-cancel-credit-sale", customerId, shiftId, seller.Username);
+
+            var sales = new SalesService(database);
+            Assert.Equal(invoice, sales.CancelInvoice(invoice, seller, "مشتری از خرید منصرف شد"));
+
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM sales WHERE invoice_number='" + invoice + "';"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM sales WHERE invoice_number='" + invoice + "' AND cancelled_at IS NOT NULL AND cancelled_by='qa-stage61' AND cancellation_reason='مشتری از خرید منصرف شد';"));
+            Assert.Equal(initialStock, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1;"));
+            Assert.Equal(2L, Scalar(database, "SELECT SUM(quantity_delta) FROM stock_movements WHERE reference_type='sale' AND reference_id=(SELECT id FROM sales WHERE invoice_number='" + invoice + "') AND movement_type='sale_cancelled';"));
+            Assert.Equal(0L, Scalar(database, "SELECT SUM(CASE WHEN entry_type='debt' THEN amount_toman WHEN entry_type='payment' THEN -amount_toman ELSE 0 END) FROM customer_ledger WHERE customer_id=" + customerId + ";"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='sale.cancelled' AND entity_id=(SELECT id FROM sales WHERE invoice_number='" + invoice + "') AND actor='qa-stage61';"));
+
+            var today = DateOnly.FromDateTime(DateTime.UtcNow);
+            var reports = new ReportsService(database);
+            var summary = reports.GetSummary(today, today, manager);
+            Assert.Empty(reports.GetPaymentBreakdown(today, today, manager));
+            Assert.Equal(0, summary.SalesCount);
+            Assert.Equal(0, summary.NetSales);
+            Assert.Equal(0, summary.Credit);
+            Assert.Throws<InvalidOperationException>(() => sales.CancelInvoice(invoice, seller, "لغو تکراری"));
+        });
+    }
+
+    [Fact]
+    public void Cancellation_rolls_back_status_stock_movements_customer_ledger_and_audit_when_audit_insert_fails()
+    {
+        WithDatabase(database =>
+        {
+            var (_, customerId, shiftId) = CreateContext(database);
+            var seller = LoadSession(database, "qa-stage61");
+            var variant = LoadVariant(database, 1);
+            var invoice = new SalesService(database).CommitSale(
+                [new CartLine { Variant = variant }], 0,
+                [new PaymentAllocation("نسیه", variant.SalePriceToman, "store_credit")],
+                "stage61-cancel-audit-rollback", customerId, shiftId, seller.Username);
+            var stockAfterSale = Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1;");
+            var ledgerBefore = Scalar(database, "SELECT COUNT(*) FROM customer_ledger WHERE sale_id=(SELECT id FROM sales WHERE invoice_number='" + invoice + "');");
+            var movementsBefore = Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE reference_type='sale' AND reference_id=(SELECT id FROM sales WHERE invoice_number='" + invoice + "');");
+            Execute(database, """
+                CREATE TRIGGER reject_sale_cancellation_audit
+                BEFORE INSERT ON audit_log
+                WHEN NEW.action='sale.cancelled'
+                BEGIN
+                    SELECT RAISE(ABORT, 'cancellation audit unavailable');
+                END;
+                """);
+
+            Assert.Throws<SqliteException>(() => new SalesService(database).CancelInvoice(invoice, seller, "تست برگشت تراکنش"));
+
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM sales WHERE invoice_number='" + invoice + "' AND cancelled_at IS NOT NULL;"));
+            Assert.Equal(stockAfterSale, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1;"));
+            Assert.Equal(ledgerBefore, Scalar(database, "SELECT COUNT(*) FROM customer_ledger WHERE sale_id=(SELECT id FROM sales WHERE invoice_number='" + invoice + "');"));
+            Assert.Equal(movementsBefore, Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE reference_type='sale' AND reference_id=(SELECT id FROM sales WHERE invoice_number='" + invoice + "');"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='sale.cancelled';"));
+        });
+    }
+
+    [Fact]
+    public void Cancellation_rejects_missing_reason_forged_or_inactive_session_and_unknown_invoice_without_side_effects()
+    {
+        WithDatabase(database =>
+        {
+            CreateContext(database);
+            var seller = LoadSession(database, "qa-stage61");
+            var sales = new SalesService(database);
+            Assert.Throws<ArgumentException>(() => sales.CancelInvoice("unknown", seller, " "));
+            Assert.Throws<UnauthorizedAccessException>(() => sales.CancelInvoice("unknown", seller with { Role = "manager" }, "reason"));
+            Execute(database, "UPDATE app_users SET is_active=0 WHERE username='qa-stage61';");
+            Assert.Throws<UnauthorizedAccessException>(() => sales.CancelInvoice("unknown", seller, "reason"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='sale.cancelled';"));
+        });
+    }
+
+    [Fact]
+    public void Cancelled_card_transfer_invoice_is_removed_from_manager_card_transfer_report()
+    {
+        WithDatabase(database =>
+        {
+            var (_, customerId, shiftId) = CreateContext(database);
+            var seller = LoadSession(database, "qa-stage61");
+            var manager = LoadSession(database, "qa-manager");
+            var variant = LoadVariant(database, 1);
+            var invoice = new SalesService(database).CommitSale(
+                [new CartLine { Variant = variant }], 0,
+                [new PaymentAllocation("کارت‌به‌کارت", variant.SalePriceToman, "card_transfer")],
+                "stage61-cancel-card-transfer", customerId, shiftId, seller.Username);
+            var today = DateOnly.FromDateTime(DateTime.UtcNow);
+            var reports = new ReportsService(database);
+            Assert.Single(reports.GetCardTransferSales(today, today, manager));
+            new SalesService(database).CancelInvoice(invoice, seller, "ثبت اشتباه");
+            Assert.Empty(reports.GetCardTransferSales(today, today, manager));
+        });
+    }
+
 }

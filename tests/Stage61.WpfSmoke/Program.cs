@@ -106,6 +106,7 @@ internal static class Program
                     RequireVisible(window, "BackupButton");
                     RequireNamed(window, "انتخاب کالا");
                     RequireNamed(window, "سبد خرید");
+                    RequireVisible(window, "CancelInvoiceButton");
                     OpenAndVerifyManagerDialog(automation, window, "InventoryButton", "TIYA POS | کالا و انبار", "InventoryGrid");
                     OpenAndVerifyManagerDialog(automation, window, "UserManagementButton", "مدیریت کاربران", "UsersGrid");
                     OpenAndVerifyManagerDialog(automation, window, "ReportsButton", "گزارش‌ها و هزینه‌ها | TIYA POS", "TopProductsGrid");
@@ -124,6 +125,7 @@ internal static class Program
                     RequireAbsent(window, "BackupButton");
                     RequireNamed(window, "انتخاب کالا");
                     RequireNamed(window, "سبد خرید");
+                    RequireVisible(window, "CancelInvoiceButton");
 
                     var visibleText = window.FindAllDescendants(cf => cf.ByControlType(ControlType.Text))
                         .Select(element => element.Name)

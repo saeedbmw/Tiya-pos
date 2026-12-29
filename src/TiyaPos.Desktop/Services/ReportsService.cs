@@ -23,7 +23,7 @@ public sealed class ReportsService(PosDatabase database)
         cmd.CommandText = """
         WITH period_sales AS (
           SELECT s.id,s.subtotal_toman,s.discount_toman,s.total_toman
-          FROM sales s WHERE date(s.created_at)>=date($from) AND date(s.created_at)<date($to,'+1 day')
+          FROM sales s WHERE s.cancelled_at IS NULL AND date(s.created_at)>=date($from) AND date(s.created_at)<date($to,'+1 day')
         ), payment_rows AS (
           SELECT p.amount_toman,
             COALESCE(pm.method_group, CASE p.method
@@ -36,7 +36,7 @@ public sealed class ReportsService(PosDatabase database)
           SELECT sl.quantity AS net_qty,COALESCE(v.purchase_price_toman,0) AS unit_cost
           FROM sale_lines sl JOIN sales s ON s.id=sl.sale_id
           JOIN variants v ON v.id=sl.variant_id
-          WHERE date(s.created_at)>=date($from) AND date(s.created_at)<date($to,'+1 day')
+          WHERE s.cancelled_at IS NULL AND date(s.created_at)>=date($from) AND date(s.created_at)<date($to,'+1 day')
         )
         SELECT
           (SELECT COUNT(*) FROM period_sales),
@@ -88,7 +88,7 @@ public sealed class ReportsService(PosDatabase database)
         SELECT sl.product_name_snapshot,COALESCE(sl.color_snapshot,'') || ' / ' || COALESCE(sl.size_snapshot,''),
           SUM(sl.quantity),SUM(sl.line_total_toman)
         FROM sale_lines sl JOIN sales s ON s.id=sl.sale_id
-        WHERE date(s.created_at)>=date($from) AND date(s.created_at)<date($to,'+1 day')
+        WHERE s.cancelled_at IS NULL AND date(s.created_at)>=date($from) AND date(s.created_at)<date($to,'+1 day')
         GROUP BY sl.variant_id,sl.product_name_snapshot,sl.color_snapshot,sl.size_snapshot
         ORDER BY 3 DESC,4 DESC LIMIT $limit
         """;
@@ -121,7 +121,7 @@ public sealed class ReportsService(PosDatabase database)
             FROM sale_payments p
             JOIN sales s ON s.id=p.sale_id
             LEFT JOIN payment_methods pm ON pm.method_id=p.method_id
-            WHERE date(s.created_at)>=date($from) AND date(s.created_at)<date($to,'+1 day')
+            WHERE s.cancelled_at IS NULL AND date(s.created_at)>=date($from) AND date(s.created_at)<date($to,'+1 day')
             GROUP BY COALESCE(p.method_id,'legacy:' || p.method),
               COALESCE(pm.method_group, CASE p.method
                 WHEN 'نقدی' THEN 'cash' WHEN 'کارتخوان' THEN 'card'
@@ -153,7 +153,7 @@ public sealed class ReportsService(PosDatabase database)
         cmd.CommandText = """
             SELECT s.invoice_number,s.created_at,s.created_by,p.amount_toman,p.status
             FROM sale_payments p JOIN sales s ON s.id=p.sale_id
-            WHERE (p.method_id='card_transfer' OR p.method='کارت‌به‌کارت')
+            WHERE s.cancelled_at IS NULL AND (p.method_id='card_transfer' OR p.method='کارت‌به‌کارت')
               AND date(s.created_at)>=date($from) AND date(s.created_at)<date($to,'+1 day')
             ORDER BY s.created_at DESC,s.id DESC,p.id
             """;

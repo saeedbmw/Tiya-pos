@@ -114,7 +114,7 @@ public sealed class ShiftService(PosDatabase database)
                 WHEN 'نقدی' THEN 'cash' WHEN 'کارتخوان' THEN 'card'
                 WHEN 'نسیه' THEN 'store_credit' ELSE 'other' END)='store_credit' THEN p.amount_toman ELSE 0 END),0)
             FROM shift_sessions s
-            LEFT JOIN sales x ON x.shift_id=s.id
+            LEFT JOIN sales x ON x.shift_id=s.id AND x.cancelled_at IS NULL
             LEFT JOIN sale_payments p ON p.sale_id=x.id
             LEFT JOIN payment_methods pm ON pm.method_id=p.method_id
             WHERE s.id=$id AND s.user_id=$u AND s.status='open'
@@ -190,7 +190,7 @@ public sealed class ShiftService(PosDatabase database)
                 WHEN 'نقدی' THEN 'cash' WHEN 'کارتخوان' THEN 'card'
                 WHEN 'نسیه' THEN 'store_credit' ELSE 'other' END)='store_credit' THEN p.amount_toman ELSE 0 END),0)
             FROM shift_sessions s
-            LEFT JOIN sales x ON x.shift_id=s.id
+            LEFT JOIN sales x ON x.shift_id=s.id AND x.cancelled_at IS NULL
             LEFT JOIN sale_payments p ON p.sale_id=x.id
             LEFT JOIN payment_methods pm ON pm.method_id=p.method_id
             WHERE s.id=$id GROUP BY s.id

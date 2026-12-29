@@ -5,6 +5,129 @@ namespace TiyaPos.Services;
 
 public sealed class SalesService(PosDatabase database)
 {
+
+    public string CancelInvoice(string invoiceNumber, UserSession actor, string reason)
+    {
+        if (actor is null || actor.UserId <= 0 || string.IsNullOrWhiteSpace(actor.Username) || string.IsNullOrWhiteSpace(actor.Role))
+            throw new UnauthorizedAccessException("نشست کاربر معتبر نیست.");
+        if (string.IsNullOrWhiteSpace(invoiceNumber) || invoiceNumber.Trim().Length > 80)
+            throw new ArgumentException("شماره فاکتور معتبر الزامی است.", nameof(invoiceNumber));
+        if (string.IsNullOrWhiteSpace(reason) || reason.Trim().Length > 500)
+            throw new ArgumentException("شرح دلیل لغو الزامی است و نباید بیش از ۵۰۰ نویسه باشد.", nameof(reason));
+
+        using var db = database.OpenConnection();
+        using var tx = db.BeginTransaction();
+        string actorName;
+        using (var user = db.CreateCommand())
+        {
+            user.Transaction = tx;
+            user.CommandText = "SELECT username FROM app_users WHERE id=$id AND username=$username COLLATE NOCASE AND role=$role AND is_active=1";
+            user.Parameters.AddWithValue("$id", actor.UserId);
+            user.Parameters.AddWithValue("$username", actor.Username);
+            user.Parameters.AddWithValue("$role", actor.Role);
+            actorName = user.ExecuteScalar() as string
+                ?? throw new UnauthorizedAccessException("کاربر فعال و معتبر برای لغو فاکتور پیدا نشد.");
+        }
+
+        long saleId;
+        long? customerId;
+        string storedInvoice;
+        using (var sale = db.CreateCommand())
+        {
+            sale.Transaction = tx;
+            sale.CommandText = "SELECT id,invoice_number,customer_id FROM sales WHERE invoice_number=$invoice AND cancelled_at IS NULL";
+            sale.Parameters.AddWithValue("$invoice", invoiceNumber.Trim());
+            using var reader = sale.ExecuteReader();
+            if (!reader.Read()) throw new InvalidOperationException("فاکتور فعال با این شماره پیدا نشد یا قبلاً لغو شده است.");
+            saleId = reader.GetInt64(0);
+            storedInvoice = reader.GetString(1);
+            customerId = reader.IsDBNull(2) ? null : reader.GetInt64(2);
+        }
+
+        var lines = new List<(long VariantId, int Quantity, string Name)>();
+        using (var linesCommand = db.CreateCommand())
+        {
+            linesCommand.Transaction = tx;
+            linesCommand.CommandText = "SELECT variant_id,quantity,product_name_snapshot FROM sale_lines WHERE sale_id=$sale ORDER BY id";
+            linesCommand.Parameters.AddWithValue("$sale", saleId);
+            using var reader = linesCommand.ExecuteReader();
+            while (reader.Read()) lines.Add((reader.GetInt64(0), reader.GetInt32(1), reader.GetString(2)));
+        }
+        if (lines.Count == 0) throw new InvalidOperationException("اقلام فاکتور برای بازگرداندن موجودی پیدا نشدند.");
+
+        long creditDebt = 0;
+        if (customerId is not null)
+        {
+            using var debt = db.CreateCommand();
+            debt.Transaction = tx;
+            debt.CommandText = "SELECT COALESCE(SUM(amount_toman),0) FROM customer_ledger WHERE sale_id=$sale AND entry_type='debt'";
+            debt.Parameters.AddWithValue("$sale", saleId);
+            creditDebt = Convert.ToInt64(debt.ExecuteScalar());
+        }
+
+        using (var mark = db.CreateCommand())
+        {
+            mark.Transaction = tx;
+            mark.CommandText = "UPDATE sales SET cancelled_at=CURRENT_TIMESTAMP,cancelled_by=$actor,cancellation_reason=$reason WHERE id=$sale AND cancelled_at IS NULL";
+            mark.Parameters.AddWithValue("$actor", actorName);
+            mark.Parameters.AddWithValue("$reason", reason.Trim());
+            mark.Parameters.AddWithValue("$sale", saleId);
+            if (mark.ExecuteNonQuery() != 1) throw new InvalidOperationException("فاکتور هم‌زمان لغو شده است.");
+        }
+
+        foreach (var line in lines)
+        {
+            using (var stock = db.CreateCommand())
+            {
+                stock.Transaction = tx;
+                stock.CommandText = "UPDATE variants SET stock_quantity=stock_quantity+$qty WHERE id=$id";
+                stock.Parameters.AddWithValue("$qty", line.Quantity);
+                stock.Parameters.AddWithValue("$id", line.VariantId);
+                if (stock.ExecuteNonQuery() != 1) throw new InvalidOperationException($"تنوع کالای «{line.Name}» برای بازگرداندن موجودی پیدا نشد.");
+            }
+            using var movement = db.CreateCommand();
+            movement.Transaction = tx;
+            movement.CommandText = "INSERT INTO stock_movements(variant_id,movement_type,quantity_delta,reference_type,reference_id,note,created_by) VALUES($id,'sale_cancelled',$delta,'sale',$sale,$note,$actor)";
+            movement.Parameters.AddWithValue("$id", line.VariantId);
+            movement.Parameters.AddWithValue("$delta", line.Quantity);
+            movement.Parameters.AddWithValue("$sale", saleId);
+            movement.Parameters.AddWithValue("$note", "بازگشت موجودی فاکتور لغوشده: " + storedInvoice);
+            movement.Parameters.AddWithValue("$actor", actorName);
+            movement.ExecuteNonQuery();
+        }
+
+        if (customerId is not null && creditDebt > 0)
+        {
+            using var reversal = db.CreateCommand();
+            reversal.Transaction = tx;
+            reversal.CommandText = "INSERT INTO customer_ledger(customer_id,sale_id,entry_type,amount_toman,note) VALUES($customer,$sale,'payment',$amount,$note)";
+            reversal.Parameters.AddWithValue("$customer", customerId.Value);
+            reversal.Parameters.AddWithValue("$sale", saleId);
+            reversal.Parameters.AddWithValue("$amount", creditDebt);
+            reversal.Parameters.AddWithValue("$note", "برگشت بدهی فاکتور لغوشده " + storedInvoice);
+            reversal.ExecuteNonQuery();
+        }
+
+        using (var audit = db.CreateCommand())
+        {
+            audit.Transaction = tx;
+            audit.CommandText = "INSERT INTO audit_log(actor,action,entity_type,entity_id,details_json) VALUES($actor,'sale.cancelled','sale',$id,$details)";
+            audit.Parameters.AddWithValue("$actor", actorName);
+            audit.Parameters.AddWithValue("$id", saleId.ToString());
+            audit.Parameters.AddWithValue("$details", System.Text.Json.JsonSerializer.Serialize(new
+            {
+                invoice = storedInvoice,
+                reason = reason.Trim(),
+                restoredLines = lines.Select(x => new { x.VariantId, x.Quantity }),
+                reversedCustomerDebtToman = creditDebt
+            }));
+            audit.ExecuteNonQuery();
+        }
+
+        tx.Commit();
+        return storedInvoice;
+    }
+
     public string? FindCommittedInvoiceByOperationKey(string? operationKey)
     {
         if (string.IsNullOrWhiteSpace(operationKey) || operationKey.Length > 128) return null;

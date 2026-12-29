@@ -293,12 +293,42 @@ public sealed class PosDatabase
             }
         }
         MigratePaymentSchemas(db);
+        MigrateSaleCancellationColumns(db);
         MigrateSupplierPaymentOperationKey(db);
         MigrateRemovedReturnSchema(db);
         SeedPaymentMethods(db);
         SeedDemoData(db);
     }
 
+
+
+    private static void MigrateSaleCancellationColumns(SqliteConnection db)
+    {
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        using (var columns = db.CreateCommand())
+        {
+            columns.CommandText = "PRAGMA table_info(sales)";
+            using var reader = columns.ExecuteReader();
+            while (reader.Read()) names.Add(reader.GetString(1));
+        }
+
+        foreach (var migration in new (string Name, string Sql)[]
+        {
+            ("cancelled_at", "ALTER TABLE sales ADD COLUMN cancelled_at TEXT"),
+            ("cancelled_by", "ALTER TABLE sales ADD COLUMN cancelled_by TEXT"),
+            ("cancellation_reason", "ALTER TABLE sales ADD COLUMN cancellation_reason TEXT")
+        })
+        {
+            if (names.Contains(migration.Name)) continue;
+            using var alter = db.CreateCommand();
+            alter.CommandText = migration.Sql;
+            alter.ExecuteNonQuery();
+        }
+
+        using var index = db.CreateCommand();
+        index.CommandText = "CREATE INDEX IF NOT EXISTS ix_sales_active_created ON sales(cancelled_at,created_at DESC)";
+        index.ExecuteNonQuery();
+    }
 
     private static void MigrateSupplierPaymentOperationKey(SqliteConnection db)
     {
