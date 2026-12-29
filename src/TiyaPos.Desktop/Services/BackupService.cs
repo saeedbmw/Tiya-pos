@@ -45,9 +45,13 @@ public sealed class BackupService(PosDatabase database)
     {
         Directory.CreateDirectory(DefaultBackupDirectory);
         var today = DateTime.Now.ToString("yyyyMMdd");
-        var existing = Directory.GetFiles(DefaultBackupDirectory, $"TIYA_AUTO_{today}_*.db").OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault();
-        if (existing is not null) return existing;
-        var path = Path.Combine(DefaultBackupDirectory, $"TIYA_AUTO_{today}_{DateTime.Now:HHmmss}.db");
+        var existing = Directory.GetFiles(DefaultBackupDirectory, $"TIYA_AUTO_{today}_*.db")
+            .OrderByDescending(File.GetLastWriteTimeUtc);
+        foreach (var candidate in existing)
+        {
+            if (IsValidBackup(candidate)) return candidate;
+        }
+        var path = Path.Combine(DefaultBackupDirectory, $"TIYA_AUTO_{today}_{DateTime.Now:HHmmss}_{Guid.NewGuid():N}.db");
         var systemActor = new UserSession(0, "system", "System", "manager");
         CreateBackup(path, systemActor, automatic: true);
         PruneAutomaticBackups();
@@ -76,7 +80,7 @@ public sealed class BackupService(PosDatabase database)
             ValidateDatabase(source);
         }
         // Always create an emergency snapshot of the current database before restore.
-        var emergency = Path.Combine(DefaultBackupDirectory, $"TIYA_BEFORE_RESTORE_{DateTime.Now:yyyyMMdd_HHmmss}.db");
+        var emergency = Path.Combine(DefaultBackupDirectory, $"TIYA_BEFORE_RESTORE_{DateTime.Now:yyyyMMdd_HHmmss}_{Guid.NewGuid():N}.db");
         CreateBackup(emergency, actor, automatic: true);
         using var backup = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = fullPath, Mode = SqliteOpenMode.ReadOnly }.ToString());
         backup.Open();
@@ -127,6 +131,26 @@ public sealed class BackupService(PosDatabase database)
         var missing = RequiredTables.Where(table => !tables.Contains(table)).ToArray();
         if (missing.Length > 0)
             throw new InvalidDataException("فایل انتخاب‌شده ساختار پایگاه داده TIYA POS را ندارد یا ناقص است: " + string.Join(", ", missing));
+    }
+
+    private static bool IsValidBackup(string path)
+    {
+        try
+        {
+            using var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+            {
+                DataSource = path,
+                Mode = SqliteOpenMode.ReadOnly,
+                Pooling = false
+            }.ToString());
+            connection.Open();
+            ValidateDatabase(connection);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     private void PruneAutomaticBackups()
