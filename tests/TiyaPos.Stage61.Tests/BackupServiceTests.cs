@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Globalization;
 using Microsoft.Data.Sqlite;
 using TiyaPos.Services;
 using Xunit;
@@ -163,6 +164,82 @@ public sealed class BackupServiceTests
     }
 
     [Fact]
+    public void Create_automatic_daily_backup_filename_uses_jalali_date()
+    {
+        WithDatabase((database, root) =>
+        {
+            var path = new BackupService(database).CreateAutomaticDailyBackup();
+            var parts = Path.GetFileNameWithoutExtension(path).Split('_');
+            Assert.Equal("TIYA", parts[0]);
+            Assert.Equal("AUTO", parts[1]);
+            Assert.Equal(JalaliDate(File.GetLastWriteTime(path)), parts[2]);
+        });
+    }
+
+    [Fact]
+    public void Create_automatic_daily_backup_filename_uses_local_clock_time()
+    {
+        WithDatabase((database, root) =>
+        {
+            var path = new BackupService(database).CreateAutomaticDailyBackup();
+            var parts = Path.GetFileNameWithoutExtension(path).Split('_');
+            Assert.True(DateTime.TryParseExact(parts[3], "HHmmss", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed));
+            var fileTime = File.GetLastWriteTime(path);
+            var namedTime = fileTime.Date.Add(parsed.TimeOfDay);
+            Assert.True(Math.Abs((fileTime - namedTime).TotalSeconds) <= 10);
+        });
+    }
+
+    [Fact]
+    public void Restore_emergency_backup_filename_uses_jalali_date()
+    {
+        WithDatabase((database, root) =>
+        {
+            var service = new BackupService(database);
+            var source = Path.Combine(root, "source", "known-good.db");
+            service.CreateBackup(source, Manager());
+            service.Restore(source, Manager());
+
+            var path = Assert.Single(Directory.GetFiles(service.DefaultBackupDirectory, "TIYA_BEFORE_RESTORE_*.db"));
+            var parts = Path.GetFileNameWithoutExtension(path).Split('_');
+            Assert.Equal(JalaliDate(File.GetLastWriteTime(path)), parts[3]);
+        });
+    }
+
+    [Fact]
+    public void Restore_emergency_backup_filename_uses_local_clock_time()
+    {
+        WithDatabase((database, root) =>
+        {
+            var service = new BackupService(database);
+            var source = Path.Combine(root, "source", "known-good.db");
+            service.CreateBackup(source, Manager());
+            service.Restore(source, Manager());
+
+            var path = Assert.Single(Directory.GetFiles(service.DefaultBackupDirectory, "TIYA_BEFORE_RESTORE_*.db"));
+            var parts = Path.GetFileNameWithoutExtension(path).Split('_');
+            Assert.True(DateTime.TryParseExact(parts[4], "HHmmss", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed));
+            var fileTime = File.GetLastWriteTime(path);
+            var namedTime = fileTime.Date.Add(parsed.TimeOfDay);
+            Assert.True(Math.Abs((fileTime - namedTime).TotalSeconds) <= 10);
+        });
+    }
+
+    [Fact]
+    public void Create_backup_preserves_manager_selected_filename_and_destination()
+    {
+        WithDatabase((database, root) =>
+        {
+            var selectedPath = Path.Combine(root, "USB_DRIVE", "Manager_Selected_Backup.db");
+            var created = new BackupService(database).CreateBackup(selectedPath, Manager());
+
+            Assert.Equal(selectedPath, created);
+            Assert.True(File.Exists(selectedPath));
+            Assert.True(File.Exists(selectedPath + ".json"));
+        });
+    }
+
+    [Fact]
     public void Create_automatic_daily_backup_is_idempotent_for_same_day()
     {
         WithDatabase((database, root) =>
@@ -204,7 +281,7 @@ public sealed class BackupServiceTests
         {
             var service = new BackupService(database);
             Directory.CreateDirectory(service.DefaultBackupDirectory);
-            var today = DateTime.Now.ToString("yyyyMMdd");
+            var today = JalaliDate(DateTime.Now);
             var corrupt = Path.Combine(service.DefaultBackupDirectory, $"TIYA_AUTO_{today}_120000.db");
             File.WriteAllText(corrupt, "not a sqlite database");
 
@@ -223,7 +300,7 @@ public sealed class BackupServiceTests
         {
             var service = new BackupService(database);
             Directory.CreateDirectory(service.DefaultBackupDirectory);
-            var today = DateTime.Now.ToString("yyyyMMdd");
+            var today = JalaliDate(DateTime.Now);
             var unrelated = Path.Combine(service.DefaultBackupDirectory, $"TIYA_AUTO_{today}_120000.db");
             CreateSqliteFile(unrelated, "CREATE TABLE unrelated(id INTEGER PRIMARY KEY);");
 
@@ -242,7 +319,7 @@ public sealed class BackupServiceTests
         {
             var service = new BackupService(database);
             Directory.CreateDirectory(service.DefaultBackupDirectory);
-            var today = DateTime.Now.ToString("yyyyMMdd");
+            var today = JalaliDate(DateTime.Now);
             var invalid = Path.Combine(service.DefaultBackupDirectory, $"TIYA_AUTO_{today}_120000.db");
             service.CreateBackup(invalid, Manager(), automatic: true);
             ExecuteRaw(invalid, "INSERT INTO variants(product_id,barcode,sale_price_toman,stock_quantity) VALUES(999999,'ORPHAN-DAILY',100,1);");
@@ -262,7 +339,7 @@ public sealed class BackupServiceTests
         {
             var service = new BackupService(database);
             Directory.CreateDirectory(service.DefaultBackupDirectory);
-            var today = DateTime.Now.ToString("yyyyMMdd");
+            var today = JalaliDate(DateTime.Now);
             var valid = Path.Combine(service.DefaultBackupDirectory, $"TIYA_AUTO_{today}_100000_valid.db");
             var invalid = Path.Combine(service.DefaultBackupDirectory, $"TIYA_AUTO_{today}_120000_invalid.db");
             service.CreateBackup(valid, Manager(), automatic: true);
@@ -661,6 +738,12 @@ public sealed class BackupServiceTests
             Assert.Equal(2L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='backup.manual'"));
             Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(backupPath)!, "snapshot.db.*.tmp"));
         });
+    }
+
+    private static string JalaliDate(DateTime localTime)
+    {
+        var calendar = new PersianCalendar();
+        return $"{calendar.GetYear(localTime):0000}{calendar.GetMonth(localTime):00}{calendar.GetDayOfMonth(localTime):00}";
     }
 
     private static UserSession Manager() => new(1, "manager", "Manager", "manager");
