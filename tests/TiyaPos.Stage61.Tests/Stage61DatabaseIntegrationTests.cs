@@ -4344,4 +4344,118 @@ public sealed class Stage61DatabaseIntegrationTests
         });
     }
 
+
+    [Fact]
+    public void Cancelling_an_already_cancelled_invoice_is_rejected_without_duplicate_side_effects()
+    {
+        WithDatabase(database =>
+        {
+            var (_, customerId, shiftId) = CreateContext(database);
+            var seller = LoadSession(database, "qa-stage61");
+            var variant = LoadVariant(database, 1);
+            var invoice = new SalesService(database).CommitSale(
+                [new CartLine { Variant = variant }], 0,
+                [new PaymentAllocation("کارتخوان", variant.SalePriceToman, "card")],
+                "stage61-cancel-duplicate-attempt", customerId, shiftId, seller.Username);
+
+            var sales = new SalesService(database);
+            Assert.Equal(invoice, sales.CancelInvoice(invoice, seller, "لغو اولیه"));
+            var stockAfterFirstCancellation = Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1;");
+            var movementsAfterFirstCancellation = Scalar(database,
+                "SELECT COUNT(*) FROM stock_movements WHERE movement_type='sale_cancelled' AND reference_type='sale' AND reference_id=(SELECT id FROM sales WHERE invoice_number='" + invoice + "');");
+            var auditAfterFirstCancellation = Scalar(database,
+                "SELECT COUNT(*) FROM audit_log WHERE action='sale.cancelled' AND entity_id=(SELECT CAST(id AS TEXT) FROM sales WHERE invoice_number='" + invoice + "');");
+
+            Assert.Throws<InvalidOperationException>(() => sales.CancelInvoice(invoice, seller, "تلاش لغو مجدد"));
+
+            Assert.Equal(stockAfterFirstCancellation, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1;"));
+            Assert.Equal(movementsAfterFirstCancellation, Scalar(database,
+                "SELECT COUNT(*) FROM stock_movements WHERE movement_type='sale_cancelled' AND reference_type='sale' AND reference_id=(SELECT id FROM sales WHERE invoice_number='" + invoice + "');"));
+            Assert.Equal(auditAfterFirstCancellation, Scalar(database,
+                "SELECT COUNT(*) FROM audit_log WHERE action='sale.cancelled' AND entity_id=(SELECT CAST(id AS TEXT) FROM sales WHERE invoice_number='" + invoice + "');"));
+            Assert.Equal("لغو اولیه", ScalarText(database,
+                "SELECT cancellation_reason FROM sales WHERE invoice_number='" + invoice + "';"));
+        });
+    }
+
+    [Fact]
+    public void Cancellation_reason_accepts_exactly_500_characters_and_rejects_501_without_side_effects()
+    {
+        WithDatabase(database =>
+        {
+            var (_, customerId, shiftId) = CreateContext(database);
+            var seller = LoadSession(database, "qa-stage61");
+            var variant = LoadVariant(database, 1);
+            var sales = new SalesService(database);
+            var maximumReason = new string('ر', 500);
+            var maximumInvoice = sales.CommitSale(
+                [new CartLine { Variant = variant }], 0,
+                [new PaymentAllocation("کارتخوان", variant.SalePriceToman, "card")],
+                "stage61-cancel-reason-max", customerId, shiftId, seller.Username);
+
+            Assert.Equal(maximumInvoice, sales.CancelInvoice(maximumInvoice, seller, maximumReason));
+            Assert.Equal(maximumReason, ScalarText(database,
+                "SELECT cancellation_reason FROM sales WHERE invoice_number='" + maximumInvoice + "';"));
+
+            var overLimitInvoice = sales.CommitSale(
+                [new CartLine { Variant = variant }], 0,
+                [new PaymentAllocation("کارتخوان", variant.SalePriceToman, "card")],
+                "stage61-cancel-reason-over-limit", customerId, shiftId, seller.Username);
+            var stockBeforeRejectedCancellation = Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1;");
+            var auditBeforeRejectedCancellation = Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='sale.cancelled';");
+            var movementBeforeRejectedCancellation = Scalar(database,
+                "SELECT COUNT(*) FROM stock_movements WHERE movement_type='sale_cancelled';");
+
+            Assert.Throws<ArgumentException>(() =>
+                sales.CancelInvoice(overLimitInvoice, seller, new string('ر', 501)));
+
+            Assert.Equal(0L, Scalar(database,
+                "SELECT COUNT(*) FROM sales WHERE invoice_number='" + overLimitInvoice + "' AND cancelled_at IS NOT NULL;"));
+            Assert.Equal(stockBeforeRejectedCancellation, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1;"));
+            Assert.Equal(auditBeforeRejectedCancellation, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='sale.cancelled';"));
+            Assert.Equal(movementBeforeRejectedCancellation, Scalar(database,
+                "SELECT COUNT(*) FROM stock_movements WHERE movement_type='sale_cancelled';"));
+        });
+    }
+
+    [Fact]
+    public void Cancellation_preserves_original_invoice_line_and_payment_records_for_history()
+    {
+        WithDatabase(database =>
+        {
+            var (_, customerId, shiftId) = CreateContext(database);
+            var seller = LoadSession(database, "qa-stage61");
+            var variant = LoadVariant(database, 1);
+            var invoice = new SalesService(database).CommitSale(
+                [new CartLine { Variant = variant, Quantity = 2 }], 0,
+                [new PaymentAllocation("کارت‌به‌کارت", variant.SalePriceToman * 2, "card_transfer")],
+                "stage61-cancel-preserve-original-records", customerId, shiftId, seller.Username);
+            var saleId = Scalar(database, "SELECT id FROM sales WHERE invoice_number='" + invoice + "';");
+
+            var originalHeader = ScalarText(database,
+                "SELECT operation_key||'|'||invoice_number||'|'||subtotal_toman||'|'||discount_toman||'|'||total_toman||'|'||payment_method||'|'||received_toman||'|'||created_by " +
+                "FROM sales WHERE id=" + saleId + ";");
+            var originalLines = ScalarText(database,
+                "SELECT group_concat(product_name_snapshot||'|'||barcode_snapshot||'|'||COALESCE(size_snapshot,'')||'|'||COALESCE(color_snapshot,'')||'|'||quantity||'|'||unit_price_toman||'|'||line_total_toman, ';') " +
+                "FROM (SELECT * FROM sale_lines WHERE sale_id=" + saleId + " ORDER BY id);");
+            var originalPayments = ScalarText(database,
+                "SELECT group_concat(method_id||'|'||method||'|'||amount_toman||'|'||status, ';') " +
+                "FROM (SELECT * FROM sale_payments WHERE sale_id=" + saleId + " ORDER BY id);");
+
+            new SalesService(database).CancelInvoice(invoice, seller, "ثبت اشتباه؛ حفظ سابقه فاکتور");
+
+            Assert.Equal(originalHeader, ScalarText(database,
+                "SELECT operation_key||'|'||invoice_number||'|'||subtotal_toman||'|'||discount_toman||'|'||total_toman||'|'||payment_method||'|'||received_toman||'|'||created_by " +
+                "FROM sales WHERE id=" + saleId + ";"));
+            Assert.Equal(originalLines, ScalarText(database,
+                "SELECT group_concat(product_name_snapshot||'|'||barcode_snapshot||'|'||COALESCE(size_snapshot,'')||'|'||COALESCE(color_snapshot,'')||'|'||quantity||'|'||unit_price_toman||'|'||line_total_toman, ';') " +
+                "FROM (SELECT * FROM sale_lines WHERE sale_id=" + saleId + " ORDER BY id);"));
+            Assert.Equal(originalPayments, ScalarText(database,
+                "SELECT group_concat(method_id||'|'||method||'|'||amount_toman||'|'||status, ';') " +
+                "FROM (SELECT * FROM sale_payments WHERE sale_id=" + saleId + " ORDER BY id);"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM sales WHERE id=" + saleId + " AND cancelled_at IS NOT NULL;"));
+            Assert.Equal(invoice, ScalarText(database, "SELECT invoice_number FROM sales WHERE id=" + saleId + ";"));
+        });
+    }
+
 }
