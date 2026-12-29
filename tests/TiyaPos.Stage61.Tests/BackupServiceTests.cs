@@ -198,6 +198,108 @@ public sealed class BackupServiceTests
 
 
     [Fact]
+    public void Create_automatic_daily_backup_skips_corrupt_existing_snapshot()
+    {
+        WithDatabase((database, root) =>
+        {
+            var service = new BackupService(database);
+            Directory.CreateDirectory(service.DefaultBackupDirectory);
+            var today = DateTime.Now.ToString("yyyyMMdd");
+            var corrupt = Path.Combine(service.DefaultBackupDirectory, $"TIYA_AUTO_{today}_120000.db");
+            File.WriteAllText(corrupt, "not a sqlite database");
+
+            var created = service.CreateAutomaticDailyBackup();
+
+            Assert.NotEqual(corrupt, created);
+            Assert.Equal("ok", Integrity(created));
+            Assert.True(File.Exists(corrupt));
+        });
+    }
+
+    [Fact]
+    public void Create_automatic_daily_backup_skips_sqlite_file_without_tiya_schema()
+    {
+        WithDatabase((database, root) =>
+        {
+            var service = new BackupService(database);
+            Directory.CreateDirectory(service.DefaultBackupDirectory);
+            var today = DateTime.Now.ToString("yyyyMMdd");
+            var unrelated = Path.Combine(service.DefaultBackupDirectory, $"TIYA_AUTO_{today}_120000.db");
+            CreateSqliteFile(unrelated, "CREATE TABLE unrelated(id INTEGER PRIMARY KEY);");
+
+            var created = service.CreateAutomaticDailyBackup();
+
+            Assert.NotEqual(unrelated, created);
+            Assert.Equal("ok", Integrity(created));
+            Assert.True(File.Exists(unrelated));
+        });
+    }
+
+    [Fact]
+    public void Create_automatic_daily_backup_skips_snapshot_with_foreign_key_violations()
+    {
+        WithDatabase((database, root) =>
+        {
+            var service = new BackupService(database);
+            Directory.CreateDirectory(service.DefaultBackupDirectory);
+            var today = DateTime.Now.ToString("yyyyMMdd");
+            var invalid = Path.Combine(service.DefaultBackupDirectory, $"TIYA_AUTO_{today}_120000.db");
+            service.CreateBackup(invalid, Manager(), automatic: true);
+            ExecuteRaw(invalid, "INSERT INTO variants(product_id,barcode,sale_price_toman,stock_quantity) VALUES(999999,'ORPHAN-DAILY',100,1);");
+
+            var created = service.CreateAutomaticDailyBackup();
+
+            Assert.NotEqual(invalid, created);
+            Assert.Equal("ok", Integrity(created));
+            Assert.True(File.Exists(invalid));
+        });
+    }
+
+    [Fact]
+    public void Create_automatic_daily_backup_chooses_newest_valid_snapshot_not_newest_invalid_file()
+    {
+        WithDatabase((database, root) =>
+        {
+            var service = new BackupService(database);
+            Directory.CreateDirectory(service.DefaultBackupDirectory);
+            var today = DateTime.Now.ToString("yyyyMMdd");
+            var valid = Path.Combine(service.DefaultBackupDirectory, $"TIYA_AUTO_{today}_100000_valid.db");
+            var invalid = Path.Combine(service.DefaultBackupDirectory, $"TIYA_AUTO_{today}_120000_invalid.db");
+            service.CreateBackup(valid, Manager(), automatic: true);
+            File.WriteAllText(invalid, "broken");
+            File.SetLastWriteTimeUtc(valid, DateTime.UtcNow.AddMinutes(-5));
+            File.SetLastWriteTimeUtc(invalid, DateTime.UtcNow);
+
+            var selected = service.CreateAutomaticDailyBackup();
+
+            Assert.Equal(valid, selected);
+            Assert.Equal("ok", Integrity(selected));
+        });
+    }
+
+    [Fact]
+    public void Restore_creates_distinct_emergency_snapshots_for_repeated_restores()
+    {
+        WithDatabase((database, root) =>
+        {
+            var service = new BackupService(database);
+            var source = Path.Combine(root, "source", "known-good.db");
+            service.CreateBackup(source, Manager());
+            Execute(database, "UPDATE products SET name='BEFORE-FIRST-RESTORE' WHERE id=(SELECT MIN(id) FROM products)");
+
+            service.Restore(source, Manager());
+            service.Restore(source, Manager());
+
+            var emergency = Directory.GetFiles(service.DefaultBackupDirectory, "TIYA_BEFORE_RESTORE_*.db");
+            Assert.Equal(2, emergency.Length);
+            Assert.Equal(2, emergency.Distinct(StringComparer.OrdinalIgnoreCase).Count());
+            Assert.All(emergency, path => Assert.Equal("ok", Integrity(path)));
+            Assert.Contains(emergency, path =>
+                ScalarText(new PosDatabase(path), "SELECT name FROM products ORDER BY id LIMIT 1") == "BEFORE-FIRST-RESTORE");
+        });
+    }
+
+    [Fact]
     public void Automatic_backup_retention_keeps_latest_30_and_preserves_manual_backups()
     {
         WithDatabase((database, root) =>
