@@ -4580,4 +4580,94 @@ public sealed class Stage61DatabaseIntegrationTests
         });
     }
 
+    [Fact]
+    public void Card_transfer_report_requires_a_persisted_active_manager_and_rejects_forged_sessions()
+    {
+        WithDatabase(database =>
+        {
+            var (_, customerId, shiftId) = CreateContext(database);
+            var seller = LoadSession(database, "qa-stage61");
+            var manager = LoadSession(database, "qa-manager");
+            var variant = LoadVariant(database, 1);
+            new SalesService(database).CommitSale(
+                [new CartLine { Variant = variant }], 0,
+                [new PaymentAllocation("کارت‌به‌کارت", variant.SalePriceToman, "card_transfer")],
+                "stage61-card-transfer-manager-auth", customerId, shiftId, seller.Username);
+
+            var reports = new ReportsService(database);
+            var today = DateOnly.FromDateTime(DateTime.UtcNow);
+            Assert.Single(reports.GetCardTransferSales(today, today, manager));
+
+            Assert.Throws<UnauthorizedAccessException>(() =>
+                reports.GetCardTransferSales(today, today, seller));
+            Assert.Throws<UnauthorizedAccessException>(() =>
+                reports.GetCardTransferSales(today, today, seller with { Role = "manager" }));
+            Assert.Throws<UnauthorizedAccessException>(() =>
+                reports.GetCardTransferSales(today, today, manager with { UserId = manager.UserId + 1000 }));
+            Assert.Throws<UnauthorizedAccessException>(() =>
+                reports.GetCardTransferSales(today, today, manager with { Username = "forged-manager" }));
+
+            Execute(database, "UPDATE app_users SET is_active=0 WHERE username='qa-manager';");
+            Assert.Throws<UnauthorizedAccessException>(() =>
+                reports.GetCardTransferSales(today, today, manager));
+        });
+    }
+
+    [Fact]
+    public void Card_transfer_report_returns_only_transfer_allocations_for_inclusive_date_range_and_rejects_reversed_dates()
+    {
+        WithDatabase(database =>
+        {
+            var (_, customerId, shiftId) = CreateContext(database);
+            var seller = LoadSession(database, "qa-stage61");
+            var manager = LoadSession(database, "qa-manager");
+            var variant = LoadVariant(database, 1);
+            Assert.True(variant.SalePriceToman >= 3);
+            var transferOnFirstDay = variant.SalePriceToman / 3;
+            var cardOnFirstDay = variant.SalePriceToman - transferOnFirstDay;
+            var transferOnSecondDay = variant.SalePriceToman / 2;
+            var cardOnSecondDay = variant.SalePriceToman - transferOnSecondDay;
+            var sales = new SalesService(database);
+
+            var firstInvoice = sales.CommitSale(
+                [new CartLine { Variant = variant }], 0,
+                [
+                    new PaymentAllocation("کارت‌به‌کارت", transferOnFirstDay, "card_transfer"),
+                    new PaymentAllocation("کارتخوان", cardOnFirstDay, "card")
+                ],
+                "stage61-card-transfer-mixed-first-day", customerId, shiftId, seller.Username);
+            var secondInvoice = sales.CommitSale(
+                [new CartLine { Variant = variant }], 0,
+                [
+                    new PaymentAllocation("کارت‌به‌کارت", transferOnSecondDay, "card_transfer"),
+                    new PaymentAllocation("کارتخوان", cardOnSecondDay, "card")
+                ],
+                "stage61-card-transfer-mixed-second-day", customerId, shiftId, seller.Username);
+
+            Execute(database, """
+                UPDATE sales SET created_at='2026-01-15 12:00:00'
+                WHERE invoice_number='""" + firstInvoice + """';
+                UPDATE sales SET created_at='2026-01-16 12:00:00'
+                WHERE invoice_number='""" + secondInvoice + """';
+                """);
+
+            var reports = new ReportsService(database);
+            var firstDay = new DateOnly(2026, 1, 15);
+            var secondDay = new DateOnly(2026, 1, 16);
+            var firstDayRows = reports.GetCardTransferSales(firstDay, firstDay, manager);
+            var firstDayRow = Assert.Single(firstDayRows);
+            Assert.Equal(firstInvoice, firstDayRow.InvoiceNumber);
+            Assert.Equal(transferOnFirstDay, firstDayRow.AmountToman);
+
+            var bothDaysRows = reports.GetCardTransferSales(firstDay, secondDay, manager);
+            Assert.Equal(2, bothDaysRows.Count);
+            Assert.Contains(bothDaysRows, row => row.InvoiceNumber == firstInvoice
+                && row.AmountToman == transferOnFirstDay);
+            Assert.Contains(bothDaysRows, row => row.InvoiceNumber == secondInvoice
+                && row.AmountToman == transferOnSecondDay);
+            Assert.Throws<ArgumentException>(() =>
+                reports.GetCardTransferSales(secondDay, firstDay, manager));
+        });
+    }
+
 }
