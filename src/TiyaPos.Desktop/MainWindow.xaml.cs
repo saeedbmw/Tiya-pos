@@ -19,6 +19,8 @@ public partial class MainWindow : Window
     }
 
     private bool _discountFormatting;
+    private void OpenInvoicePicker_Click(object sender, RoutedEventArgs e) => InvoicePicker.IsDropDownOpen = true;
+
     private void DiscountBox_TextChanged(object sender, System.Windows.Controls.TextChangedEventArgs e)
     {
         if(_discountFormatting || sender is not System.Windows.Controls.TextBox box) return;

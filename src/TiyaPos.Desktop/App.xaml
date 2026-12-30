@@ -3,15 +3,15 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              ShutdownMode="OnExplicitShutdown">
   <Application.Resources>
-    <SolidColorBrush x:Key="Canvas" Color="#F7F4F2" />
+    <LinearGradientBrush x:Key="Canvas" StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#FBF2F7" Offset="0"/><GradientStop Color="#F4E6F0" Offset="0.48"/><GradientStop Color="#EFEAF8" Offset="1"/></LinearGradientBrush>
     <SolidColorBrush x:Key="Surface" Color="#FFFFFF" />
-    <SolidColorBrush x:Key="Ink" Color="#3F3539" />
-    <SolidColorBrush x:Key="Muted" Color="#887C81" />
-    <SolidColorBrush x:Key="Line" Color="#E8DFE2" />
-    <SolidColorBrush x:Key="Brand" Color="#A66F86" />
-    <SolidColorBrush x:Key="BrandDark" Color="#7F4E63" />
-    <SolidColorBrush x:Key="Success" Color="#31866B" />
-    <SolidColorBrush x:Key="Danger" Color="#B43D48" />
+    <SolidColorBrush x:Key="Ink" Color="#1F242D" />
+    <SolidColorBrush x:Key="Muted" Color="#6B7280" />
+    <SolidColorBrush x:Key="Line" Color="#EFEFF4" />
+    <SolidColorBrush x:Key="Brand" Color="#A23B65" />
+    <SolidColorBrush x:Key="BrandDark" Color="#8F2C53" />
+    <SolidColorBrush x:Key="Success" Color="#16A34A" />
+    <SolidColorBrush x:Key="Danger" Color="#EF4444" />
       <Style TargetType="Window"><Setter Property="FontFamily" Value="pack://application:,,,/TiyaPos.Desktop;component/Assets/Fonts/#Vazirmatn"/></Style>
     <Style TargetType="Button"><Setter Property="FontFamily" Value="pack://application:,,,/TiyaPos.Desktop;component/Assets/Fonts/#Vazirmatn"/><Setter Property="FontSize" Value="14"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Background" Value="#FFFDFD"/><Setter Property="Foreground" Value="#3F3539"/><Setter Property="BorderBrush" Value="#D8C9CF"/><Setter Property="BorderThickness" Value="1"/><Setter Property="Padding" Value="8,3"/><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button"><Border x:Name="Face" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="6" Padding="{TemplateBinding Padding}"><Border.Effect><DropShadowEffect Color="#775463" Opacity="0.25" BlurRadius="4" ShadowDepth="2" Direction="270"/></Border.Effect><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True"/></Border><ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Face" Property="Opacity" Value="0.88"/></Trigger><Trigger Property="IsPressed" Value="True"><Setter TargetName="Face" Property="Effect" Value="{x:Null}"/><Setter TargetName="Face" Property="Opacity" Value="0.78"/></Trigger><Trigger Property="IsEnabled" Value="False"><Setter TargetName="Face" Property="Opacity" Value="0.45"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>
     <Style TargetType="TextBox"><Setter Property="HorizontalContentAlignment" Value="Center"/><Setter Property="VerticalContentAlignment" Value="Center"/><Setter Property="FontFamily" Value="pack://application:,,,/TiyaPos.Desktop;component/Assets/Fonts/#Vazirmatn"/><Setter Property="FontSize" Value="14"/></Style>
