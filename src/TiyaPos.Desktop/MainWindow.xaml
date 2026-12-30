@@ -13,8 +13,8 @@
       <Setter Property="Background" Value="#EFFFFFFF"/>
       <Setter Property="BorderBrush" Value="#F7FFFFFF"/>
       <Setter Property="BorderThickness" Value="1"/>
-      <Setter Property="CornerRadius" Value="22"/>
-      <Setter Property="Padding" Value="15"/>
+      <Setter Property="CornerRadius" Value="22"/><Setter Property="Effect"><Setter.Value><DropShadowEffect Color="#775463" Opacity="0.10" BlurRadius="18" ShadowDepth="3" Direction="270"/></Setter.Value></Setter>
+      <Setter Property="Padding" Value="16"/>
     </Style>
     <Style x:Key="PrimaryAction" TargetType="Button">
       <Setter Property="Background" Value="#A23B65"/><Setter Property="Foreground" Value="White"/>
@@ -54,7 +54,7 @@
       </ControlTemplate></Setter.Value></Setter>
     </Style>
     <Style x:Key="CartCircle" TargetType="Button">
-      <Setter Property="Width" Value="28"/><Setter Property="Height" Value="28"/>
+      <Setter Property="Width" Value="32"/><Setter Property="Height" Value="32"/>
       <Setter Property="Background" Value="White"/><Setter Property="Foreground" Value="#A23B65"/>
       <Setter Property="BorderBrush" Value="#E5E7EB"/><Setter Property="BorderThickness" Value="1"/>
       <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
@@ -94,7 +94,7 @@
           <Border Width="54" Height="54" CornerRadius="15" Background="#FCEAF2" Margin="0,2,0,15">
             <TextBlock Text="T" FontSize="29" FontWeight="Bold" Foreground="#A23B65" VerticalAlignment="Center" HorizontalAlignment="Center"/>
           </Border>
-          <Button x:Name="SalesNavButton" Style="{StaticResource NavAction}" Width="88" Height="68" Margin="0,2,0,4" Tag="&#xE80F;" Content="فروش" Background="#D95384" FontSize="12" FontWeight="Bold"/>
+          <Button x:Name="SalesNavButton" Style="{StaticResource NavAction}" Width="88" Height="68" Margin="0,2,0,4" Tag="&#xE80F;" Content="فروش" FontSize="12" FontWeight="Bold"><Button.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#D95384"/><GradientStop Color="#B33966" Offset="1"/></LinearGradientBrush></Button.Background><Button.Effect><DropShadowEffect Color="#772D4E" Opacity="0.28" BlurRadius="20" ShadowDepth="8"/></Button.Effect></Button>
           <Button Style="{StaticResource NavAction}" Tag="&#xE7B8;" Content="کالا و انبار" x:Name="InventoryButton" Click="Inventory_Click"/>
           <Button Style="{StaticResource NavAction}" Tag="&#xE8C7;" Content="صندوق و شیفت" Click="Shift_Click"/>
           <Button Style="{StaticResource NavAction}" Tag="&#xE9D2;" Content="گزارش‌ها" x:Name="ReportsButton" Click="Reports_Click"/>
@@ -270,7 +270,7 @@
             <ListBox Grid.Row="1" ItemsSource="{Binding Cart}" BorderThickness="0" Background="Transparent" Padding="0,2"
                      ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto">
               <ListBox.ItemTemplate><DataTemplate>
-                <Border Background="#FAFAFC" BorderBrush="#F1F2F6" BorderThickness="1" CornerRadius="14" Padding="8" Margin="0,0,0,8">
+                <Border Background="#FAFAFC" BorderBrush="#F1F2F6" BorderThickness="1" CornerRadius="14" Padding="10" Margin="0,0,0,8">
                   <Grid FlowDirection="RightToLeft" MinHeight="46">
                     <Grid.ColumnDefinitions><ColumnDefinition Width="46"/><ColumnDefinition Width="*"/><ColumnDefinition Width="98"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="22"/></Grid.ColumnDefinitions>
                     <Border Width="46" Height="46" CornerRadius="10" Background="#F3F4F6" VerticalAlignment="Center">
@@ -281,7 +281,7 @@
                       <TextBlock Text="{Binding VariantLabel}" FontSize="10.5" Foreground="#6B7280" TextAlignment="Right" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
                     </StackPanel>
                     <Grid Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Center">
-                      <Grid.ColumnDefinitions><ColumnDefinition Width="30"/><ColumnDefinition Width="32"/><ColumnDefinition Width="30"/></Grid.ColumnDefinitions>
+                      <Grid.ColumnDefinitions><ColumnDefinition Width="34"/><ColumnDefinition Width="32"/><ColumnDefinition Width="34"/></Grid.ColumnDefinitions>
                       <Button Grid.Column="0" Style="{StaticResource CartCircle}" Tag="−" Command="{Binding DataContext.DecreaseCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}"/>
                       <TextBlock Grid.Column="1" Text="{Binding Quantity}" FontSize="13" FontWeight="SemiBold" Foreground="#1F242D" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                       <Button Grid.Column="2" Style="{StaticResource CartCircle}" Tag="+" Command="{Binding DataContext.IncreaseCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}"/>
