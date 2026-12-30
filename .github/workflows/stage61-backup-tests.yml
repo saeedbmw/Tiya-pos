@@ -33,11 +33,11 @@ jobs:
       - name: Run Stage61 backup and restore test suite
         shell: pwsh
         run: |
-          $filterTag = [regex]::Match("${{ github.event.head_commit.message }}", '\\[test-filter=([^\\]]+)\\]')
+          $filterTag = [regex]::Match("${{ github.event.head_commit.message }}", '\[test-filter=([^\]]+)\]')
           $testFilter = $filterTag.Groups[1].Value
           $project = "./tests/TiyaPos.Stage61.Tests/TiyaPos.Stage61.Tests.csproj"
           if ($testFilter) {
-            $filters = $testFilter -split '\\|'
+            $filters = $testFilter -split '\|'
             $index = 0
             foreach ($singleFilter in $filters) {
               $index++
