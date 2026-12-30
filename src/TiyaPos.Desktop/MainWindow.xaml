@@ -13,7 +13,7 @@
       <Setter Property="Background" Value="#EFFFFFFF"/>
       <Setter Property="BorderBrush" Value="#F7FFFFFF"/>
       <Setter Property="BorderThickness" Value="1"/>
-      <Setter Property="CornerRadius" Value="20"/>
+      <Setter Property="CornerRadius" Value="22"/>
       <Setter Property="Padding" Value="15"/>
     </Style>
     <Style x:Key="PrimaryAction" TargetType="Button">
@@ -36,7 +36,7 @@
       <Setter Property="BorderBrush" Value="#D9DCE4"/><Setter Property="BorderThickness" Value="1"/>
     </Style>
     <Style x:Key="NavAction" TargetType="Button">
-      <Setter Property="Height" Value="62"/><Setter Property="Margin" Value="3,3"/>
+      <Setter Property="Height" Value="58"/><Setter Property="Margin" Value="2,2"/>
       <Setter Property="Background" Value="Transparent"/><Setter Property="Foreground" Value="#FFF4F7"/>
       <Setter Property="FontSize" Value="11.5"/><Setter Property="FontWeight" Value="Medium"/>
       <Setter Property="BorderThickness" Value="0"/><Setter Property="Padding" Value="3"/>
@@ -80,7 +80,7 @@
   </Window.Resources>
 
   <Grid x:Name="DashboardRoot" Background="{StaticResource Canvas}" ClipToBounds="True">
-    <Grid.ColumnDefinitions><ColumnDefinition Width="112"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+    <Grid.ColumnDefinitions><ColumnDefinition Width="104"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
 
     <!-- Brand navigation rail -->
     <Border Grid.Column="0" CornerRadius="0,18,18,0" Padding="9,13">
@@ -109,94 +109,133 @@
 
     <!-- Main workspace -->
     <Grid Grid.Column="1" Margin="18,12,18,10" FlowDirection="LeftToRight">
-      <Grid.RowDefinitions><RowDefinition Height="72"/><RowDefinition Height="92"/><RowDefinition Height="*"/><RowDefinition Height="34"/></Grid.RowDefinitions>
+      <Grid.RowDefinitions><RowDefinition Height="78"/><RowDefinition Height="90"/><RowDefinition Height="*"/><RowDefinition Height="34"/></Grid.RowDefinitions>
 
-      <!-- Header -->
-      <Grid Grid.Row="0" Margin="2,0,2,8">
-        <Grid.ColumnDefinitions><ColumnDefinition Width="230"/><ColumnDefinition Width="*"/><ColumnDefinition Width="260"/></Grid.ColumnDefinitions>
-        <StackPanel Grid.Column="0" VerticalAlignment="Center" FlowDirection="LeftToRight">
-          <TextBlock Text="TIYA POS" FontSize="21" FontWeight="Bold" Foreground="#1F242D" TextAlignment="Left"/>
-          <TextBlock Text="مدیریت آسان، فروش بیشتر" FontSize="11.5" Foreground="#6B7280" TextAlignment="Left"/>
+      <!-- Header: brand, online order alert, notification and cashier profile -->
+      <Grid Grid.Row="0" Margin="0,0,0,8">
+        <Grid.ColumnDefinitions><ColumnDefinition Width="250"/><ColumnDefinition Width="*"/><ColumnDefinition Width="285"/></Grid.ColumnDefinitions>
+        <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" FlowDirection="LeftToRight">
+          <Border Width="50" Height="50" CornerRadius="14" Background="#FCEAF2" BorderBrush="#F8D6E6" BorderThickness="1" Margin="0,0,12,0">
+            <TextBlock Text="✦" FontSize="29" FontWeight="Bold" Foreground="#A23B65" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+          </Border>
+          <StackPanel VerticalAlignment="Center">
+            <TextBlock Text="TIYA POS" FontSize="20" FontWeight="Bold" Foreground="#1F242D" TextAlignment="Left"/>
+            <TextBlock Text="مدیریت آسان، فروش بیشتر" FontSize="11.5" Foreground="#6B7280" TextAlignment="Left" Margin="0,3,0,0"/>
+          </StackPanel>
         </StackPanel>
-        <Border Grid.Column="1" MaxWidth="560" Height="54" CornerRadius="15" BorderBrush="#F5C5DA" BorderThickness="1" Padding="12,5" HorizontalAlignment="Center">
-          <Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,0"><GradientStop Color="#FADCE9"/><GradientStop Color="#FDF1F6" Offset=".6"/><GradientStop Color="#FFFFFF" Offset="1"/></LinearGradientBrush></Border.Background>
+        <Border Grid.Column="1" MaxWidth="560" Height="56" CornerRadius="16" BorderBrush="#F5C5DA" BorderThickness="1" Padding="14,5" HorizontalAlignment="Center">
+          <Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,0"><GradientStop Color="#FADCE9"/><GradientStop Color="#FDF1F6" Offset=".58"/><GradientStop Color="#FFFFFF" Offset="1"/></LinearGradientBrush></Border.Background>
           <Grid FlowDirection="RightToLeft">
-            <Grid.ColumnDefinitions><ColumnDefinition Width="40"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-            <TextBlock Text="&#xE804;" FontFamily="Segoe MDL2 Assets" FontSize="25" Foreground="#A23B65" VerticalAlignment="Center"/>
+            <Grid.ColumnDefinitions><ColumnDefinition Width="42"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <TextBlock Text="&#xE7C1;" FontFamily="Segoe MDL2 Assets" FontSize="27" Foreground="#A63A64" VerticalAlignment="Center" HorizontalAlignment="Center"/>
             <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="7,0">
-              <TextBlock Text="سفارش‌های اینترنتی" FontWeight="Bold" FontSize="13" Foreground="#1F242D" TextAlignment="Right"/>
-              <TextBlock Text="برای مشاهده سفارش‌های جدید، از بخش سفارش‌ها استفاده کنید." FontSize="10.5" Foreground="#6B7280" TextAlignment="Right"/>
+              <TextBlock Text="یک سفارش اینترنتی جدید داری!" FontWeight="Bold" FontSize="14.5" Foreground="#1F242D" TextAlignment="Right"/>
+              <TextBlock Text="سفارش جدید از طریق وب‌سایت ثبت شده است." FontSize="11" Foreground="#6B7280" TextAlignment="Right"/>
             </StackPanel>
-            <Button Grid.Column="2" Style="{StaticResource PrimaryAction}" Content="فاکتورهای باز" Height="34" Click="OpenInvoicePicker_Click"/>
+            <Button Grid.Column="2" Style="{StaticResource PrimaryAction}" Content="دیدن سفارش" Height="34" Padding="16,5" Click="OpenInvoicePicker_Click"/>
           </Grid>
         </Border>
-        <StackPanel Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Right" FlowDirection="RightToLeft">
-          <TextBlock x:Name="SellerName" Text="صندوق فروش" FontSize="13" FontWeight="Bold" Foreground="#1F242D"/>
-          <TextBlock x:Name="SellerClock" FontSize="11" Foreground="#6B7280" Margin="0,2,0,0"/>
+        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Right" FlowDirection="LeftToRight">
+          <Button Width="38" Height="38" Margin="0,0,7,0" Background="White" BorderBrush="#EDF0F5" BorderThickness="1" ToolTip="اعلان‌ها" Click="OpenInvoicePicker_Click">
+            <Grid><TextBlock Text="&#xE7F4;" FontFamily="Segoe MDL2 Assets" FontSize="18" Foreground="#374151"/><Ellipse Width="8" Height="8" Fill="#EF4444" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,5,4,0"/></Grid>
+          </Button>
+          <Button Width="38" Height="38" Margin="0,0,8,0" Background="White" BorderBrush="#EDF0F5" BorderThickness="1" ToolTip="تنظیمات" Click="StoreSettings_Click">
+            <TextBlock Text="&#xE713;" FontFamily="Segoe MDL2 Assets" FontSize="18" Foreground="#4B5563"/>
+          </Button>
+          <Border Height="44" CornerRadius="22" Background="White" BorderBrush="#EDF0F5" BorderThickness="1" Padding="8,0,14,0">
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+              <Border Width="34" Height="34" CornerRadius="17" Background="#BFDBFE" Margin="0,0,9,0">
+                <TextBlock Text="&#xE77B;" FontFamily="Segoe MDL2 Assets" FontSize="18" Foreground="#2563EB" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+              </Border>
+              <StackPanel VerticalAlignment="Center" FlowDirection="RightToLeft">
+                <TextBlock x:Name="SellerName" Text="مهمان" FontSize="12.5" FontWeight="Bold" Foreground="#1F242D"/>
+                <TextBlock Text="صندوق فروش" FontSize="10" Foreground="#6B7280"/>
+              </StackPanel>
+            </StackPanel>
+          </Border>
         </StackPanel>
       </Grid>
 
-      <!-- KPI and welcome cards -->
+      <!-- KPI & welcome row: exact 4/2/2/2/2 desktop proportions -->
       <Grid Grid.Row="1" Margin="0,0,0,12">
-        <Grid.ColumnDefinitions><ColumnDefinition Width="1.7*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-        <Border Grid.Column="0" CornerRadius="17" BorderBrush="White" BorderThickness="1" Padding="15">
-          <Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,0"><GradientStop Color="#F6DBE7"/><GradientStop Color="#FDF7FA" Offset=".55"/><GradientStop Color="#FFFFFF" Offset="1"/></LinearGradientBrush></Border.Background>
-          <StackPanel VerticalAlignment="Center" FlowDirection="RightToLeft">
-            <TextBlock Text="تیامد | صندوق فروش" FontSize="18" FontWeight="ExtraBold" Foreground="#1F242D" TextAlignment="Right"/>
-            <TextBlock Text="به فروشگاه خود خوش آمدید" FontSize="12" Foreground="#6B7280" TextAlignment="Right" Margin="0,3,0,0"/>
-          </StackPanel>
+        <Grid.ColumnDefinitions><ColumnDefinition Width="4*"/><ColumnDefinition Width="2*"/><ColumnDefinition Width="2*"/><ColumnDefinition Width="2*"/><ColumnDefinition Width="2*"/></Grid.ColumnDefinitions>
+        <Border Grid.Column="0" CornerRadius="18" BorderBrush="#EFFFFFFF" BorderThickness="1" Padding="0" ClipToBounds="True">
+          <Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,0"><GradientStop Color="#F6DBE7"/><GradientStop Color="#FDF7FA" Offset=".48"/><GradientStop Color="#FFFFFF" Offset="1"/></LinearGradientBrush></Border.Background>
+          <Grid FlowDirection="LeftToRight">
+            <Border Width="132" HorizontalAlignment="Left" Background="#F8E8EF" ClipToBounds="True">
+              <TextBlock Text="TIYA" FontSize="26" FontWeight="ExtraBold" Foreground="#C77C9B" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,18,0" FlowDirection="RightToLeft">
+              <TextBlock Text="تیامد | صندوق فروش" FontSize="20" FontWeight="ExtraBold" Foreground="#1F242D" TextAlignment="Right"/>
+              <TextBlock Text="به فروشگاه خود خوش آمدید" FontSize="13.5" Foreground="#6B7280" TextAlignment="Right" Margin="0,5,0,0"/>
+            </StackPanel>
+          </Grid>
         </Border>
-        <Border Grid.Column="1" Margin="7,0,0,0" CornerRadius="17" Background="#FFFFFF" Padding="12">
-          <StackPanel VerticalAlignment="Center" FlowDirection="RightToLeft">
-            <TextBlock Text="&#xE7B8;" FontFamily="Segoe MDL2 Assets" Foreground="#9D325D" FontSize="21"/>
-            <TextBlock Text="کالاهای فعال" FontSize="11" Foreground="#6B7280"/>
-            <TextBlock Text="{Binding Products.Count}" FontSize="19" FontWeight="Bold" Foreground="#1F242D"/>
-          </StackPanel>
+        <Border Grid.Column="1" Margin="7,0,0,0" CornerRadius="18" Background="#F2FFFFFF" BorderBrush="#F7FFFFFF" BorderThickness="1" Padding="13">
+          <Grid FlowDirection="RightToLeft"><Grid.ColumnDefinitions><ColumnDefinition Width="50"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+            <Border Width="48" Height="48" CornerRadius="14" Background="#FDECF3" VerticalAlignment="Center"><TextBlock Text="&#xE7B8;" FontFamily="Segoe MDL2 Assets" FontSize="25" Foreground="#9D325D" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+            <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="10,0,0,0"><TextBlock Text="{Binding Products.Count}" FontSize="22" FontWeight="Bold" Foreground="#1F242D"/><TextBlock Text="تعداد کالاها" FontSize="11.5" Foreground="#6B7280" Margin="0,4,0,0"/></StackPanel>
+          </Grid>
         </Border>
-        <Border Grid.Column="2" Margin="7,0,0,0" CornerRadius="17" Background="#FFFFFF" Padding="12">
-          <StackPanel VerticalAlignment="Center" FlowDirection="RightToLeft">
-            <TextBlock Text="&#xE7B8;" FontFamily="Segoe MDL2 Assets" Foreground="#EA6A15" FontSize="21"/>
-            <TextBlock Text="موجودی کم" FontSize="11" Foreground="#6B7280"/>
-            <TextBlock Text="بررسی انبار" FontSize="14" FontWeight="Bold" Foreground="#1F242D"/>
-          </StackPanel>
+        <Border Grid.Column="2" Margin="7,0,0,0" CornerRadius="18" Background="#F2FFFFFF" BorderBrush="#F7FFFFFF" BorderThickness="1" Padding="13">
+          <Grid FlowDirection="RightToLeft"><Grid.ColumnDefinitions><ColumnDefinition Width="50"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+            <Border Width="48" Height="48" CornerRadius="14" Background="#FFF3E6" VerticalAlignment="Center"><TextBlock Text="&#xE7B8;" FontFamily="Segoe MDL2 Assets" FontSize="25" Foreground="#EA6A15" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+            <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="10,0,0,0"><TextBlock Text="—" FontSize="22" FontWeight="Bold" Foreground="#1F242D"/><TextBlock Text="موجودی کم" FontSize="11.5" Foreground="#6B7280" Margin="0,4,0,0"/></StackPanel>
+          </Grid>
         </Border>
-        <Border Grid.Column="3" Margin="7,0,0,0" CornerRadius="17" Background="#FFFFFF" Padding="12">
-          <StackPanel VerticalAlignment="Center" FlowDirection="RightToLeft">
-            <TextBlock Text="&#xE9D2;" FontFamily="Segoe MDL2 Assets" Foreground="#2563EB" FontSize="21"/>
-            <TextBlock Text="گزارش فروش" FontSize="11" Foreground="#6B7280"/>
-            <TextBlock Text="امروز" FontSize="14" FontWeight="Bold" Foreground="#1F242D"/>
-          </StackPanel>
+        <Border Grid.Column="3" Margin="7,0,0,0" CornerRadius="18" Background="#F2FFFFFF" BorderBrush="#F7FFFFFF" BorderThickness="1" Padding="13">
+          <Grid FlowDirection="RightToLeft"><Grid.ColumnDefinitions><ColumnDefinition Width="50"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+            <Border Width="48" Height="48" CornerRadius="14" Background="#EAF3FF" VerticalAlignment="Center"><TextBlock Text="&#xE9D2;" FontFamily="Segoe MDL2 Assets" FontSize="24" Foreground="#2563EB" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+            <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="10,0,0,0"><TextBlock Text="امروز" FontSize="18" FontWeight="Bold" Foreground="#1F242D"/><TextBlock Text="گزارش فروش" FontSize="11.5" Foreground="#6B7280" Margin="0,4,0,0"/></StackPanel>
+          </Grid>
         </Border>
-        <Border Grid.Column="4" Margin="7,0,0,0" CornerRadius="17" Background="#FFFFFF" Padding="12">
-          <StackPanel VerticalAlignment="Center" FlowDirection="RightToLeft">
-            <TextBlock Text="&#xE787;" FontFamily="Segoe MDL2 Assets" Foreground="#4B5563" FontSize="20"/>
-            <TextBlock Text="تاریخ و ساعت" FontSize="11" Foreground="#6B7280"/>
-            <TextBlock Text="{Binding ElementName=SellerClock, Path=Text}" FontSize="10" Foreground="#6B7280" TextTrimming="CharacterEllipsis"/>
-          </StackPanel>
+        <Border Grid.Column="4" Margin="7,0,0,0" CornerRadius="18" Background="#F2FFFFFF" BorderBrush="#F7FFFFFF" BorderThickness="1" Padding="12">
+          <Grid FlowDirection="RightToLeft"><Grid.ColumnDefinitions><ColumnDefinition Width="38"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <Border Width="34" Height="34" CornerRadius="10" Background="#F3F4F6" VerticalAlignment="Center"><TextBlock Text="&#xE787;" FontFamily="Segoe MDL2 Assets" FontSize="17" Foreground="#4B5563" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+            <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="8,0,0,0"><TextBlock Text="تاریخ و ساعت" FontSize="12.5" FontWeight="Bold" Foreground="#1F242D"/><TextBlock x:Name="SellerClock" FontSize="10.5" Foreground="#6B7280" Margin="0,3,0,0"/></StackPanel>
+          </Grid>
         </Border>
       </Grid>
 
       <!-- Product catalogue and cart -->
       <Grid Grid.Row="2" FlowDirection="LeftToRight">
-        <Grid.ColumnDefinitions><ColumnDefinition Width="1.65*"/><ColumnDefinition Width="14"/><ColumnDefinition Width="1*"/></Grid.ColumnDefinitions>
+        <Grid.ColumnDefinitions><ColumnDefinition Width="63*"/><ColumnDefinition Width="16"/><ColumnDefinition Width="37*"/></Grid.ColumnDefinitions>
         <Border Grid.Column="0" Style="{StaticResource PanelCard}" FlowDirection="RightToLeft">
           <DockPanel LastChildFill="True">
             <StackPanel DockPanel.Dock="Top" Margin="0,0,0,12">
-              <TextBlock Text="انتخاب کالا" FontSize="18" FontWeight="Bold" Foreground="#1F242D" TextAlignment="Right" Margin="0,0,0,9"/>
-              <Grid>
-                <TextBox x:Name="SearchBox" KeyDown="SearchBox_KeyDown" Style="{StaticResource RoundInput}" Height="42" FlowDirection="RightToLeft" Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}" Padding="35,4,10,4" ToolTip="نام کالا، بارکد، رنگ یا سایز"/>
-                <TextBlock Text="&#xE721;" FontFamily="Segoe MDL2 Assets" FontSize="17" Foreground="#6B7280" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,12,0" IsHitTestVisible="False"/>
+              <Grid Margin="0,0,0,9">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <WrapPanel Grid.Column="0" FlowDirection="LeftToRight" VerticalAlignment="Center">
+                  <Button Content="همه" Height="32" Padding="20,0" Margin="0,0,8,0" Background="#A23B65" Foreground="White" BorderThickness="0" FontSize="12" FontWeight="Medium"/>
+                  <Button Content="اکسسوری" Height="32" Padding="14,0" Margin="0,0,8,0" Background="#F4F5F7" Foreground="#4B5563" BorderThickness="0" FontSize="12"/>
+                  <Button Content="لباس کودک" Height="32" Padding="14,0" Margin="0,0,8,0" Background="#F4F5F7" Foreground="#4B5563" BorderThickness="0" FontSize="12"/>
+                  <Button Content="لباس مردانه" Height="32" Padding="14,0" Margin="0,0,8,0" Background="#F4F5F7" Foreground="#4B5563" BorderThickness="0" FontSize="12"/>
+                  <Button Content="لباس زنانه" Height="32" Padding="14,0" Background="#F4F5F7" Foreground="#4B5563" BorderThickness="0" FontSize="12"/>
+                </WrapPanel>
+                <TextBlock Grid.Column="1" Text="انتخاب کالا" FontSize="18" FontWeight="Bold" Foreground="#1F242D" VerticalAlignment="Center" Margin="12,0,0,0"/>
               </Grid>
-              <TextBlock Text="برای افزودن سریع، بارکد را اسکن کنید یا نام کالا را جست‌وجو کنید." FontSize="10.5" Foreground="#9CA3AF" TextAlignment="Right" Margin="2,5,0,0"/>
+              <Grid>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="40"/></Grid.ColumnDefinitions>
+                <Border Grid.Column="0" Height="40" Background="#F5F6F8" BorderBrush="#ECEEF2" BorderThickness="1" CornerRadius="12" Padding="12,0">
+                  <Grid FlowDirection="RightToLeft">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="25"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                    <TextBlock Text="&#xE721;" FontFamily="Segoe MDL2 Assets" FontSize="16" Foreground="#4B5563" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                    <TextBox Grid.Column="1" x:Name="SearchBox" KeyDown="SearchBox_KeyDown" Background="Transparent" BorderThickness="0" FontSize="12.5" FlowDirection="RightToLeft" VerticalContentAlignment="Center" Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}" ToolTip="نام کالا، بارکد یا کد را وارد کنید..." />
+                  </Grid>
+                </Border>
+                <Button Grid.Column="1" Width="40" Height="40" Margin="8,0,0,0" Background="#F5F6F8" BorderBrush="#E5E7EB" BorderThickness="1" ToolTip="اسکن بارکد" Click="BarcodeScan_Click">
+                  <TextBlock Text="&#xE1D1;" FontFamily="Segoe MDL2 Assets" FontSize="20" Foreground="#374151"/>
+                </Button>
+              </Grid>
             </StackPanel>
             <ListBox x:Name="ProductList" ItemsSource="{Binding Products}" BorderThickness="0" Background="Transparent"
                      ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto"
                      ScrollViewer.CanContentScroll="False" HorizontalContentAlignment="Stretch" MinWidth="0" MinHeight="0">
               <ListBox.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="4" FlowDirection="RightToLeft"/></ItemsPanelTemplate></ListBox.ItemsPanel>
               <ListBox.ItemTemplate><DataTemplate>
-                <Border Margin="5" Padding="9" CornerRadius="15" BorderBrush="#EFEFF4" BorderThickness="1" Background="#FFFFFF" MinHeight="245">
+                <Border Margin="7" Padding="10" CornerRadius="16" BorderBrush="#EFEFF4" BorderThickness="1" Background="#FFFFFF" MinHeight="245">
                   <StackPanel>
-                    <Border Background="#F6F6F9" Height="108" CornerRadius="11">
+                    <Border Background="#F6F6F9" Height="118" CornerRadius="12">
                       <Grid>
                         <TextBlock Text="&#xE7C3;" FontFamily="Segoe MDL2 Assets" FontSize="42" Foreground="#C28AA1" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         <Border Background="#FFFFFF" CornerRadius="14" Width="26" Height="26" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="6">
@@ -204,10 +243,10 @@
                         </Border>
                       </Grid>
                     </Border>
-                    <TextBlock Text="{Binding Name}" FontSize="13" FontWeight="Bold" Foreground="#1F242D" TextAlignment="Center" Margin="0,8,0,3" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock Text="{Binding Name}" FontSize="14" FontWeight="Bold" Foreground="#1F242D" TextAlignment="Center" Margin="0,8,0,3" TextTrimming="CharacterEllipsis"/>
                     <TextBlock Text="{Binding VariantSummary}" FontSize="10.5" Foreground="#6B7280" TextAlignment="Center" TextTrimming="CharacterEllipsis"/>
-                    <TextBlock Text="{Binding SalePriceToman, StringFormat={}{0:N0} تومان}" Foreground="#A22C5B" FontSize="14" FontWeight="ExtraBold" TextAlignment="Center" Margin="0,6,0,7"/>
-                    <Button Style="{StaticResource PrimaryAction}" Content="افزودن به سبد" Height="34" Command="{Binding DataContext.AddProductCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}"/>
+                    <TextBlock Text="{Binding SalePriceToman, StringFormat={}{0:N0} تومان}" Foreground="#A22C5B" FontSize="15" FontWeight="ExtraBold" TextAlignment="Center" Margin="0,6,0,7"/>
+                    <Button Style="{StaticResource PrimaryAction}" Content="افزودن به سبد" Height="35" Command="{Binding DataContext.AddProductCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}"/>
                     <TextBlock Text="{Binding StockQuantity, StringFormat=موجودی: {0}}" Foreground="#16A34A" FontSize="10.5" TextAlignment="Center" Margin="0,5,0,0"/>
                   </StackPanel>
                 </Border>
