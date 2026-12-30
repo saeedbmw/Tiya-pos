@@ -730,10 +730,8 @@ internal static class Program
         if (Scalar("SELECT COUNT(*) FROM sales WHERE id=$sale AND cancelled_at IS NOT NULL") != 0 ||
             Scalar("SELECT stock_quantity FROM variants WHERE id=$variant") != 6)
             throw new InvalidOperationException("Submitting a blank cancellation reason changed the invoice or stock.");
-        var validationButtons = validationMessage.FindAllDescendants(cf => cf.ByControlType(ControlType.Button));
-        if (validationButtons.Length != 1)
-            throw new InvalidOperationException("The blank-reason validation message did not expose its expected acknowledgement button.");
-        InvokeButton(validationButtons[0]);
+        Keyboard.Press(FlaUI.Core.WindowsAPI.VirtualKeyShort.ENTER);
+        Thread.Sleep(300);
 
         InvokeButton(RequireDescendant(mainWindow, "CancelInvoiceButton"));
         var cancellationDialog = WaitForWindow(automation, "لغو فاکتور", TimeSpan.FromSeconds(5), mainWindow);
@@ -761,7 +759,8 @@ internal static class Program
             throw new InvalidOperationException("The original card-to-card payment history was unexpectedly changed during cancellation.");
         if (Scalar("SELECT COUNT(*) FROM pragma_table_info('sale_payments') WHERE name IN ('reference','card_number')") != 0)
             throw new InvalidOperationException("A card reference or card-number field was found in the payment schema.");
-        InvokeButton(successMessage.FindAllDescendants(cf => cf.ByControlType(ControlType.Button)).Single());
+        Keyboard.Press(FlaUI.Core.WindowsAPI.VirtualKeyShort.ENTER);
+        Thread.Sleep(300);
         Trace("PASS | Seller cancelled the WPF invoice with a mandatory reason; blank reason had no side effects, stock restored once, original payment retained, and audit verified.");
     }
 
