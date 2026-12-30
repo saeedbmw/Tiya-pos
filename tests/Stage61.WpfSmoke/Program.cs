@@ -38,6 +38,12 @@ internal static class Program
             Pass(1, "Initial manager can be created and authenticated through the real WPF bootstrap dialog.");
 
             auth.CreateSeller(managerResult.Session, "stage61seller", "Stage61 Seller", "Stage61Seller!2026");
+            const string uiSaleProductName = "کالای آزمون فروش Stage61";
+            const long uiSalePriceToman = 125000;
+            var uiSaleBarcode = "STAGE61-UIA-" + Guid.NewGuid().ToString("N");
+            var uiSaleVariantId = new InventoryService(database, managerResult.Session).AddProduct(
+                uiSaleProductName, "آزمون خودکار", uiSaleBarcode, "M", "مشکی",
+                uiSalePriceToman, 50000, 5, 0);
             var sellerLogin = auth.Authenticate("stage61seller", "Stage61Seller!2026");
             if (sellerLogin.Status != LoginStatus.Success || sellerLogin.Session is null || sellerLogin.Session.IsManager)
                 throw new InvalidOperationException("The newly created seller could not authenticate with the seller role.");
@@ -57,9 +63,11 @@ internal static class Program
             RunRoleSmokeInIsolatedProcess("seller");
             Pass(4, "Seller main sales window opens while manager-only controls are hidden.");
             Pass(5, "Seller-visible WPF text contains no purchase-price, profit or loss labels.");
+            VerifyUiSale(database, uiSaleVariantId, uiSalePriceToman);
+            Pass(11, "Seller completed a real WPF checkout using card-to-card payment; invoice, payment, stock movement and audit were verified in SQLite.");
 
-            Console.WriteLine("SUMMARY | 10/10 Stage61 WPF bootstrap, role and manager-navigation checks passed.");
-            Console.WriteLine("SCOPE | Real Windows UI Automation of Stage60-reference bootstrap, manager sales shell, seller sales shell and role-based navigation. No printer or physical payment terminal connected.");
+            Console.WriteLine("SUMMARY | 11/11 Stage61 WPF bootstrap, role, manager-navigation and seller-checkout checks passed.");
+            Console.WriteLine("SCOPE | Real Windows UI Automation of bootstrap, manager/seller shells, role-based navigation and a completed seller checkout. Physical card terminal and printer acceptance remain separate.");
             return 0;
         }
         catch (Exception ex)
@@ -94,6 +102,8 @@ internal static class Program
             if (result.Status != LoginStatus.Success || result.Session is null || result.Session.IsManager != isManager)
                 throw new InvalidOperationException("Could not authenticate the expected " + role + " session in its isolated WPF process.");
             SetAppProperty(nameof(App.CurrentUser), result.Session);
+            if (!isManager)
+                new ShiftService(database).OpenShift(result.Session, 0, "Stage61 WPF UI automation sale");
 
             if (isManager)
             {
@@ -137,6 +147,9 @@ internal static class Program
                         name.Contains("زیان", StringComparison.OrdinalIgnoreCase));
                     if (forbidden is not null)
                         throw new InvalidOperationException("Seller UI exposed a restricted financial label: " + forbidden);
+
+                    RunSellerSaleThroughUi(window, automation, database,
+                        "کالای آزمون فروش Stage61", 125000);
                 });
             }
 
@@ -405,6 +418,125 @@ internal static class Program
         if (failure is not null) throw new InvalidOperationException("MainWindow UI Automation failed for " + expectedTitle, failure);
     }
 
+    private static void RunSellerSaleThroughUi(
+        AutomationElement mainWindow,
+        UIA3Automation automation,
+        PosDatabase database,
+        string productName,
+        long amountToman)
+    {
+        var mainEdits = mainWindow.FindAllDescendants(cf => cf.ByControlType(ControlType.Edit));
+        if (mainEdits.Length < 2)
+            throw new InvalidOperationException("Sales search and discount text boxes were not exposed to UI Automation.");
+        mainEdits[0].AsTextBox().Text = productName;
+
+        var addButton = WaitForDescendant(mainWindow, "افزودن", TimeSpan.FromSeconds(10));
+        addButton.AsButton().Invoke();
+
+        var checkoutButton = WaitForDescendant(mainWindow, "تسویه و ثبت فاکتور", TimeSpan.FromSeconds(8));
+        checkoutButton.AsButton().Invoke();
+
+        var paymentWindow = WaitForWindow(automation, "تسویه فاکتور", TimeSpan.FromSeconds(10), mainWindow);
+        var methods = new PaymentMethodService(database).GetActive();
+        var cardTransferIndex = methods.ToList().FindIndex(x => x.MethodId == "card_transfer");
+        if (cardTransferIndex < 0)
+            throw new InvalidOperationException("The seeded card-to-card payment method is unavailable.");
+        var amountBoxes = paymentWindow.FindAllDescendants(cf => cf.ByControlType(ControlType.Edit));
+        if (amountBoxes.Length != methods.Count)
+            throw new InvalidOperationException($"Expected {methods.Count} payment amount inputs, found {amountBoxes.Length}.");
+        foreach (var amountBox in amountBoxes)
+            amountBox.AsTextBox().Text = "0";
+        amountBoxes[cardTransferIndex].AsTextBox().Text =
+            amountToman.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+        var confirmButton = WaitForDescendant(paymentWindow, "تأیید پرداخت و ثبت فاکتور", TimeSpan.FromSeconds(5));
+        confirmButton.AsButton().Invoke();
+
+        var receiptPrompt = WaitForWindow(automation, "چاپ رسید", TimeSpan.FromSeconds(12), mainWindow);
+        var promptButtons = receiptPrompt.FindAllDescendants(cf => cf.ByControlType(ControlType.Button));
+        if (promptButtons.Length < 2)
+            throw new InvalidOperationException("The post-checkout receipt prompt did not expose its Yes/No buttons.");
+        promptButtons[^1].AsButton().Invoke();
+
+        var deadline = DateTime.UtcNow.AddSeconds(8);
+        var committedStatusSeen = false;
+        while (DateTime.UtcNow < deadline)
+        {
+            var visibleText = mainWindow.FindAllDescendants(cf => cf.ByControlType(ControlType.Text))
+                .Select(element => element.Name)
+                .Where(name => !string.IsNullOrWhiteSpace(name));
+            if (visibleText.Any(name => name.Contains("با موفقیت ثبت شد", StringComparison.Ordinal)))
+            {
+                committedStatusSeen = true;
+                break;
+            }
+            Thread.Sleep(100);
+        }
+        if (!committedStatusSeen)
+            throw new TimeoutException("The sales window did not expose the successful invoice-commit status after payment.");
+    }
+
+    private static AutomationElement WaitForDescendant(
+        AutomationElement root,
+        string name,
+        TimeSpan timeout)
+    {
+        var deadline = DateTime.UtcNow + timeout;
+        while (DateTime.UtcNow < deadline)
+        {
+            var element = root.FindFirstDescendant(cf => cf.ByName(name));
+            if (element is not null) return element;
+            Thread.Sleep(100);
+        }
+        throw new TimeoutException("UI Automation could not find the expected control: " + name);
+    }
+
+    private static void VerifyUiSale(PosDatabase database, long variantId, long amountToman)
+    {
+        using var db = database.OpenConnection();
+        long saleId;
+        using (var sale = db.CreateCommand())
+        {
+            sale.CommandText = """
+                SELECT s.id,s.total_toman,s.shift_id
+                FROM sales s
+                JOIN sale_lines l ON l.sale_id=s.id
+                WHERE l.variant_id=$variant AND s.created_by='stage61seller'
+                ORDER BY s.id
+                """;
+            sale.Parameters.AddWithValue("$variant", variantId);
+            using var reader = sale.ExecuteReader();
+            if (!reader.Read())
+                throw new InvalidOperationException("The WPF checkout did not persist a sale for the seeded test variant.");
+            saleId = reader.GetInt64(0);
+            if (reader.GetInt64(1) != amountToman)
+                throw new InvalidOperationException("The persisted invoice total differs from the amount entered in the payment dialog.");
+            if (reader.IsDBNull(2))
+                throw new InvalidOperationException("The persisted sale is not associated with the seller's open shift.");
+            if (reader.Read())
+                throw new InvalidOperationException("The WPF checkout created more than one sale for the test variant.");
+        }
+
+        long Scalar(string sql)
+        {
+            using var command = db.CreateCommand();
+            command.CommandText = sql;
+            command.Parameters.AddWithValue("$sale", saleId);
+            command.Parameters.AddWithValue("$variant", variantId);
+            return Convert.ToInt64(command.ExecuteScalar());
+        }
+
+        if (Scalar("SELECT COUNT(*) FROM sale_payments WHERE sale_id=$sale AND method_id='card_transfer' AND amount_toman=" + amountToman) != 1)
+            throw new InvalidOperationException("The card-to-card payment allocation was not persisted exactly as entered.");
+        if (Scalar("SELECT stock_quantity FROM variants WHERE id=$variant") != 4)
+            throw new InvalidOperationException("The sold variant stock was not reduced from five to four.");
+        if (Scalar("SELECT COUNT(*) FROM stock_movements WHERE reference_type='sale' AND reference_id=$sale AND variant_id=$variant AND movement_type='sale' AND quantity_delta=-1") != 1)
+            throw new InvalidOperationException("The sale stock movement was not persisted exactly once.");
+        if (Scalar("SELECT COUNT(*) FROM audit_log WHERE action='sale.created' AND entity_type='sale' AND entity_id=$sale") != 1)
+            throw new InvalidOperationException("The immutable sale-created audit event was not persisted exactly once.");
+        Trace("PASS | SQLite verified one seller invoice, exact card-to-card payment, shift link, stock decrement, stock movement and audit event.");
+    }
+
     private static void OpenAndVerifyManagerDialog(
         UIA3Automation automation,
         AutomationElement mainWindow,
@@ -478,7 +610,7 @@ internal static class Program
     }
 
     private static void Pass(int number, string message) =>
-        Console.WriteLine($"PASS {number}/10 | {message}");
+        Console.WriteLine($"PASS {number} | {message}");
 
     private static void Trace(string message)
     {
