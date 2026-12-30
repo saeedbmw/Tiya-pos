@@ -35,6 +35,9 @@ try
     });
     await Check("Unauthenticated manager session returns 401", async () =>
     { using var r = await client.GetAsync("/api/auth/me"); Assert(r.StatusCode == HttpStatusCode.Unauthorized, "status " + (int)r.StatusCode); });
+    using var anonymousClient = new HttpClient { BaseAddress = new Uri(api) };
+    await Check("Manager report endpoint denies anonymous callers", async () =>
+    { using var r = await anonymousClient.GetAsync("/api/manager/summary"); Assert(r.StatusCode == HttpStatusCode.Unauthorized, "status " + (int)r.StatusCode); });
     string csrf = "";
     await Check("Antiforgery token endpoint", async () =>
     {
@@ -42,6 +45,12 @@ try
         using var j = JsonDocument.Parse(await r.Content.ReadAsStringAsync());
         csrf = j.RootElement.GetProperty("requestToken").GetString() ?? "";
         Assert(csrf.Length > 20, "missing token");
+    });
+    await Check("Locked manager account is rejected with 423", async () =>
+    {
+        using var q = Post(api, "/api/auth/login", csrf, new { username = "locked", password = "Tiya-Test-Only!" });
+        using var r = await client.SendAsync(q);
+        Assert((int)r.StatusCode == 423, "locked login status " + (int)r.StatusCode);
     });
     await Check("Unsafe login without antiforgery token rejected", async () =>
     {
@@ -90,14 +99,6 @@ try
         using var r = await client.SendAsync(q);
         Assert(r.StatusCode == HttpStatusCode.Unauthorized, "seller login status " + (int)r.StatusCode);
     });
-    csrf = await RefreshCsrf(client);
-    await Check("Locked manager account is rejected with 423", async () =>
-    {
-        using var q = Post(api, "/api/auth/login", csrf, new { username = "locked", password = "Tiya-Test-Only!" });
-        using var r = await client.SendAsync(q);
-        Assert((int)r.StatusCode == 423, "locked login status " + (int)r.StatusCode);
-    });
-
     var relayPort = FreePort();
     var relayUrl = "http://127.0.0.1:" + relayPort;
     var relayRoot = Path.Combine(temp, "relay-content"); Directory.CreateDirectory(relayRoot);
@@ -124,6 +125,16 @@ try
     {
         using var r = await relayClient.PostAsJsonAsync("/internal/devices/sync",
             new { managerId = "77", deviceId = 9, active = true, revision = 1, issuedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), nonce = Hex(16) });
+        Assert(r.StatusCode == HttpStatusCode.Unauthorized, "status " + (int)r.StatusCode);
+    });
+    await Check("Device sync rejects an invalid HMAC signature", async () =>
+    {
+        using var r = await Sync(relayClient, syncKey, "77", 9, true, 1, Hex(16), corruptSignature: true);
+        Assert(r.StatusCode == HttpStatusCode.Unauthorized, "status " + (int)r.StatusCode);
+    });
+    await Check("Device sync rejects an expired signed request", async () =>
+    {
+        using var r = await Sync(relayClient, syncKey, "77", 9, true, 1, Hex(16), issuedAt: DateTimeOffset.UtcNow.AddMinutes(-3).ToUnixTimeMilliseconds());
         Assert(r.StatusCode == HttpStatusCode.Unauthorized, "status " + (int)r.StatusCode);
     });
     await Check("Device sync accepts valid HMAC", async () =>
@@ -176,8 +187,20 @@ try
         Assert(j.RootElement.GetProperty("type").GetString() == "agent.health.response", "wrong return message");
         Assert(j.RootElement.GetProperty("seq").GetInt64() == 2, "agent sequence was not preserved");
     });
-    await managerSocket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "done", CancellationToken.None);
-    await WaitJson(relayClient, "/health", x => x.GetProperty("activeManagerSessions").GetInt32() == 0);
+    await Check("Manager sequence replay closes the session and stops remote control", async () =>
+    {
+        await Send(managerSocket, JsonSerializer.Serialize(new { type = "agent.health.request", seq = 1, sentAt = DateTimeOffset.UtcNow.ToUnixTimeSeconds() }));
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var closeBuffer = new byte[256];
+        var close = await managerSocket.ReceiveAsync(closeBuffer, cts.Token);
+        Assert(close.MessageType == WebSocketMessageType.Close, "replayed sequence did not close manager socket");
+        await managerSocket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "ack", CancellationToken.None);
+        using var controlStop = JsonDocument.Parse(await Receive(agentSocket, cts.Token));
+        using var viewStop = JsonDocument.Parse(await Receive(agentSocket, cts.Token));
+        Assert(controlStop.RootElement.GetProperty("type").GetString() == "control.session.stop", "control lease was not stopped");
+        Assert(viewStop.RootElement.GetProperty("type").GetString() == "screen.view.stop", "last viewer did not stop screen capture");
+        await WaitJson(relayClient, "/health", x => x.GetProperty("activeManagerSessions").GetInt32() == 0);
+    });
     await Check("Manager ticket nonce cannot be replayed", async () =>
     {
         using var replay = new ClientWebSocket();
@@ -185,7 +208,16 @@ try
         try { await replay.ConnectAsync(Ws(relayUrl, "/ws/manager/" + agent), CancellationToken.None); throw new Exception("replay connected"); }
         catch (WebSocketException) { }
     });
-    agentSocket.Abort();
+    await Check("Agent sequence replay closes the agent connection", async () =>
+    {
+        await Send(agentSocket, JsonSerializer.Serialize(new { type = "agent.health.response", seq = 2, sentAt = DateTimeOffset.UtcNow.ToUnixTimeSeconds() }));
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var closeBuffer = new byte[256];
+        var close = await agentSocket.ReceiveAsync(closeBuffer, cts.Token);
+        Assert(close.MessageType == WebSocketMessageType.Close, "replayed sequence did not close agent socket");
+        await agentSocket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "ack", CancellationToken.None);
+        await WaitJson(relayClient, "/health", x => x.GetProperty("connectedAgents").GetInt32() == 0);
+    });
 
     Console.WriteLine("SERVICE INTEGRATION: " + passed + " passed, " + failed.Count + " failed");
     foreach (var f in failed) Console.Error.WriteLine("FAIL: " + f);
@@ -293,11 +325,13 @@ static HttpRequestMessage Post(string origin, string path, string csrf, object b
     q.Headers.TryAddWithoutValidation("Origin", origin); q.Headers.TryAddWithoutValidation("X-TIYA-CSRF", csrf); return q;
 }
 
-static async Task<HttpResponseMessage> Sync(HttpClient c, byte[] key, string manager, long device, bool active, long revision, string nonce)
+static async Task<HttpResponseMessage> Sync(HttpClient c, byte[] key, string manager, long device, bool active, long revision, string nonce, bool corruptSignature = false, long? issuedAt = null)
 {
-    var time = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+    var time = issuedAt ?? DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
     var canonical = FormattableString.Invariant($"{manager}|{device}|{(active ? 1 : 0)}|{revision}|{time}|{nonce}");
-    var sig = Convert.ToHexString(HMACSHA256.HashData(key, Encoding.UTF8.GetBytes(canonical)));
+    var signature = HMACSHA256.HashData(key, Encoding.UTF8.GetBytes(canonical));
+    if (corruptSignature) signature[0] ^= 0xFF;
+    var sig = Convert.ToHexString(signature);
     var q = new HttpRequestMessage(HttpMethod.Post, "/internal/devices/sync")
     { Content = JsonContent.Create(new { managerId = manager, deviceId = device, active, revision, issuedAt = time, nonce }) };
     q.Headers.TryAddWithoutValidation("X-TIYA-Device-Signature", sig); return await c.SendAsync(q);
