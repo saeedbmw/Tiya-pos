@@ -83,6 +83,12 @@ public partial class MainWindow : Window
         var pos = box.SelectionStart; _normalizingDiscount = true; box.Text = next; box.SelectionStart = Math.Min(pos, next.Length); _normalizingDiscount = false;
         box.GetBindingExpression(System.Windows.Controls.TextBox.TextProperty)?.UpdateSource();
     }
+    private void BarcodeScan_Click(object sender, RoutedEventArgs e)
+    {
+        SearchBox.Focus();
+        SearchBox.SelectAll();
+    }
+
     private void SearchBox_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
     {
         if (e.Key != System.Windows.Input.Key.Enter || DataContext is not SalesViewModel vm) return;
