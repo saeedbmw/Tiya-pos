@@ -1,6 +1,13 @@
 name: Stage61 Backup Restore Tests
 on:
   workflow_dispatch:
+  pull_request:
+    branches:
+      - feature/stage61-credit-return-ledger
+    paths:
+      - 'src/**'
+      - 'tests/TiyaPos.Stage61.Tests/**'
+      - '.github/workflows/stage61-backup-tests.yml'
   push:
     branches:
       - test/stage61-backup-restore-coverage
@@ -15,7 +22,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   backup-restore-tests:
-    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[full-ci]')
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request' || contains(github.event.head_commit.message, '[full-ci]')
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
