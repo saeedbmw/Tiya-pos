@@ -22,4 +22,13 @@
       <_Parameter1>TiyaPos.Stage61.Tests</_Parameter1>
     </AssemblyAttribute>
   </ItemGroup>
-<ItemGroup><Resource Include="Assets\Fonts\*.ttf" /></ItemGroup></Project>
+<ItemGroup>
+    <Resource Include="Assets\Fonts\*.ttf" />
+    <Resource Include="Assets\pink-bags.jpg" />
+    <Resource Include="Assets\pink-bag-logo.png" />
+    <Resource Include="Assets\starburst.png" />
+    <Resource Include="Assets\cube-3d.png" />
+    <Resource Include="Assets\orange-basket.png" />
+    <Resource Include="Assets\blue-bars.png" />
+  </ItemGroup>
+</Project>
