@@ -350,7 +350,7 @@
                       <Grid>
                         <Image Source="Assets/cube-3d.png" Width="42" Height="42" Opacity="0.72" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         <Border Background="#F0FFFFFF" CornerRadius="14" Width="28" Height="28" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="6">
-                          <TextBlock Text="&#xE8D7;" FontFamily="Segoe MDL2 Assets" FontSize="13" Foreground="#A23B65" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                          <TextBlock Text="&#xE006;" FontFamily="Segoe MDL2 Assets" FontSize="13" Foreground="#A23B65" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
                       </Grid>
                     </Border>
