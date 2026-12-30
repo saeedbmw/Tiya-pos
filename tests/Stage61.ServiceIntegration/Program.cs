@@ -132,12 +132,25 @@ try
         using var j = JsonDocument.Parse(await read.Content.ReadAsStringAsync());
         Assert(j.RootElement.GetProperty("revision").GetInt64() == 1, "invalid update changed revision");
     });
-    await Check("Store settings save writes an audit record atomically", async () =>
+    await Check("Concurrent store settings writes serialize on the same revision", async () =>
+    {
+        var first = Post(api, "/api/manager/store-settings", csrf, new { expectedRevision = 1, storeName = "بوتیک وحید الف", receiptTitle = "رسید فروش", currencyDisplay = "تومان", lowStockThreshold = 4, cashEnabled = true, cardEnabled = true, debtEnabled = true });
+        var second = Post(api, "/api/manager/store-settings", csrf, new { expectedRevision = 1, storeName = "بوتیک وحید ب", receiptTitle = "رسید فروش", currencyDisplay = "تومان", lowStockThreshold = 5, cashEnabled = true, cardEnabled = true, debtEnabled = true });
+        var responses = await Task.WhenAll(client.SendAsync(first), client.SendAsync(second));
+        using var firstResponse = responses[0];
+        using var secondResponse = responses[1];
+        var statuses = new[] { firstResponse.StatusCode, secondResponse.StatusCode };
+        Assert(statuses.Count(x => x == HttpStatusCode.OK) == 1, "exactly one concurrent write must succeed: " + string.Join(",", statuses.Select(x => (int)x)));
+        Assert(statuses.Count(x => x == HttpStatusCode.Conflict) == 1, "the losing concurrent write must return 409: " + string.Join(",", statuses.Select(x => (int)x)));
+        using var read = await client.GetAsync("/api/manager/store-settings");
+        using var j = JsonDocument.Parse(await read.Content.ReadAsStringAsync());
+        Assert(j.RootElement.GetProperty("revision").GetInt64() == 2, "concurrent writes advanced revision more than once");
+    });    await Check("Store settings save writes an audit record atomically", async () =>
     {
         await using var auditDb = new SqliteConnection("Data Source=" + db); await auditDb.OpenAsync();
         await using var audit = auditDb.CreateCommand();
         audit.CommandText = "SELECT COUNT(*) FROM audit_log WHERE actor='manager' AND action='store_settings.synced_from_manager' AND entity_type='store_settings' AND entity_id='store'";
-        Assert(Convert.ToInt64(await audit.ExecuteScalarAsync()) == 1, "expected exactly one store-settings audit event");
+        Assert(Convert.ToInt64(await audit.ExecuteScalarAsync()) == 2, "expected exactly one store-settings audit event");
     });
     await Check("Passkey status endpoint remains disabled", async () =>
     {
