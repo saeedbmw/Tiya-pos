@@ -2,6 +2,10 @@ name: Stage61 WPF Windows Smoke
 on:
   push:
     branches: [feature/stage61-credit-return-ledger, test/stage61-backup-restore-coverage]
+    paths:
+      - 'src/TiyaPos.Desktop/**'
+      - 'tests/Stage61.WpfSmoke/**'
+      - '.github/workflows/stage61-wpf-windows-smoke.yml'
   workflow_dispatch:
 permissions:
   contents: read

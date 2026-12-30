@@ -26,3 +26,23 @@ jobs:
         run: python -m py_compile scripts/verify_stage61_fast.py
       - name: Run Stage61 fast source-contract checks
         run: python scripts/verify_stage61_fast.py
+  manager-relay-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-nuget-manager-relay-${{ hashFiles('src/TiyaPos.ManagerApi/TiyaPos.ManagerApi.csproj', 'src/TiyaPos.RelayServer/TiyaPos.RelayServer.csproj') }}
+      - name: Build Manager API with warnings treated as errors
+        run: dotnet build src/TiyaPos.ManagerApi/TiyaPos.ManagerApi.csproj --configuration Release -p:TreatWarningsAsErrors=true
+      - name: Build Relay Server with warnings treated as errors
+        run: dotnet build src/TiyaPos.RelayServer/TiyaPos.RelayServer.csproj --configuration Release -p:TreatWarningsAsErrors=true
+      - name: Validate Manager PWA JavaScript syntax
+        run: |
+          node --check src/TiyaPos.ManagerPwa/app.js
+          node --check src/TiyaPos.ManagerApi/wwwroot/app.js
