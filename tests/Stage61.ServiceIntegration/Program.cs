@@ -65,11 +65,79 @@ try
         using var r = await client.SendAsync(q);
         Assert(r.StatusCode == HttpStatusCode.OK, "login " + (int)r.StatusCode + ": " + await r.Content.ReadAsStringAsync());
     });
+    await Check("Store settings endpoint denies anonymous callers", async () =>
+    { using var r = await anonymousClient.GetAsync("/api/manager/store-settings"); Assert(r.StatusCode == HttpStatusCode.Unauthorized, "status " + (int)r.StatusCode); });
     await Check("Authenticated session resolves manager principal", async () =>
     {
         using var r = await client.GetAsync("/api/auth/me"); Assert(r.StatusCode == HttpStatusCode.OK, "status " + (int)r.StatusCode);
         using var j = JsonDocument.Parse(await r.Content.ReadAsStringAsync());
         Assert(j.RootElement.GetProperty("username").GetString() == "manager", "wrong principal");
+    });
+    await Check("Store settings starts at revision zero when no row exists", async () =>
+    {
+        using var r = await client.GetAsync("/api/manager/store-settings");
+        Assert(r.StatusCode == HttpStatusCode.OK, "status " + (int)r.StatusCode);
+        using var j = JsonDocument.Parse(await r.Content.ReadAsStringAsync());
+        Assert(!j.RootElement.GetProperty("exists").GetBoolean(), "unexpected settings row");
+        Assert(j.RootElement.GetProperty("revision").GetInt64() == 0, "initial revision was not zero");
+    });
+    csrf = await RefreshCsrf(client);
+    await Check("Store settings rejects invalid payment configuration", async () =>
+    {
+        using var q = Post(api, "/api/manager/store-settings", csrf, new { expectedRevision = 0, storeName = "بوتیک وحید", receiptTitle = "رسید فروش", currencyDisplay = "تومان", lowStockThreshold = 3, cashEnabled = false, cardEnabled = false, debtEnabled = false });
+        using var r = await client.SendAsync(q);
+        Assert(r.StatusCode == HttpStatusCode.BadRequest, "expected 400, got " + (int)r.StatusCode);
+    });
+    csrf = await RefreshCsrf(client);
+    await Check("Manager can create store settings with revision one", async () =>
+    {
+        using var q = Post(api, "/api/manager/store-settings", csrf, new { expectedRevision = 0, storeName = "بوتیک وحید", receiptTitle = "رسید فروش", currencyDisplay = "تومان", lowStockThreshold = 3, cashEnabled = true, cardEnabled = true, debtEnabled = true });
+        using var r = await client.SendAsync(q);
+        var responseBody = await r.Content.ReadAsStringAsync();
+        Assert(r.StatusCode == HttpStatusCode.OK, "save status " + (int)r.StatusCode + ": " + responseBody);
+        using var j = JsonDocument.Parse(responseBody);
+        Assert(j.RootElement.GetProperty("revision").GetInt64() == 1, "first revision was not one");
+        Assert(j.RootElement.GetProperty("settings").GetProperty("currencyDisplay").GetString() == "تومان", "currency was not normalized");
+    });
+    await Check("Store settings read returns persisted values and revision", async () =>
+    {
+        using var r = await client.GetAsync("/api/manager/store-settings");
+        Assert(r.StatusCode == HttpStatusCode.OK, "status " + (int)r.StatusCode);
+        using var j = JsonDocument.Parse(await r.Content.ReadAsStringAsync());
+        Assert(j.RootElement.GetProperty("exists").GetBoolean(), "settings row missing");
+        Assert(j.RootElement.GetProperty("revision").GetInt64() == 1, "persisted revision mismatch");
+        var settings = j.RootElement.GetProperty("settings");
+        Assert(settings.GetProperty("storeName").GetString() == "بوتیک وحید", "store name mismatch");
+        Assert(settings.GetProperty("receiptTitle").GetString() == "رسید فروش", "receipt title mismatch");
+        Assert(settings.GetProperty("lowStockThreshold").GetInt32() == 3, "threshold mismatch");
+    });
+    csrf = await RefreshCsrf(client);
+    await Check("Store settings rejects stale optimistic-concurrency revision", async () =>
+    {
+        using var q = Post(api, "/api/manager/store-settings", csrf, new { expectedRevision = 0, storeName = "نسخه قدیمی", receiptTitle = "رسید فروش", currencyDisplay = "تومان", lowStockThreshold = 3, cashEnabled = true, cardEnabled = true, debtEnabled = true });
+        using var r = await client.SendAsync(q);
+        var responseBody = await r.Content.ReadAsStringAsync();
+        Assert(r.StatusCode == HttpStatusCode.Conflict, "expected 409, got " + (int)r.StatusCode + ": " + responseBody);
+        using var j = JsonDocument.Parse(responseBody);
+        Assert(j.RootElement.GetProperty("code").GetString() == "revision_conflict", "conflict code mismatch");
+        Assert(j.RootElement.GetProperty("currentRevision").GetInt64() == 1, "current revision mismatch");
+    });
+    csrf = await RefreshCsrf(client);
+    await Check("Store settings validation failure does not mutate persisted revision", async () =>
+    {
+        using var q = Post(api, "/api/manager/store-settings", csrf, new { expectedRevision = 1, storeName = "بوتیک وحید", receiptTitle = "رسید فروش", currencyDisplay = "تومان", lowStockThreshold = -1, cashEnabled = true, cardEnabled = true, debtEnabled = true });
+        using var r = await client.SendAsync(q);
+        Assert(r.StatusCode == HttpStatusCode.BadRequest, "expected 400, got " + (int)r.StatusCode);
+        using var read = await client.GetAsync("/api/manager/store-settings");
+        using var j = JsonDocument.Parse(await read.Content.ReadAsStringAsync());
+        Assert(j.RootElement.GetProperty("revision").GetInt64() == 1, "invalid update changed revision");
+    });
+    await Check("Store settings save writes an audit record atomically", async () =>
+    {
+        await using var auditDb = new SqliteConnection("Data Source=" + db); await auditDb.OpenAsync();
+        await using var audit = auditDb.CreateCommand();
+        audit.CommandText = "SELECT COUNT(*) FROM audit_log WHERE actor='manager' AND action='store_settings.synced_from_manager' AND entity_type='store_settings' AND entity_id='store'";
+        Assert(Convert.ToInt64(await audit.ExecuteScalarAsync()) == 1, "expected exactly one store-settings audit event");
     });
     await Check("Passkey status endpoint remains disabled", async () =>
     {
