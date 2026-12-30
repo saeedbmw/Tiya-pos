@@ -17,7 +17,7 @@ jobs:
   backup-restore-tests:
     if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[full-ci]')
     runs-on: windows-latest
-    timeout-minutes: 40
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -33,9 +33,20 @@ jobs:
       - name: Run Stage61 backup and restore test suite
         shell: pwsh
         run: |
-          $filterTag = [regex]::Match("${{ github.event.head_commit.message }}", '\[test-filter=([^\]]+)\]')
+          $filterTag = [regex]::Match("${{ github.event.head_commit.message }}", '\\[test-filter=([^\\]]+)\\]')
           $testFilter = $filterTag.Groups[1].Value
-          $arguments = @("./tests/TiyaPos.Stage61.Tests/TiyaPos.Stage61.Tests.csproj", "--configuration", "Release", "--verbosity", "normal", "--logger", "trx;LogFileName=stage61-backup-restore.trx")
-          if ($testFilter) { $arguments += @("--filter", $testFilter) }
-          dotnet test @arguments
-          if ($LASTEXITCODE -ne 0) { throw "Stage61 backup/restore tests failed" }
+          $project = "./tests/TiyaPos.Stage61.Tests/TiyaPos.Stage61.Tests.csproj"
+          if ($testFilter) {
+            $filters = $testFilter -split '\\|'
+            $index = 0
+            foreach ($singleFilter in $filters) {
+              $index++
+              Write-Host "Running isolated test filter $index/$($filters.Count): $singleFilter"
+              dotnet test $project --configuration Release --verbosity normal --filter $singleFilter --blame-hang-timeout 2m --logger "console;verbosity=detailed" --logger "trx;LogFileName=stage61-isolated-$index.trx"
+              if ($LASTEXITCODE -ne 0) { throw "Isolated Stage61 test failed: $singleFilter" }
+            }
+          }
+          else {
+            dotnet test $project --configuration Release --verbosity normal --logger "console;verbosity=minimal" --logger "trx;LogFileName=stage61-backup-restore.trx"
+            if ($LASTEXITCODE -ne 0) { throw "Stage61 backup/restore tests failed" }
+          }
