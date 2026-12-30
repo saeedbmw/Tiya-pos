@@ -24,6 +24,7 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
     private string? _openCartId;
     private OpenCartService.OpenCartSummary? _selectedOpenCart;
     private string _searchText = "";
+    private string _selectedCategory = "همه";
     private long _discount;
     private string _discountInput = "";
     private bool _discountInputValid = true;
@@ -36,11 +37,14 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
     private readonly ShiftService _shiftService;
     private long? _activeShiftId;
     public ObservableCollection<ProductGroup> Products { get; } = [];
+    public int TotalProductsCount { get; private set; }
+    public int LowStockCount { get; private set; }
     public ObservableCollection<CartLine> Cart { get; } = [];
     public ObservableCollection<OpenCartService.OpenCartSummary> OpenCarts { get; } = [];
     public OpenCartService.OpenCartSummary? SelectedOpenCart
     { get => _selectedOpenCart; set { _selectedOpenCart = value; OnPropertyChanged(); } }
     public string SearchText { get => _searchText; set { _searchText = value; OnPropertyChanged(); Search(); } }
+    public string SelectedCategory { get => _selectedCategory; set { var next = string.IsNullOrWhiteSpace(value) ? "همه" : value.Trim(); if (_selectedCategory == next) return; _selectedCategory = next; OnPropertyChanged(); Search(); } }
     public long Discount { get => _discount; set { _discount = Math.Max(0, value); _discountInput = _discount.ToString(CultureInfo.InvariantCulture); OnPropertyChanged(); OnPropertyChanged(nameof(DiscountInput)); OnPropertyChanged(nameof(Total)); OnPropertyChanged(nameof(TotalDisplay)); OnPropertyChanged(nameof(DiscountDisplay)); SaveRecoverySnapshot(); } }
     public string DiscountInput { get => _discountInput; set { _discountInput = value ?? ""; OnPropertyChanged(); var digits = new System.Text.StringBuilder(); foreach (var c in _discountInput) { if (c >= '0' && c <= '9') digits.Append(c); else if (c >= '\u06F0' && c <= '\u06F9') digits.Append((char)('0' + c - '\u06F0')); else if (c >= '\u0660' && c <= '\u0669') digits.Append((char)('0' + c - '\u0660')); else if (c != ',' && c != '\u066C' && c != ' ' && c != '\u200F') { _discountInputValid = false; Status = "مبلغ تخفیف نامعتبر است."; return; } } if (digits.Length == 0) { _discountInputValid = true; _discount = 0; OnPropertyChanged(nameof(Discount)); OnPropertyChanged(nameof(Total)); OnPropertyChanged(nameof(TotalDisplay)); OnPropertyChanged(nameof(DiscountDisplay)); SaveRecoverySnapshot(); } else if (long.TryParse(digits.ToString(), out var amount)) { _discountInputValid = true; _discount = amount; OnPropertyChanged(nameof(Discount)); OnPropertyChanged(nameof(Total)); OnPropertyChanged(nameof(TotalDisplay)); OnPropertyChanged(nameof(DiscountDisplay)); SaveRecoverySnapshot(); } else { _discountInputValid = false; Status = "مبلغ تخفیف نامعتبر است."; } } }
     public long Subtotal => Cart.Sum(x => x.LineTotal);
@@ -83,16 +87,36 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
     private void Search()
     {
         Products.Clear();
-        using var db = _database.OpenConnection(); using var cmd = db.CreateCommand();
+        using var db = _database.OpenConnection();
+        using (var summary = db.CreateCommand())
+        {
+            summary.CommandText = """
+                SELECT
+                    (SELECT COUNT(*) FROM products WHERE is_active=1),
+                    (SELECT COUNT(*) FROM variants v JOIN products p ON p.id=v.product_id
+                     WHERE v.is_active=1 AND p.is_active=1 AND v.stock_quantity <= v.min_stock_quantity)
+                """;
+            using var totals = summary.ExecuteReader();
+            if (totals.Read())
+            {
+                TotalProductsCount = Convert.ToInt32(totals.GetInt64(0));
+                LowStockCount = Convert.ToInt32(totals.GetInt64(1));
+            }
+        }
+        OnPropertyChanged(nameof(TotalProductsCount));
+        OnPropertyChanged(nameof(LowStockCount));
+        using var cmd = db.CreateCommand();
         cmd.CommandText = """
             SELECT p.id, p.name, v.id, v.product_id, v.barcode, v.size, v.color,
                    v.sale_price_toman, v.stock_quantity
             FROM products p JOIN variants v ON v.product_id=p.id
             WHERE v.is_active=1 AND p.is_active=1
+              AND ($category='همه' OR COALESCE(p.category,'')=$category)
               AND ($q='' OR p.name LIKE $like OR v.barcode LIKE $like OR v.size LIKE $like
                    OR v.color LIKE $like OR (COALESCE(v.color,'') || ' ' || COALESCE(v.size,'')) LIKE $like)
             ORDER BY p.name, v.color, v.size LIMIT 500
             """;
+        cmd.Parameters.AddWithValue("$category", SelectedCategory);
         cmd.Parameters.AddWithValue("$q", SearchText.Trim()); cmd.Parameters.AddWithValue("$like", $"%{SearchText.Trim()}%");
         using var reader = cmd.ExecuteReader();
         var grouped = new Dictionary<long, (string Name, List<ProductVariant> Variants)>();

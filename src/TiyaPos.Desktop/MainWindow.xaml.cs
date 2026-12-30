@@ -11,7 +11,24 @@ public partial class MainWindow : Window
         _statusTimer.Tick += (_, _) => { _statusTimer.Stop(); _warningPulse.Stop(StatusBar); StatusBar.Opacity=1; StatusBar.Visibility = Visibility.Collapsed; };
         SellerName.Text = App.CurrentUser.Username;
         var clock = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
-        void UpdateClock() { var pc = new System.Globalization.PersianCalendar(); var n = DateTime.Now; SellerClock.Text = $"{pc.GetYear(n)}/{pc.GetMonth(n):00}/{pc.GetDayOfMonth(n):00}  |  {n:HH:mm}"; }
+        string PersianDigits(string value) => string.Concat(value.Select(ch => ch >= '0' && ch <= '9' ? (char)('۰' + ch - '0') : ch));
+        void UpdateClock()
+        {
+            var pc = new System.Globalization.PersianCalendar();
+            var n = DateTime.Now;
+            SellerDay.Text = n.DayOfWeek switch
+            {
+                DayOfWeek.Saturday => "شنبه",
+                DayOfWeek.Sunday => "یکشنبه",
+                DayOfWeek.Monday => "دوشنبه",
+                DayOfWeek.Tuesday => "سه‌شنبه",
+                DayOfWeek.Wednesday => "چهارشنبه",
+                DayOfWeek.Thursday => "پنجشنبه",
+                _ => "جمعه"
+            };
+            SellerDate.Text = PersianDigits($"{pc.GetYear(n)}/{pc.GetMonth(n):00}/{pc.GetDayOfMonth(n):00}");
+            SellerTime.Text = PersianDigits(n.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture));
+        }
         clock.Tick += (_, _) => UpdateClock(); UpdateClock(); clock.Start(); Closed += (_, _) => clock.Stop();
 
         DataContext = new SalesViewModel(App.Database);
@@ -87,6 +104,22 @@ public partial class MainWindow : Window
     {
         SearchBox.Focus();
         SearchBox.SelectAll();
+    }
+
+    private void CategoryFilter_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not System.Windows.Controls.Button selected || DataContext is not SalesViewModel vm) return;
+        vm.SelectedCategory = selected.Tag?.ToString() ?? "همه";
+        foreach (var button in CategoryTabsPanel.Children.OfType<System.Windows.Controls.Button>())
+        {
+            var active = ReferenceEquals(button, selected);
+            button.Background = new System.Windows.Media.SolidColorBrush(active
+                ? System.Windows.Media.Color.FromRgb(162, 59, 101)
+                : System.Windows.Media.Color.FromRgb(244, 245, 247));
+            button.Foreground = new System.Windows.Media.SolidColorBrush(active
+                ? System.Windows.Media.Colors.White
+                : System.Windows.Media.Color.FromRgb(75, 85, 99));
+        }
     }
 
     private void SearchBox_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
