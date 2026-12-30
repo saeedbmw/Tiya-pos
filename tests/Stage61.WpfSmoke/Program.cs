@@ -67,11 +67,11 @@ internal static class Program
             RunRoleSmokeInIsolatedProcess("seller");
             Pass(4, "Seller main sales window opens while manager-only controls are hidden.");
             Pass(5, "Seller-visible WPF text contains no purchase-price, profit or loss labels.");
-            VerifyUiSale(database, uiSaleVariantId, uiSalePriceToman);
-            Pass(11, "Seller completed a real WPF checkout using card-to-card payment; invoice, payment, stock movement and audit were verified in SQLite.");
+            Pass(11, "Seller completed a real WPF checkout using card-to-card payment; invoice, payment, shift, stock movement and audit were verified in SQLite.");
+            Pass(13, "Seller cancelled the invoice through WPF; mandatory reason, restored stock, retained payment history and cancellation audit were verified in SQLite.");
 
-            Console.WriteLine("SUMMARY | 12/12 Stage61 WPF bootstrap, role, manager-navigation, purchase and seller-checkout checks passed.");
-            Console.WriteLine("SCOPE | Real Windows UI Automation of bootstrap, manager/seller shells, role-based navigation and a completed seller checkout. Physical card terminal and printer acceptance remain separate.");
+            Console.WriteLine("SUMMARY | 13/13 Stage61 WPF bootstrap, role, manager-navigation, purchase, seller-checkout and seller-cancellation checks passed.");
+            Console.WriteLine("SCOPE | Real Windows UI Automation of bootstrap, manager/seller shells, role-based navigation, supplier purchase, seller checkout and seller invoice cancellation. Physical card terminal and printer acceptance remain separate.");
             return 0;
         }
         catch (Exception ex)
@@ -154,6 +154,8 @@ internal static class Program
 
                     RunSellerSaleThroughUi(window, automation, database,
                         "کالای آزمون فروش Stage61", 125000);
+                    VerifyUiSale(database, uiSaleVariantId: FindUiSaleVariantId(database), amountToman: 125000);
+                    RunSellerCancellationThroughUi(window, automation, database, FindUiSaleVariantId(database), 125000);
                 });
             }
 
@@ -658,6 +660,108 @@ internal static class Program
         if (Scalar("SELECT COUNT(*) FROM audit_log WHERE action='sale.created' AND entity_type='sale' AND entity_id=$sale") != 1)
             throw new InvalidOperationException("The immutable sale-created audit event was not persisted exactly once.");
         Trace("PASS | SQLite verified one seller invoice, exact card-to-card payment, shift link, stock decrement, stock movement and audit event.");
+    }
+
+    private static long FindUiSaleVariantId(PosDatabase database)
+    {
+        using var db = database.OpenConnection();
+        using var command = db.CreateCommand();
+        command.CommandText = "SELECT id FROM variants WHERE barcode LIKE 'STAGE61-UIA-%' ORDER BY id LIMIT 1";
+        return Convert.ToInt64(command.ExecuteScalar());
+    }
+
+    private static void RunSellerCancellationThroughUi(
+        AutomationElement mainWindow,
+        UIA3Automation automation,
+        PosDatabase database,
+        long variantId,
+        long amountToman)
+    {
+        const string reason = "لغو آزمایشی از رابط فروشنده Stage61";
+        long saleId;
+        string invoice;
+        using (var db = database.OpenConnection())
+        using (var sale = db.CreateCommand())
+        {
+            sale.CommandText = """
+                SELECT s.id,s.invoice_number
+                FROM sales s
+                JOIN sale_lines l ON l.sale_id=s.id
+                WHERE l.variant_id=$variant AND s.created_by='stage61seller' AND s.cancelled_at IS NULL
+                ORDER BY s.id DESC LIMIT 1
+                """;
+            sale.Parameters.AddWithValue("$variant", variantId);
+            using var reader = sale.ExecuteReader();
+            if (!reader.Read())
+                throw new InvalidOperationException("The seller checkout invoice could not be found before cancellation.");
+            saleId = reader.GetInt64(0);
+            invoice = reader.GetString(1);
+        }
+
+        long Scalar(string sql)
+        {
+            using var db = database.OpenConnection();
+            using var command = db.CreateCommand();
+            command.CommandText = sql;
+            command.Parameters.AddWithValue("$sale", saleId);
+            command.Parameters.AddWithValue("$variant", variantId);
+            command.Parameters.AddWithValue("$amount", amountToman);
+            return Convert.ToInt64(command.ExecuteScalar());
+        }
+
+        if (Scalar("SELECT stock_quantity FROM variants WHERE id=$variant") != 6)
+            throw new InvalidOperationException("Stock was not six units immediately before seller cancellation.");
+
+        InvokeButton(RequireDescendant(mainWindow, "CancelInvoiceButton"));
+        var emptyReasonDialog = WaitForWindow(automation, "لغو فاکتور", TimeSpan.FromSeconds(5), mainWindow);
+        var emptyReasonEdits = emptyReasonDialog.FindAllDescendants(cf => cf.ByControlType(ControlType.Edit));
+        if (emptyReasonEdits.Length != 2)
+            throw new InvalidOperationException("The cancellation dialog did not expose exactly the invoice and mandatory-reason inputs.");
+        emptyReasonEdits[0].AsTextBox().Text = invoice;
+        emptyReasonEdits[1].AsTextBox().Text = "";
+        InvokeButton(WaitForDescendant(emptyReasonDialog, "تأیید لغو فاکتور", TimeSpan.FromSeconds(5)));
+
+        var validationMessage = WaitForWindow(automation, "لغو فاکتور ناموفق", TimeSpan.FromSeconds(5), mainWindow);
+        var validationText = validationMessage.FindAllDescendants(cf => cf.ByControlType(ControlType.Text))
+            .Select(x => x.Name).FirstOrDefault(x => x.Contains("شرح دلیل لغو الزامی است", StringComparison.Ordinal));
+        if (validationText is null)
+            throw new InvalidOperationException("The WPF cancellation flow did not explain that a reason is mandatory.");
+        if (Scalar("SELECT COUNT(*) FROM sales WHERE id=$sale AND cancelled_at IS NOT NULL") != 0 ||
+            Scalar("SELECT stock_quantity FROM variants WHERE id=$variant") != 6)
+            throw new InvalidOperationException("Submitting a blank cancellation reason changed the invoice or stock.");
+        var validationButtons = validationMessage.FindAllDescendants(cf => cf.ByControlType(ControlType.Button));
+        if (validationButtons.Length != 1)
+            throw new InvalidOperationException("The blank-reason validation message did not expose its expected acknowledgement button.");
+        InvokeButton(validationButtons[0]);
+
+        InvokeButton(RequireDescendant(mainWindow, "CancelInvoiceButton"));
+        var cancellationDialog = WaitForWindow(automation, "لغو فاکتور", TimeSpan.FromSeconds(5), mainWindow);
+        var edits = cancellationDialog.FindAllDescendants(cf => cf.ByControlType(ControlType.Edit));
+        if (edits.Length != 2)
+            throw new InvalidOperationException("The cancellation dialog did not expose both required inputs on retry.");
+        edits[0].AsTextBox().Text = invoice;
+        edits[1].AsTextBox().Text = reason;
+        InvokeButton(WaitForDescendant(cancellationDialog, "تأیید لغو فاکتور", TimeSpan.FromSeconds(5)));
+
+        var successMessage = WaitForWindow(automation, "لغو فاکتور", TimeSpan.FromSeconds(5), mainWindow);
+        var successText = successMessage.FindAllDescendants(cf => cf.ByControlType(ControlType.Text))
+            .Select(x => x.Name).FirstOrDefault(x => x.Contains("لغو شد", StringComparison.Ordinal));
+        if (successText is null)
+            throw new InvalidOperationException("The seller did not receive the successful invoice-cancellation confirmation.");
+        if (Scalar("SELECT COUNT(*) FROM sales WHERE id=$sale AND cancelled_at IS NOT NULL AND cancelled_by='stage61seller' AND cancellation_reason='" + reason.Replace("'", "''") + "'") != 1)
+            throw new InvalidOperationException("The cancelled invoice, seller identity or mandatory reason was not persisted.");
+        if (Scalar("SELECT stock_quantity FROM variants WHERE id=$variant") != 7)
+            throw new InvalidOperationException("Cancelling the seller invoice did not restore stock from six to seven.");
+        if (Scalar("SELECT COUNT(*) FROM stock_movements WHERE reference_type='sale' AND reference_id=$sale AND variant_id=$variant AND movement_type='sale_cancelled' AND quantity_delta=1") != 1)
+            throw new InvalidOperationException("The cancellation stock movement was not persisted exactly once.");
+        if (Scalar("SELECT COUNT(*) FROM audit_log WHERE action='sale.cancelled' AND entity_type='sale' AND entity_id=$sale AND actor='stage61seller'") != 1)
+            throw new InvalidOperationException("The seller cancellation audit event was not persisted exactly once.");
+        if (Scalar("SELECT COUNT(*) FROM sale_payments WHERE sale_id=$sale AND method_id='card_transfer' AND amount_toman=$amount") != 1)
+            throw new InvalidOperationException("The original card-to-card payment history was unexpectedly changed during cancellation.");
+        if (Scalar("SELECT COUNT(*) FROM pragma_table_info('sale_payments') WHERE name IN ('reference','card_number')") != 0)
+            throw new InvalidOperationException("A card reference or card-number field was found in the payment schema.");
+        InvokeButton(successMessage.FindAllDescendants(cf => cf.ByControlType(ControlType.Button)).Single());
+        Trace("PASS | Seller cancelled the WPF invoice with a mandatory reason; blank reason had no side effects, stock restored once, original payment retained, and audit verified.");
     }
 
     private static void OpenAndVerifyManagerDialog(
