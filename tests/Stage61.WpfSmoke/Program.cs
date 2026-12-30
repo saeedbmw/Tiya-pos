@@ -420,15 +420,24 @@ internal static class Program
         if (failure is not null) throw new InvalidOperationException("MainWindow UI Automation failed for " + expectedTitle, failure);
     }
 
+    private static void InvokeButton(AutomationElement element)
+    {
+        try { element.AsButton().Invoke(); }
+        catch (FlaUI.Core.Exceptions.PatternNotSupportedException)
+        {
+            Mouse.Click(element.GetClickablePoint());
+        }
+    }
+
     private static void RunPurchaseThroughUi(UIA3Automation automation, AutomationElement mainWindow)
     {
         var inventoryButton = RequireDescendant(mainWindow, "InventoryButton");
-        inventoryButton.AsButton().Invoke();
+        InvokeButton(inventoryButton);
         var dialog = WaitForWindow(automation, "TIYA POS | کالا و انبار", TimeSpan.FromSeconds(12), mainWindow);
 
         var supplierName = RequireDescendant(dialog, "SupplierName");
         supplierName.AsTextBox().Text = "Stage61 UIA Supplier";
-        WaitForDescendant(dialog, "ثبت تأمین‌کننده", TimeSpan.FromSeconds(5)).AsButton().Invoke();
+        InvokeButton(WaitForDescendant(dialog, "ثبت تأمین‌کننده", TimeSpan.FromSeconds(5)));
 
         var supplierCombo = RequireDescendant(dialog, "SupplierCombo").AsComboBox();
         supplierCombo.Select(0);
@@ -450,7 +459,7 @@ internal static class Program
         RequireDescendant(dialog, "PurchaseQuantity").AsTextBox().Text = "2";
         RequireDescendant(dialog, "PurchaseUnitCost").AsTextBox().Text = "42500";
         RequireDescendant(dialog, "SupplierInvoice").AsTextBox().Text = "STAGE61-UIA-PURCHASE-001";
-        WaitForDescendant(dialog, "افزودن تنوع انتخاب‌شده به رسید", TimeSpan.FromSeconds(5)).AsButton().Invoke();
+        InvokeButton(WaitForDescendant(dialog, "افزودن تنوع انتخاب‌شده به رسید", TimeSpan.FromSeconds(5)));
 
         var draftGrid = RequireDescendant(dialog, "PurchaseDraftGrid");
         var draftDeadline = DateTime.UtcNow.AddSeconds(5);
@@ -460,7 +469,7 @@ internal static class Program
         if (draftGrid.FindAllDescendants(cf => cf.ByControlType(ControlType.DataItem)).Length != 1)
             throw new InvalidOperationException("The purchase line was not added exactly once to the WPF receipt draft.");
 
-        WaitForDescendant(dialog, "ثبت نهایی رسید چندقلمی", TimeSpan.FromSeconds(5)).AsButton().Invoke();
+        InvokeButton(WaitForDescendant(dialog, "ثبت نهایی رسید چندقلمی", TimeSpan.FromSeconds(5)));
         var statusDeadline = DateTime.UtcNow.AddSeconds(8);
         var committed = false;
         while (DateTime.UtcNow < statusDeadline)
