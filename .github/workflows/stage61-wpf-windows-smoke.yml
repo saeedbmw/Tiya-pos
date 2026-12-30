@@ -1,7 +1,7 @@
 name: Stage61 WPF Windows Smoke
 on:
   push:
-    branches: [feature/stage61-credit-return-ledger]
+    branches: [feature/stage61-credit-return-ledger, test/stage61-backup-restore-coverage]
   workflow_dispatch:
 permissions:
   contents: read
