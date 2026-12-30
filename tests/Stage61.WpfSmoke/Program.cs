@@ -44,6 +44,8 @@ internal static class Program
             var uiSaleVariantId = new InventoryService(database, managerResult.Session).AddProduct(
                 uiSaleProductName, "آزمون خودکار", uiSaleBarcode, "M", "مشکی",
                 uiSalePriceToman, 50000, 5, 0);
+            new InventoryService(database, managerResult.Session).AddSupplier(
+                "Stage61 UIA Supplier", null, "Seeded for the real WPF purchase smoke.");
             var sellerLogin = auth.Authenticate("stage61seller", "Stage61Seller!2026");
             if (sellerLogin.Status != LoginStatus.Success || sellerLogin.Session is null || sellerLogin.Session.IsManager)
                 throw new InvalidOperationException("The newly created seller could not authenticate with the seller role.");
@@ -434,10 +436,6 @@ internal static class Program
         var inventoryButton = RequireDescendant(mainWindow, "InventoryButton");
         InvokeButton(inventoryButton);
         var dialog = WaitForWindow(automation, "TIYA POS | کالا و انبار", TimeSpan.FromSeconds(12), mainWindow);
-
-        var supplierName = RequireDescendant(dialog, "SupplierName");
-        supplierName.AsTextBox().Text = "Stage61 UIA Supplier";
-        InvokeButton(WaitForDescendant(dialog, "ثبت تأمین‌کننده", TimeSpan.FromSeconds(5)));
 
         var supplierCombo = RequireDescendant(dialog, "SupplierCombo").AsComboBox();
         supplierCombo.Expand();
