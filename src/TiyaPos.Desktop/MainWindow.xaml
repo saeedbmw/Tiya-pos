@@ -258,65 +258,68 @@
         <Border Grid.Column="2" Style="{StaticResource PanelCard}" FlowDirection="RightToLeft">
           <Grid>
             <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-            <DockPanel Grid.Row="0" Margin="0,0,0,10">
-              <Border Width="38" Height="38" CornerRadius="12" Background="#A23B65" DockPanel.Dock="Right" Margin="0,0,0,0">
+            <Grid Grid.Row="0" Margin="0,0,0,10" FlowDirection="RightToLeft">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="38"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+              <Border Width="38" Height="38" CornerRadius="12" Background="#A23B65">
                 <TextBlock Text="&#xE7BF;" FontFamily="Segoe MDL2 Assets" FontSize="20" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
               </Border>
-              <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
-                <TextBlock Text="سبد خرید" FontSize="18" FontWeight="Bold" Foreground="#1F242D" TextAlignment="Right"/>
-                <TextBlock Text="{Binding CustomerDisplay}" FontSize="10.5" Foreground="#6B7280" TextAlignment="Right"/>
-              </StackPanel>
-              <TextBlock Text="{Binding Cart.Count, StringFormat=اقلام: {0}}" FontSize="11" Foreground="#6B7280" VerticalAlignment="Center"/>
-            </DockPanel>
+              <TextBlock Grid.Column="1" Text="سبد خرید" FontSize="17" FontWeight="Bold" Foreground="#1F242D" VerticalAlignment="Center" Margin="10,0,0,0"/>
+              <TextBlock Grid.Column="2" Text="{Binding Cart.Count, StringFormat=تعداد اقلام: {0}}" FontSize="13.5" FontWeight="Bold" Foreground="#1F242D" VerticalAlignment="Center"/>
+            </Grid>
 
-            <ListBox Grid.Row="1" ItemsSource="{Binding Cart}" BorderThickness="0" Background="Transparent"
+            <ListBox Grid.Row="1" ItemsSource="{Binding Cart}" BorderThickness="0" Background="Transparent" Padding="0,2"
                      ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto">
               <ListBox.ItemTemplate><DataTemplate>
-                <Border Background="#FAFAFC" BorderBrush="#F1F2F6" BorderThickness="1" CornerRadius="13" Padding="9" Margin="0,0,0,7">
-                  <Grid FlowDirection="RightToLeft">
-                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="98"/><ColumnDefinition Width="70"/></Grid.ColumnDefinitions>
-                    <StackPanel VerticalAlignment="Center">
-                      <TextBlock Text="{Binding Name}" FontSize="12.5" FontWeight="Bold" Foreground="#1F242D" TextAlignment="Right" TextTrimming="CharacterEllipsis"/>
-                      <TextBlock Text="{Binding VariantLabel}" FontSize="10" Foreground="#6B7280" TextAlignment="Right" Margin="0,2,0,0"/>
-                      <TextBlock Text="{Binding LineTotal, StringFormat={}{0:N0} تومان}" FontSize="12.5" FontWeight="Bold" Foreground="#A22C5B" TextAlignment="Right" Margin="0,3,0,0"/>
+                <Border Background="#FAFAFC" BorderBrush="#F1F2F6" BorderThickness="1" CornerRadius="14" Padding="8" Margin="0,0,0,8">
+                  <Grid FlowDirection="RightToLeft" MinHeight="46">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="46"/><ColumnDefinition Width="*"/><ColumnDefinition Width="98"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="22"/></Grid.ColumnDefinitions>
+                    <Border Width="46" Height="46" CornerRadius="10" Background="#F3F4F6" VerticalAlignment="Center">
+                      <TextBlock Text="&#xE7C3;" FontFamily="Segoe MDL2 Assets" FontSize="20" Foreground="#C28AA1" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="8,0,7,0">
+                      <TextBlock Text="{Binding Name}" FontSize="13" FontWeight="Bold" Foreground="#1F242D" TextAlignment="Right" TextTrimming="CharacterEllipsis"/>
+                      <TextBlock Text="{Binding VariantLabel}" FontSize="10.5" Foreground="#6B7280" TextAlignment="Right" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
                     </StackPanel>
-                    <Grid Grid.Column="1" VerticalAlignment="Center">
+                    <Grid Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Center">
                       <Grid.ColumnDefinitions><ColumnDefinition Width="30"/><ColumnDefinition Width="32"/><ColumnDefinition Width="30"/></Grid.ColumnDefinitions>
                       <Button Grid.Column="0" Style="{StaticResource CartCircle}" Tag="−" Command="{Binding DataContext.DecreaseCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}"/>
-                      <TextBlock Grid.Column="1" Text="{Binding Quantity}" FontSize="12" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                      <TextBlock Grid.Column="1" Text="{Binding Quantity}" FontSize="13" FontWeight="SemiBold" Foreground="#1F242D" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                       <Button Grid.Column="2" Style="{StaticResource CartCircle}" Tag="+" Command="{Binding DataContext.IncreaseCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}"/>
                     </Grid>
-                    <Button Grid.Column="2" Style="{StaticResource SoftAction}" Content="حذف" Foreground="#EF4444" FontSize="10.5" Height="29" Padding="4,2" Command="{Binding DataContext.RemoveCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}"/>
+                    <TextBlock Grid.Column="3" Text="{Binding LineTotal, StringFormat={}{0:N0}}" FontSize="13.5" FontWeight="Bold" Foreground="#1F242D" VerticalAlignment="Center" Margin="5,0"/>
+                    <Button Grid.Column="4" Background="Transparent" BorderThickness="0" Padding="0" ToolTip="حذف از سبد" Command="{Binding DataContext.RemoveCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}">
+                      <TextBlock Text="&#xE74D;" FontFamily="Segoe MDL2 Assets" FontSize="15" Foreground="#EF4444" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Button>
                   </Grid>
                 </Border>
               </DataTemplate></ListBox.ItemTemplate>
             </ListBox>
 
             <StackPanel Grid.Row="2" Margin="0,10,0,0">
-              <Button Style="{StaticResource PrimaryAction}" Content="انتخاب / ثبت مشتری" Height="39" Command="{Binding SelectCustomerCommand}" Margin="0,0,0,7"/>
-              <Grid Margin="0,0,0,5"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                <TextBlock Text="جمع کالاها" FontSize="12.5" FontWeight="SemiBold" Foreground="#374151" TextAlignment="Right"/>
-                <TextBlock Grid.Column="1" Text="{Binding SubtotalDisplay, StringFormat={}{0} تومان}" FontSize="12.5" FontWeight="Bold" Foreground="#1F242D"/>
+              <Button Style="{StaticResource PrimaryAction}" Content="{Binding CustomerDisplay}" Height="40" Command="{Binding SelectCustomerCommand}" Margin="0,0,0,10" FontSize="12.5"/>
+              <Grid Margin="0,0,0,8"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <TextBlock Text="جمع کالاها:" FontSize="12.5" Foreground="#4B5563" VerticalAlignment="Center"/>
+                <TextBlock Grid.Column="1" Text="{Binding SubtotalDisplay, StringFormat={}{0:N0} تومان}" FontSize="14" FontWeight="Bold" Foreground="#1F242D"/>
               </Grid>
-              <Grid Margin="0,0,0,7"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="155"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                <TextBlock Text="تخفیف فاکتور" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="#374151"/>
-                <TextBox Grid.Column="1" Height="34" Padding="6,2" FontSize="13" FlowDirection="RightToLeft" TextAlignment="Center" Text="{Binding DiscountInput, UpdateSourceTrigger=PropertyChanged}" TextChanged="DiscountBox_TextChanged" Background="White" BorderBrush="#E5E7EB" BorderThickness="1"/>
-                <TextBlock Grid.Column="2" Text="تومان" FontSize="11" VerticalAlignment="Center" Margin="7,0,0,0" Foreground="#6B7280"/>
+              <Grid Margin="0,0,0,8"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="155"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <TextBlock Text="تخفیف فاکتور:" FontSize="12.5" Foreground="#4B5563" VerticalAlignment="Center"/>
+                <TextBox Grid.Column="1" Height="34" Padding="8,2" FontSize="13" FlowDirection="LeftToRight" TextAlignment="Left" Text="{Binding DiscountInput, UpdateSourceTrigger=PropertyChanged}" TextChanged="DiscountBox_TextChanged" Background="White" BorderBrush="#E5E7EB" BorderThickness="1"/>
+                <TextBlock Grid.Column="2" Text="تومان" FontSize="12" VerticalAlignment="Center" Margin="7,0,0,0" Foreground="#4B5563"/>
               </Grid>
-              <Border Background="#FBEBF2" CornerRadius="11" Padding="12,9" Margin="0,0,0,8">
+              <Border Background="#FBEBF2" CornerRadius="12" Height="44" Padding="12,0" Margin="0,0,0,10">
                 <Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                  <TextBlock Text="مبلغ قابل پرداخت" FontSize="13" FontWeight="Bold" Foreground="#1F242D"/>
-                  <TextBlock Grid.Column="1" Text="{Binding TotalDisplay, StringFormat={}{0} تومان}" FontSize="16" FontWeight="ExtraBold" Foreground="#A22C5B"/>
+                  <TextBlock Text="مبلغ قابل پرداخت:" FontSize="13.5" FontWeight="Bold" Foreground="#1F242D" VerticalAlignment="Center"/>
+                  <TextBlock Grid.Column="1" Text="{Binding TotalDisplay, StringFormat={}{0:N0} تومان}" FontSize="16" FontWeight="ExtraBold" Foreground="#1F242D" VerticalAlignment="Center"/>
                 </Grid>
               </Border>
-              <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="42*"/><ColumnDefinition Width="9"/><ColumnDefinition Width="58*"/></Grid.ColumnDefinitions>
-                <Button Grid.Column="0" Style="{StaticResource SoftAction}" Content="پرداخت ترکیبی" Height="43" Command="{Binding CheckoutCardCommand}"/>
-                <Button Grid.Column="2" Style="{StaticResource PrimaryAction}" Content="تسویه و ثبت فاکتور" Height="43" Command="{Binding CheckoutCashCommand}"/>
+              <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="5*"/><ColumnDefinition Width="10"/><ColumnDefinition Width="7*"/></Grid.ColumnDefinitions>
+                <Button Grid.Column="0" Style="{StaticResource SoftAction}" Content="پرداخت ترکیبی" Height="44" Command="{Binding CheckoutCardCommand}"/>
+                <Button Grid.Column="2" Style="{StaticResource PrimaryAction}" Content="تسویه و ثبت فاکتور" Height="44" Command="{Binding CheckoutCashCommand}"/>
               </Grid>
               <Grid Margin="0,8,0,0"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
-                <ComboBox x:Name="InvoicePicker" Grid.Column="0" Height="30" FontSize="10" ItemsSource="{Binding OpenCarts}" SelectedItem="{Binding SelectedOpenCart}" DisplayMemberPath="Label" ToolTip="انتخاب فاکتور باز"/>
-                <Button Grid.Column="1" Style="{StaticResource SoftAction}" Content="بازیابی" Height="30" FontSize="10" Margin="4,0" Command="{Binding ResumeCartCommand}"/>
-                <Button Grid.Column="2" Style="{StaticResource SoftAction}" Content="ذخیره فاکتور" Height="30" FontSize="10" Command="{Binding SuspendCartCommand}"/>
+                <ComboBox x:Name="InvoicePicker" Grid.Column="0" Height="28" FontSize="10" ItemsSource="{Binding OpenCarts}" SelectedItem="{Binding SelectedOpenCart}" DisplayMemberPath="Label" ToolTip="انتخاب فاکتور باز"/>
+                <Button Grid.Column="1" Style="{StaticResource SoftAction}" Content="بازیابی" Height="28" FontSize="10" Margin="4,0" Command="{Binding ResumeCartCommand}"/>
+                <Button Grid.Column="2" Style="{StaticResource SoftAction}" Content="ذخیره فاکتور" Height="28" FontSize="10" Command="{Binding SuspendCartCommand}"/>
               </Grid>
             </StackPanel>
           </Grid>
