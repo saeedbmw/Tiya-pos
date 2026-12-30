@@ -80,10 +80,10 @@
   </Window.Resources>
 
   <Grid x:Name="DashboardRoot" Background="{StaticResource Canvas}" ClipToBounds="True">
-    <Grid.ColumnDefinitions><ColumnDefinition Width="104"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+    <Grid.ColumnDefinitions><ColumnDefinition Width="108"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
 
     <!-- Brand navigation rail -->
-    <Border Grid.Column="0" CornerRadius="0,18,18,0" Padding="9,13">
+    <Border Grid.Column="0" CornerRadius="0,16,16,0" Padding="10,14">
       <Border.Background>
         <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
           <GradientStop Color="#8C385C" Offset="0"/><GradientStop Color="#772D4E" Offset=".5"/><GradientStop Color="#561C36" Offset="1"/>
@@ -94,7 +94,7 @@
           <Border Width="54" Height="54" CornerRadius="15" Background="#FCEAF2" Margin="0,2,0,15">
             <TextBlock Text="T" FontSize="29" FontWeight="Bold" Foreground="#A23B65" VerticalAlignment="Center" HorizontalAlignment="Center"/>
           </Border>
-          <Button x:Name="SalesNavButton" Style="{StaticResource NavAction}" Tag="&#xE80F;" Content="فروش" Background="#B33966" FontWeight="Bold"/>
+          <Button x:Name="SalesNavButton" Style="{StaticResource NavAction}" Width="88" Height="68" Margin="0,2,0,4" Tag="&#xE80F;" Content="فروش" Background="#D95384" FontSize="12" FontWeight="Bold"/>
           <Button Style="{StaticResource NavAction}" Tag="&#xE7B8;" Content="کالا و انبار" x:Name="InventoryButton" Click="Inventory_Click"/>
           <Button Style="{StaticResource NavAction}" Tag="&#xE8C7;" Content="صندوق و شیفت" Click="Shift_Click"/>
           <Button Style="{StaticResource NavAction}" Tag="&#xE9D2;" Content="گزارش‌ها" x:Name="ReportsButton" Click="Reports_Click"/>
@@ -136,10 +136,10 @@
           </Grid>
         </Border>
         <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Right" FlowDirection="LeftToRight">
-          <Button Width="38" Height="38" Margin="0,0,7,0" Background="White" BorderBrush="#EDF0F5" BorderThickness="1" ToolTip="اعلان‌ها" Click="OpenInvoicePicker_Click">
+          <Button Width="40" Height="40" Margin="0,0,7,0" Background="White" BorderBrush="#EDF0F5" BorderThickness="1" ToolTip="اعلان‌ها" Click="OpenInvoicePicker_Click">
             <Grid><TextBlock Text="&#xE7F4;" FontFamily="Segoe MDL2 Assets" FontSize="18" Foreground="#374151"/><Ellipse Width="8" Height="8" Fill="#EF4444" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,5,4,0"/></Grid>
           </Button>
-          <Button Width="38" Height="38" Margin="0,0,8,0" Background="White" BorderBrush="#EDF0F5" BorderThickness="1" ToolTip="تنظیمات" Click="StoreSettings_Click">
+          <Button Width="40" Height="40" Margin="0,0,8,0" Background="White" BorderBrush="#EDF0F5" BorderThickness="1" ToolTip="تنظیمات" Click="StoreSettings_Click">
             <TextBlock Text="&#xE713;" FontFamily="Segoe MDL2 Assets" FontSize="18" Foreground="#4B5563"/>
           </Button>
           <Border Height="44" CornerRadius="22" Background="White" BorderBrush="#EDF0F5" BorderThickness="1" Padding="8,0,14,0">
@@ -206,24 +206,24 @@
               <Grid Margin="0,0,0,9">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                 <WrapPanel Grid.Column="0" FlowDirection="LeftToRight" VerticalAlignment="Center">
-                  <Button Content="همه" Height="32" Padding="20,0" Margin="0,0,8,0" Background="#A23B65" Foreground="White" BorderThickness="0" FontSize="12" FontWeight="Medium"/>
-                  <Button Content="اکسسوری" Height="32" Padding="14,0" Margin="0,0,8,0" Background="#F4F5F7" Foreground="#4B5563" BorderThickness="0" FontSize="12"/>
-                  <Button Content="لباس کودک" Height="32" Padding="14,0" Margin="0,0,8,0" Background="#F4F5F7" Foreground="#4B5563" BorderThickness="0" FontSize="12"/>
-                  <Button Content="لباس مردانه" Height="32" Padding="14,0" Margin="0,0,8,0" Background="#F4F5F7" Foreground="#4B5563" BorderThickness="0" FontSize="12"/>
-                  <Button Content="لباس زنانه" Height="32" Padding="14,0" Background="#F4F5F7" Foreground="#4B5563" BorderThickness="0" FontSize="12"/>
+                  <Button Content="همه" Height="34" Padding="20,0" Margin="0,0,8,0" Background="#A23B65" Foreground="White" BorderThickness="0" FontSize="12" FontWeight="Medium"/>
+                  <Button Content="اکسسوری" Height="34" Padding="14,0" Margin="0,0,8,0" Background="#F4F5F7" Foreground="#4B5563" BorderThickness="0" FontSize="12"/>
+                  <Button Content="لباس کودک" Height="34" Padding="14,0" Margin="0,0,8,0" Background="#F4F5F7" Foreground="#4B5563" BorderThickness="0" FontSize="12"/>
+                  <Button Content="لباس مردانه" Height="34" Padding="14,0" Margin="0,0,8,0" Background="#F4F5F7" Foreground="#4B5563" BorderThickness="0" FontSize="12"/>
+                  <Button Content="لباس زنانه" Height="34" Padding="14,0" Background="#F4F5F7" Foreground="#4B5563" BorderThickness="0" FontSize="12"/>
                 </WrapPanel>
                 <TextBlock Grid.Column="1" Text="انتخاب کالا" FontSize="18" FontWeight="Bold" Foreground="#1F242D" VerticalAlignment="Center" Margin="12,0,0,0"/>
               </Grid>
               <Grid>
-                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="40"/></Grid.ColumnDefinitions>
-                <Border Grid.Column="0" Height="40" Background="#F5F6F8" BorderBrush="#ECEEF2" BorderThickness="1" CornerRadius="12" Padding="12,0">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="42"/></Grid.ColumnDefinitions>
+                <Border Grid.Column="0" Height="42" Background="#F5F6F8" BorderBrush="#ECEEF2" BorderThickness="1" CornerRadius="12" Padding="12,0">
                   <Grid FlowDirection="RightToLeft">
                     <Grid.ColumnDefinitions><ColumnDefinition Width="25"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                     <TextBlock Text="&#xE721;" FontFamily="Segoe MDL2 Assets" FontSize="16" Foreground="#4B5563" VerticalAlignment="Center" HorizontalAlignment="Center"/>
                     <TextBox Grid.Column="1" x:Name="SearchBox" KeyDown="SearchBox_KeyDown" Background="Transparent" BorderThickness="0" FontSize="12.5" FlowDirection="RightToLeft" VerticalContentAlignment="Center" Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}" ToolTip="نام کالا، بارکد یا کد را وارد کنید..." />
                   </Grid>
                 </Border>
-                <Button Grid.Column="1" Width="40" Height="40" Margin="8,0,0,0" Background="#F5F6F8" BorderBrush="#E5E7EB" BorderThickness="1" ToolTip="اسکن بارکد" Click="BarcodeScan_Click">
+                <Button Grid.Column="1" Width="42" Height="42" Margin="8,0,0,0" Background="#F5F6F8" BorderBrush="#E5E7EB" BorderThickness="1" ToolTip="اسکن بارکد" Click="BarcodeScan_Click">
                   <TextBlock Text="&#xE1D1;" FontFamily="Segoe MDL2 Assets" FontSize="20" Foreground="#374151"/>
                 </Button>
               </Grid>
