@@ -154,8 +154,9 @@ internal static class Program
 
                     RunSellerSaleThroughUi(window, automation, database,
                         "کالای آزمون فروش Stage61", 125000);
-                    VerifyUiSale(database, uiSaleVariantId: FindUiSaleVariantId(database), amountToman: 125000);
-                    RunSellerCancellationThroughUi(window, automation, database, FindUiSaleVariantId(database), 125000);
+                    var sellerSaleVariantId = FindUiSaleVariantId(database);
+                    VerifyUiSale(database, sellerSaleVariantId, 125000);
+                    RunSellerCancellationThroughUi(window, automation, database, sellerSaleVariantId, 125000);
                 });
             }
 
