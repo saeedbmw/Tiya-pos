@@ -451,7 +451,7 @@ internal static class Program
         RequireDescendant(dialog, "PurchaseQuantity").AsTextBox().Text = "2";
         RequireDescendant(dialog, "PurchaseUnitCost").AsTextBox().Text = "42500";
         RequireDescendant(dialog, "SupplierInvoice").AsTextBox().Text = "STAGE61-UIA-PURCHASE-001";
-        WaitForDescendant(dialog, "افزودن تنوع انتخاب‌شده به رسید").AsButton().Invoke();
+        WaitForDescendant(dialog, "افزودن تنوع انتخاب‌شده به رسید", TimeSpan.FromSeconds(5)).AsButton().Invoke();
 
         var draftGrid = RequireDescendant(dialog, "PurchaseDraftGrid");
         var draftDeadline = DateTime.UtcNow.AddSeconds(5);
@@ -461,7 +461,7 @@ internal static class Program
         if (draftGrid.FindAllDescendants(cf => cf.ByControlType(ControlType.DataItem)).Length != 1)
             throw new InvalidOperationException("The purchase line was not added exactly once to the WPF receipt draft.");
 
-        WaitForDescendant(dialog, "ثبت نهایی رسید چندقلمی").AsButton().Invoke();
+        WaitForDescendant(dialog, "ثبت نهایی رسید چندقلمی", TimeSpan.FromSeconds(5)).AsButton().Invoke();
         var statusDeadline = DateTime.UtcNow.AddSeconds(8);
         var committed = false;
         while (DateTime.UtcNow < statusDeadline)
