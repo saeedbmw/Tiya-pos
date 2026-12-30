@@ -59,6 +59,8 @@ internal static class Program
             Pass(8, "Reports dialog opens and exposes TopProductsGrid.");
             Pass(9, "Store settings dialog opens and exposes PaymentMethodsGrid.");
             Pass(10, "Backup dialog opens and exposes BackupGrid.");
+            VerifyUiPurchase(database, uiSaleVariantId);
+            Pass(12, "Manager completed a real WPF supplier purchase; receipt, purchase cost, supplier ledger, stock movement and audit were verified in SQLite.");
 
             RunRoleSmokeInIsolatedProcess("seller");
             Pass(4, "Seller main sales window opens while manager-only controls are hidden.");
@@ -66,7 +68,7 @@ internal static class Program
             VerifyUiSale(database, uiSaleVariantId, uiSalePriceToman);
             Pass(11, "Seller completed a real WPF checkout using card-to-card payment; invoice, payment, stock movement and audit were verified in SQLite.");
 
-            Console.WriteLine("SUMMARY | 11/11 Stage61 WPF bootstrap, role, manager-navigation and seller-checkout checks passed.");
+            Console.WriteLine("SUMMARY | 12/12 Stage61 WPF bootstrap, role, manager-navigation, purchase and seller-checkout checks passed.");
             Console.WriteLine("SCOPE | Real Windows UI Automation of bootstrap, manager/seller shells, role-based navigation and a completed seller checkout. Physical card terminal and printer acceptance remain separate.");
             return 0;
         }
@@ -122,6 +124,7 @@ internal static class Program
                     OpenAndVerifyManagerDialog(automation, window, "ReportsButton", "گزارش‌ها و هزینه‌ها | TIYA POS", "TopProductsGrid");
                     OpenAndVerifyManagerDialog(automation, window, "StoreSettingsButton", "تنظیمات فروشگاه", "PaymentMethodsGrid");
                     OpenAndVerifyManagerDialog(automation, window, "BackupButton", "پشتیبان‌گیری و بازیابی", "BackupGrid");
+                    RunPurchaseThroughUi(automation, window);
                 });
             }
             else
@@ -418,6 +421,113 @@ internal static class Program
         if (failure is not null) throw new InvalidOperationException("MainWindow UI Automation failed for " + expectedTitle, failure);
     }
 
+    private static void RunPurchaseThroughUi(UIA3Automation automation, AutomationElement mainWindow)
+    {
+        var inventoryButton = RequireDescendant(mainWindow, "InventoryButton");
+        inventoryButton.AsButton().Invoke();
+        var dialog = WaitForWindow(automation, "TIYA POS | کالا و انبار", TimeSpan.FromSeconds(12), mainWindow);
+
+        var supplierName = RequireDescendant(dialog, "SupplierName");
+        supplierName.AsTextBox().Text = "Stage61 UIA Supplier";
+        WaitForDescendant(dialog, "ثبت تأمین‌کننده", TimeSpan.FromSeconds(5)).AsButton().Invoke();
+
+        var supplierCombo = RequireDescendant(dialog, "SupplierCombo").AsComboBox();
+        supplierCombo.Select(0);
+
+        RequireDescendant(dialog, "SearchBox").AsTextBox().Text = "کالای آزمون فروش Stage61";
+        var grid = RequireDescendant(dialog, "InventoryGrid");
+        var rowDeadline = DateTime.UtcNow.AddSeconds(8);
+        AutomationElement? row = null;
+        while (DateTime.UtcNow < rowDeadline)
+        {
+            row = grid.FindFirstDescendant(cf => cf.ByControlType(ControlType.DataItem));
+            if (row is not null) break;
+            Thread.Sleep(100);
+        }
+        if (row is null)
+            throw new InvalidOperationException("The seeded product was not visible in the manager inventory grid.");
+        row.Patterns.SelectionItem.Pattern.Select();
+
+        RequireDescendant(dialog, "PurchaseQuantity").AsTextBox().Text = "2";
+        RequireDescendant(dialog, "PurchaseUnitCost").AsTextBox().Text = "42500";
+        RequireDescendant(dialog, "SupplierInvoice").AsTextBox().Text = "STAGE61-UIA-PURCHASE-001";
+        WaitForDescendant(dialog, "افزودن تنوع انتخاب‌شده به رسید").AsButton().Invoke();
+
+        var draftGrid = RequireDescendant(dialog, "PurchaseDraftGrid");
+        var draftDeadline = DateTime.UtcNow.AddSeconds(5);
+        while (DateTime.UtcNow < draftDeadline &&
+               draftGrid.FindAllDescendants(cf => cf.ByControlType(ControlType.DataItem)).Length == 0)
+            Thread.Sleep(100);
+        if (draftGrid.FindAllDescendants(cf => cf.ByControlType(ControlType.DataItem)).Length != 1)
+            throw new InvalidOperationException("The purchase line was not added exactly once to the WPF receipt draft.");
+
+        WaitForDescendant(dialog, "ثبت نهایی رسید چندقلمی").AsButton().Invoke();
+        var statusDeadline = DateTime.UtcNow.AddSeconds(8);
+        var committed = false;
+        while (DateTime.UtcNow < statusDeadline)
+        {
+            var status = RequireDescendant(dialog, "StatusText").Name;
+            if (status.Contains("رسید خرید شماره", StringComparison.Ordinal) &&
+                status.Contains("با 1 قلم ثبت شد", StringComparison.Ordinal))
+            {
+                committed = true;
+                break;
+            }
+            Thread.Sleep(100);
+        }
+        if (!committed)
+            throw new TimeoutException("The manager inventory window did not confirm the purchase receipt commit.");
+        dialog.AsWindow().Close();
+    }
+
+    private static void VerifyUiPurchase(PosDatabase database, long variantId)
+    {
+        using var db = database.OpenConnection();
+        long receiptId;
+        long supplierId;
+        using (var receipt = db.CreateCommand())
+        {
+            receipt.CommandText = """
+                SELECT id,supplier_id,total_toman
+                FROM purchase_receipts
+                WHERE invoice_number='STAGE61-UIA-PURCHASE-001' AND created_by='stage61manager'
+                """;
+            using var reader = receipt.ExecuteReader();
+            if (!reader.Read())
+                throw new InvalidOperationException("The WPF manager purchase did not persist its supplier receipt.");
+            receiptId = reader.GetInt64(0);
+            if (reader.IsDBNull(1))
+                throw new InvalidOperationException("The WPF purchase receipt was not associated with its selected supplier.");
+            supplierId = reader.GetInt64(1);
+            if (reader.GetInt64(2) != 85000 || reader.Read())
+                throw new InvalidOperationException("The WPF purchase receipt total was incorrect or duplicated.");
+        }
+
+        long Scalar(string sql)
+        {
+            using var command = db.CreateCommand();
+            command.CommandText = sql;
+            command.Parameters.AddWithValue("$receipt", receiptId);
+            command.Parameters.AddWithValue("$variant", variantId);
+            command.Parameters.AddWithValue("$supplier", supplierId);
+            return Convert.ToInt64(command.ExecuteScalar());
+        }
+
+        if (Scalar("SELECT COUNT(*) FROM purchase_receipt_lines WHERE receipt_id=$receipt AND variant_id=$variant AND quantity=2 AND unit_cost_toman=42500 AND line_total_toman=85000") != 1)
+            throw new InvalidOperationException("The WPF purchase line did not persist the exact quantity and manager-entered unit cost.");
+        if (Scalar("SELECT stock_quantity FROM variants WHERE id=$variant") != 7)
+            throw new InvalidOperationException("The WPF purchase did not increase the seeded stock from five to seven.");
+        if (Scalar("SELECT purchase_price_toman FROM variants WHERE id=$variant") != 42500)
+            throw new InvalidOperationException("The WPF purchase did not update the manager-only purchase price.");
+        if (Scalar("SELECT COUNT(*) FROM stock_movements WHERE reference_type='purchase' AND reference_id=$receipt AND variant_id=$variant AND movement_type='purchase' AND quantity_delta=2") != 1)
+            throw new InvalidOperationException("The WPF purchase stock movement was not persisted exactly once.");
+        if (Scalar("SELECT COUNT(*) FROM supplier_ledger WHERE supplier_id=$supplier AND receipt_id=$receipt AND entry_type='purchase' AND amount_toman=85000") != 1)
+            throw new InvalidOperationException("The WPF purchase did not create the expected supplier payable ledger entry.");
+        if (Scalar("SELECT COUNT(*) FROM audit_log WHERE action='purchase_received' AND entity_type='purchase_receipt' AND entity_id=$receipt") != 1)
+            throw new InvalidOperationException("The WPF purchase audit event was not persisted exactly once.");
+        Trace("PASS | SQLite verified one manager purchase receipt, exact supplier and line totals, purchase cost, stock increase, supplier ledger, stock movement and audit event.");
+    }
+
     private static void RunSellerSaleThroughUi(
         AutomationElement mainWindow,
         UIA3Automation automation,
@@ -528,8 +638,8 @@ internal static class Program
 
         if (Scalar("SELECT COUNT(*) FROM sale_payments WHERE sale_id=$sale AND method_id='card_transfer' AND amount_toman=" + amountToman) != 1)
             throw new InvalidOperationException("The card-to-card payment allocation was not persisted exactly as entered.");
-        if (Scalar("SELECT stock_quantity FROM variants WHERE id=$variant") != 4)
-            throw new InvalidOperationException("The sold variant stock was not reduced from five to four.");
+        if (Scalar("SELECT stock_quantity FROM variants WHERE id=$variant") != 6)
+            throw new InvalidOperationException("After the verified two-unit purchase, the seller checkout did not reduce stock from seven to six.");
         if (Scalar("SELECT COUNT(*) FROM stock_movements WHERE reference_type='sale' AND reference_id=$sale AND variant_id=$variant AND movement_type='sale' AND quantity_delta=-1") != 1)
             throw new InvalidOperationException("The sale stock movement was not persisted exactly once.");
         if (Scalar("SELECT COUNT(*) FROM audit_log WHERE action='sale.created' AND entity_type='sale' AND entity_id=$sale") != 1)
