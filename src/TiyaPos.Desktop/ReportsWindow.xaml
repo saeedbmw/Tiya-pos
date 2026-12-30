@@ -1,6 +1,6 @@
 <Window x:Class="TiyaPos.ReportsWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="گزارش‌ها و هزینه‌ها | TIYA POS" Height="900" Width="1450" MinHeight="700" MinWidth="1050"
-        WindowStartupLocation="CenterOwner" WindowStyle="SingleBorderWindow" ResizeMode="CanResize" FlowDirection="RightToLeft" FontFamily="pack://application:,,,/TiyaPos.Desktop;component/Assets/Fonts/#Vazirmatn" Background="#F7F5F3">
+        WindowStartupLocation="CenterOwner" WindowStyle="SingleBorderWindow" ResizeMode="CanResize" FlowDirection="LeftToRight" FontFamily="pack://application:,,,/TiyaPos.Desktop;component/Assets/Fonts/#Vazirmatn" Background="#F7F5F3">
   <Grid Margin="18"><Grid.Resources><Style TargetType="TextBlock"><Setter Property="FontFamily" Value="pack://application:,,,/TiyaPos.Desktop;component/Assets/Fonts/#Vazirmatn"/><Setter Property="FontSize" Value="15"/><Setter Property="TextAlignment" Value="Center"/><Setter Property="HorizontalAlignment" Value="Stretch"/><Setter Property="VerticalAlignment" Value="Center"/><Setter Property="TextWrapping" Value="NoWrap"/></Style></Grid.Resources>
     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
     <DockPanel Grid.Row="0" Margin="0,0,0,16" LastChildFill="False">
@@ -37,10 +37,10 @@
         <DockPanel Margin="10">
           <Border DockPanel.Dock="Top" Background="#FFF" Padding="10" CornerRadius="8" Margin="0,0,0,10">
             <WrapPanel VerticalAlignment="Center">
-              <TextBox x:Name="ExpenseCategory" Width="130" Height="34" Margin="4" ToolTip="دسته هزینه؛ مثال اجاره"/>
+              <TextBox x:Name="ExpenseCategory" Width="130" Height="34" Margin="4" ToolTip="دسته هزینه؛ مثال اجاره" FlowDirection="RightToLeft" TextAlignment="Right" HorizontalContentAlignment="Stretch"/>
               <TextBox x:Name="ExpenseAmount" Width="140" Height="34" Margin="4" ToolTip="مبلغ به تومان"/>
               <ComboBox x:Name="ExpenseMethod" Width="130" Height="34" Margin="4" SelectedIndex="0"><ComboBoxItem Content="نقدی"/><ComboBoxItem Content="کارتخوان"/><ComboBoxItem Content="کارت‌به‌کارت"/><ComboBoxItem Content="چک"/></ComboBox>
-              <TextBox x:Name="ExpenseDescription" Width="220" Height="34" Margin="4" ToolTip="شرح هزینه"/>
+              <TextBox x:Name="ExpenseDescription" Width="220" Height="34" Margin="4" ToolTip="شرح هزینه" FlowDirection="RightToLeft" TextAlignment="Right" HorizontalContentAlignment="Stretch"/>
               <Button Content="ثبت هزینه" Click="AddExpense_Click" Background="#B07C7C" Foreground="White" Padding="18,6" Margin="4"/>
             </WrapPanel>
           </Border>

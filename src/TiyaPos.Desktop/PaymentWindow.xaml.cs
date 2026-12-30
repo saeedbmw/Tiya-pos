@@ -26,7 +26,7 @@ public partial class PaymentWindow : Window
             row.ColumnDefinitions.Add(new ColumnDefinition());
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(190) });
             var label = new TextBlock { Text = method.Title, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
-            var amount = new TextBox { Margin = new Thickness(4), Padding = new Thickness(8, 5, 8, 5), VerticalContentAlignment = VerticalAlignment.Center, Text = "0", FlowDirection = FlowDirection.RightToLeft, TextAlignment = TextAlignment.Center, MinHeight = 38 };
+            var amount = new TextBox { Margin = new Thickness(4), Padding = new Thickness(8, 5, 8, 5), VerticalContentAlignment = VerticalAlignment.Center, Text = "0", FlowDirection = FlowDirection.LeftToRight, TextAlignment = TextAlignment.Left, HorizontalContentAlignment = HorizontalAlignment.Left, MinHeight = 38 };
             Grid.SetColumn(amount, 1); row.Children.Add(label); row.Children.Add(amount);
             PaymentRows.Children.Add(row);
             _rows.Add((method, amount)); FormatAmount(amount);
