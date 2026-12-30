@@ -25,6 +25,8 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
     private OpenCartService.OpenCartSummary? _selectedOpenCart;
     private string _searchText = "";
     private long _discount;
+    private string _discountInput = "";
+    private bool _discountInputValid = true;
     private string _status = "آماده ثبت فروش";
     private string _operationKey = Guid.NewGuid().ToString("N");
     private CustomerRecord? _selectedCustomer;
@@ -39,7 +41,8 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
     public OpenCartService.OpenCartSummary? SelectedOpenCart
     { get => _selectedOpenCart; set { _selectedOpenCart = value; OnPropertyChanged(); } }
     public string SearchText { get => _searchText; set { _searchText = value; OnPropertyChanged(); Search(); } }
-    public long Discount { get => _discount; set { _discount = Math.Max(0, value); OnPropertyChanged(); OnPropertyChanged(nameof(Total)); OnPropertyChanged(nameof(DiscountDisplay)); SaveRecoverySnapshot(); } }
+    public long Discount { get => _discount; set { _discount = Math.Max(0, value); _discountInput = _discount.ToString(CultureInfo.InvariantCulture); OnPropertyChanged(); OnPropertyChanged(nameof(DiscountInput)); OnPropertyChanged(nameof(Total)); OnPropertyChanged(nameof(TotalDisplay)); OnPropertyChanged(nameof(DiscountDisplay)); SaveRecoverySnapshot(); } }
+    public string DiscountInput { get => _discountInput; set { _discountInput = value ?? ""; OnPropertyChanged(); var digits = new System.Text.StringBuilder(); foreach (var c in _discountInput) { if (c >= '0' && c <= '9') digits.Append(c); else if (c >= '\u06F0' && c <= '\u06F9') digits.Append((char)('0' + c - '\u06F0')); else if (c >= '\u0660' && c <= '\u0669') digits.Append((char)('0' + c - '\u0660')); else if (c != ',' && c != '\u066C' && c != ' ' && c != '\u200F') { _discountInputValid = false; Status = "مبلغ تخفیف نامعتبر است."; return; } } if (digits.Length == 0) { _discountInputValid = true; _discount = 0; OnPropertyChanged(nameof(Discount)); OnPropertyChanged(nameof(Total)); OnPropertyChanged(nameof(TotalDisplay)); OnPropertyChanged(nameof(DiscountDisplay)); SaveRecoverySnapshot(); } else if (long.TryParse(digits.ToString(), out var amount)) { _discountInputValid = true; _discount = amount; OnPropertyChanged(nameof(Discount)); OnPropertyChanged(nameof(Total)); OnPropertyChanged(nameof(TotalDisplay)); OnPropertyChanged(nameof(DiscountDisplay)); SaveRecoverySnapshot(); } else { _discountInputValid = false; Status = "مبلغ تخفیف نامعتبر است."; } } }
     public long Subtotal => Cart.Sum(x => x.LineTotal);
     public long Total => Math.Max(0, Subtotal - Discount);
     public string SubtotalDisplay => Money(Subtotal);
@@ -106,6 +109,17 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
             Products.Add(new ProductGroup(item.Key, item.Value.Name, item.Value.Variants));
     }
 
+    public bool TryScanBarcode(string barcode)
+    {
+        barcode = barcode.Trim(); if (barcode.Length == 0) return false;
+        using var db = _database.OpenConnection(); using var cmd = db.CreateCommand();
+        cmd.CommandText = "SELECT p.name,v.id,v.product_id,v.barcode,v.size,v.color,v.sale_price_toman,v.stock_quantity FROM variants v JOIN products p ON p.id=v.product_id WHERE v.barcode=$b AND v.is_active=1 AND p.is_active=1 LIMIT 1";
+        cmd.Parameters.AddWithValue("$b",barcode); using var r=cmd.ExecuteReader();
+        if (!r.Read()) { Status="بارکد پیدا نشد."; return false; }
+        var v=new ProductVariant(r.GetInt64(1),r.GetInt64(2),r.GetString(0),r.GetString(3),r.IsDBNull(4)?null:r.GetString(4),r.IsDBNull(5)?null:r.GetString(5),r.GetInt64(6),r.GetInt32(7));
+        if(v.StockQuantity<1 || (Cart.FirstOrDefault(x=>x.Variant.Id==v.Id)?.Quantity ?? 0)>=v.StockQuantity){Status="موجودی کافی نیست.";return false;} Add(v); return true;
+    }
+
     private void ChooseVariant(ProductGroup product)
     {
         if (product.HasSingleVariant)
@@ -130,6 +144,7 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
     private void ChangeQuantity(CartLine line, int delta)
     {
         if (delta < 0 && line.Quantity == 1) Cart.Remove(line);
+        else if (delta < 0 && line.Quantity > 1) line.Quantity--;
         else if (delta > 0 && line.Quantity < line.AvailableStock) line.Quantity += delta;
         else if (delta > 0) Status = "موجودی این تنوع کافی نیست.";
         RefreshTotals(); SaveRecoverySnapshot();
@@ -183,6 +198,7 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
 
     private void OpenPaymentDialog()
     {
+        if (!_discountInputValid || Discount > Subtotal) { Status = "مبلغ تخفیف معتبر نیست یا بیشتر از جمع کالاهاست."; return; }
         if (Cart.Count == 0) { Status = "سبد خرید خالی است."; return; }
         var dialog = new PaymentWindow(Total, App.Database) { Owner = Application.Current.MainWindow };
         if (dialog.ShowDialog() != true) return;

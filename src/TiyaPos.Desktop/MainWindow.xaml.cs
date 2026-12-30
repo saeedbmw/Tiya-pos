@@ -7,15 +7,51 @@ public partial class MainWindow : Window
 {
     public MainWindow()
     {
-        InitializeComponent();
+        InitializeComponent(); System.Windows.Media.Animation.Storyboard.SetTargetProperty(_warningPulse, new PropertyPath(UIElement.OpacityProperty));
+        _statusTimer.Tick += (_, _) => { _statusTimer.Stop(); _warningPulse.Stop(StatusBar); StatusBar.Opacity=1; StatusBar.Visibility = Visibility.Collapsed; };
+        SellerName.Text = App.CurrentUser.Username;
+        var clock = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        void UpdateClock() { var pc = new System.Globalization.PersianCalendar(); var n = DateTime.Now; SellerClock.Text = $"{pc.GetYear(n)}/{pc.GetMonth(n):00}/{pc.GetDayOfMonth(n):00}  |  {n:HH:mm}"; }
+        clock.Tick += (_, _) => UpdateClock(); UpdateClock(); clock.Start(); Closed += (_, _) => clock.Stop();
+
         DataContext = new SalesViewModel(App.Database);
-        ProfileLabel.Text = $"بوتیک وحید  •  {App.Features.DisplayName}";
+
+    }
+
+    private bool _discountFormatting;
+    private void DiscountBox_TextChanged(object sender, System.Windows.Controls.TextChangedEventArgs e)
+    {
+        if(_discountFormatting || sender is not System.Windows.Controls.TextBox box) return;
+        var raw=box.Text;
+        if(raw.Any(ch=>!char.IsDigit(ch)&&ch!=','&&ch!='٬'&&ch!=' '&&ch!='\u200F')) return;
+        int before=raw.Take(box.CaretIndex).Count(char.IsDigit);
+        var digits=new string(raw.Where(char.IsDigit).Select(ch=>(char)('0'+(int)char.GetNumericValue(ch))).ToArray());
+        var ascii=digits.TrimStart('0'); if(ascii.Length==0)ascii="0";
+        if(!long.TryParse(ascii,out var amount))return;
+        var grouped=amount.ToString("N0",System.Globalization.CultureInfo.InvariantCulture);
+        var display=string.Concat(grouped.Select(ch=>ch==','?'٬':ch>='0'&&ch<='9'?(char)('۰'+ch-'0'):ch));
+        if(display==raw)return;
+        int pos=0,count=0; while(pos<display.Length&&count<before){if(char.IsDigit(display[pos]))count++;pos++;}
+        _discountFormatting=true;try{box.SetCurrentValue(System.Windows.Controls.TextBox.TextProperty,display);box.CaretIndex=pos;box.GetBindingExpression(System.Windows.Controls.TextBox.TextProperty)?.UpdateSource();}finally{_discountFormatting=false;}
+    }
+
+    private readonly System.Windows.Media.Animation.Storyboard _warningPulse = new() { Children = { new System.Windows.Media.Animation.DoubleAnimation(1,0.35,TimeSpan.FromMilliseconds(500)) { AutoReverse=true, RepeatBehavior=System.Windows.Media.Animation.RepeatBehavior.Forever } } };
+    private readonly System.Windows.Threading.DispatcherTimer _statusTimer = new() { Interval = TimeSpan.FromSeconds(5) };
+    private void StatusBar_TargetUpdated(object? sender, System.Windows.Data.DataTransferEventArgs e)
+    {
+        _statusTimer.Stop();
+        _warningPulse.Stop(StatusBar); StatusBar.Opacity=1;
+        if (!string.IsNullOrWhiteSpace(StatusBar.Text)) { StatusBar.Visibility = Visibility.Visible; _statusTimer.Start();
+            var s=StatusBar.Text; bool warning=s.Contains("موجودی")||s.Contains("نامعتبر")||s.Contains("کافی نیست")||s.Contains("پیدا نشد");
+            StatusBar.Foreground=new System.Windows.Media.SolidColorBrush(warning ? System.Windows.Media.Color.FromRgb(180,61,72) : System.Windows.Media.Color.FromRgb(63,53,57));
+            if(warning){_warningPulse.Begin(StatusBar,true);try{System.Media.SystemSounds.Exclamation.Play();}catch{}}
+        }
     }
 
     protected override void OnClosed(EventArgs e)
     {
         if (DataContext is IDisposable disposable) disposable.Dispose();
-        base.OnClosed(e);
+        _statusTimer.Stop(); base.OnClosed(e);
     }
 
     protected override void OnContentRendered(EventArgs e)
@@ -35,6 +71,22 @@ public partial class MainWindow : Window
 
 
 
+
+    private bool _normalizingDiscount;
+    private void LegacyDiscountBox_TextChanged(object sender, System.Windows.Controls.TextChangedEventArgs e)
+    {
+        if (_normalizingDiscount || sender is not System.Windows.Controls.TextBox box) return;
+        string ConvertDigits(string s) => string.Concat(s.Select(c => c >= '0' && c <= '9' ? (char)('۰' + c - '0') : c >= '٠' && c <= '٩' ? (char)('۰' + c - '٠') : c));
+        var next = ConvertDigits(box.Text); if (next == box.Text) return;
+        var pos = box.SelectionStart; _normalizingDiscount = true; box.Text = next; box.SelectionStart = Math.Min(pos, next.Length); _normalizingDiscount = false;
+        box.GetBindingExpression(System.Windows.Controls.TextBox.TextProperty)?.UpdateSource();
+    }
+    private void SearchBox_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (e.Key != System.Windows.Input.Key.Enter || DataContext is not SalesViewModel vm) return;
+        e.Handled = true;
+        if (vm.TryScanBarcode(SearchBox.Text)) { SearchBox.Clear(); try { System.Media.SystemSounds.Asterisk.Play(); } catch { } }
+    }
     private void CancelInvoice_Click(object sender, RoutedEventArgs e)
     {
         var prompt = new Window
@@ -50,7 +102,7 @@ public partial class MainWindow : Window
         };
         var invoiceBox = new System.Windows.Controls.TextBox { Margin = new Thickness(0, 6, 0, 12), Height = 34, Padding = new Thickness(8), ToolTip = "شماره فاکتور" };
         var reasonBox = new System.Windows.Controls.TextBox { Margin = new Thickness(0, 6, 0, 14), Height = 78, Padding = new Thickness(8), AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, VerticalScrollBarVisibility = System.Windows.Controls.ScrollBarVisibility.Auto, ToolTip = "شرح دلیل لغو الزامی است" };
-        var cancelButton = new System.Windows.Controls.Button { Content = "تأیید لغو فاکتور", Width = 140, Height = 36, IsDefault = true, HorizontalAlignment = HorizontalAlignment.Left };
+        var cancelButton = new System.Windows.Controls.Button { Content = "تأیید لغو فاکتور", Width = 140, Height = 36, IsDefault = true, HorizontalAlignment = HorizontalAlignment.Center };
         cancelButton.Click += (_, _) => prompt.DialogResult = true;
         var panel = new System.Windows.Controls.StackPanel { Margin = new Thickness(18) };
         panel.Children.Add(new System.Windows.Controls.TextBlock { Text = "شماره فاکتور:" });
@@ -77,7 +129,9 @@ public partial class MainWindow : Window
         {
             Title = "چاپ مجدد رسید",
             Width = 430,
-            Height = 175,
+            Height = 260,
+            MinHeight = 260,
+            SizeToContent = SizeToContent.Height,
             ResizeMode = ResizeMode.NoResize,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             Owner = this,
@@ -85,7 +139,7 @@ public partial class MainWindow : Window
             FontFamily = new System.Windows.Media.FontFamily("Vazirmatn")
         };
         var invoiceBox = new System.Windows.Controls.TextBox { Margin = new Thickness(0, 8, 0, 12), Height = 36, Padding = new Thickness(8), ToolTip = "شماره فاکتور ثبت‌شده" };
-        var printButton = new System.Windows.Controls.Button { Content = "چاپ رسید", Width = 110, Height = 34, IsDefault = true, HorizontalAlignment = HorizontalAlignment.Left };
+        var printButton = new System.Windows.Controls.Button { Content = "چاپ رسید", Width = 130, Height = 42, IsDefault = true, HorizontalAlignment = HorizontalAlignment.Center };
         printButton.Click += (_, _) => prompt.DialogResult = true;
         var panel = new System.Windows.Controls.StackPanel { Margin = new Thickness(18) };
         panel.Children.Add(new System.Windows.Controls.TextBlock { Text = "شماره فاکتور ثبت‌شده را وارد کنید:" });
@@ -140,3 +194,5 @@ public partial class MainWindow : Window
     }
 
 }
+public sealed class PlusVisibilityConverter : System.Windows.Data.IValueConverter { public object Convert(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture) => Equals(value, "+") ? Visibility.Visible : Visibility.Collapsed; public object ConvertBack(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture) => System.Windows.Data.Binding.DoNothing; }
+public sealed class EmptyVisibilityConverter : System.Windows.Data.IValueConverter { public object Convert(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture) => value is true ? Visibility.Collapsed : Visibility.Visible; public object ConvertBack(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture) => System.Windows.Data.Binding.DoNothing; }

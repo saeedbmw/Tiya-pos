@@ -13,7 +13,7 @@ public partial class StoreSettingsWindow : Window
 
     public StoreSettingsWindow(StoreSettingsService service, UserSession user)
     {
-        InitializeComponent();
+        InitializeComponent(); Loaded += (_, _) => { if (Content is System.Windows.Controls.Grid g && g.Children.OfType<System.Windows.Controls.StackPanel>().FirstOrDefault() is { } header) header.Children.Add(new System.Windows.Controls.TextBlock { Text = "پایگاه محلی فعال", Foreground = System.Windows.Media.Brushes.SeaGreen, Margin = new Thickness(0,0,0,8) }); };
         _service = service; _paymentMethods = new PaymentMethodService(App.Database); _user = user;
         if (!_user.IsManager) { MessageBox.Show("تنظیمات فقط برای مدیر مجاز است."); Close(); return; }
         foreach (string printer in PrinterSettings.InstalledPrinters) ReceiptPrinterBox.Items.Add(printer);
