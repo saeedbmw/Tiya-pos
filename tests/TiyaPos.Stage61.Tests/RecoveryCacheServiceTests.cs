@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.Data.Sqlite;
 using TiyaPos.Services;
 using Xunit;
@@ -19,20 +20,30 @@ public sealed class RecoveryCacheServiceTests
     [Fact]
     public void Save_persists_snapshot_and_get_returns_all_fields()
     {
-        WithDatabase(database =>
+        var originalCulture = CultureInfo.CurrentCulture;
+        try
         {
-            var service = new RecoveryCacheService(database);
-            var payload = new { Invoice = "INV-REC-001", TotalToman = 125000 };
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("fa-IR");
 
-            service.Save("sale:active", "sale", payload);
+            WithDatabase(database =>
+            {
+                var service = new RecoveryCacheService(database);
+                var payload = new { Invoice = "INV-REC-001", TotalToman = 125000 };
 
-            var snapshot = service.Get("sale:active");
-            Assert.NotNull(snapshot);
-            Assert.Equal("sale:active", snapshot.CacheKey);
-            Assert.Equal("sale", snapshot.OperationType);
-            Assert.Contains("INV-REC-001", snapshot.PayloadJson, StringComparison.Ordinal);
-            Assert.True(snapshot.UpdatedAt > DateTime.MinValue);
-        });
+                service.Save("sale:active", "sale", payload);
+
+                var snapshot = service.Get("sale:active");
+                Assert.NotNull(snapshot);
+                Assert.Equal("sale:active", snapshot.CacheKey);
+                Assert.Equal("sale", snapshot.OperationType);
+                Assert.Contains("INV-REC-001", snapshot.PayloadJson, StringComparison.Ordinal);
+                Assert.True(snapshot.UpdatedAt > DateTime.MinValue);
+            });
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = originalCulture;
+        }
     }
 
     [Fact]

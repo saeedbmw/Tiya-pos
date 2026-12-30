@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.Data.Sqlite;
 
 namespace TiyaPos.Services;
@@ -126,7 +127,7 @@ public sealed class CustomerService(PosDatabase database)
             """;
         cmd.Parameters.AddWithValue("$id", customerId); cmd.Parameters.AddWithValue("$limit", Math.Clamp(limit, 1, 2000));
         using var r = cmd.ExecuteReader(); var rows = new List<CustomerLedgerEntry>();
-        while (r.Read()) rows.Add(new(r.GetInt64(0), r.GetString(1), r.GetInt64(2), r.IsDBNull(3) ? null : r.GetString(3), DateTime.TryParse(r.GetString(4), out var dt) ? dt : DateTime.MinValue, r.IsDBNull(5) ? null : r.GetString(5)));
+        while (r.Read()) rows.Add(new(r.GetInt64(0), r.GetString(1), r.GetInt64(2), r.IsDBNull(3) ? null : r.GetString(3), DateTime.TryParse(r.GetString(4), CultureInfo.InvariantCulture, DateTimeStyles.None, out var dt) ? dt : DateTime.MinValue, r.IsDBNull(5) ? null : r.GetString(5)));
         return rows;
     }
 

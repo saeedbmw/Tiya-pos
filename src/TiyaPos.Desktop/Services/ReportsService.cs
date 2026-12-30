@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.Data.Sqlite;
 
 namespace TiyaPos.Services;
@@ -57,8 +58,8 @@ public sealed class ReportsService(PosDatabase database)
           (SELECT COUNT(*) FROM cost_rows WHERE net_qty>0 AND unit_cost>0 AND net_qty>9223372036854775807/unit_cost),
           (SELECT COUNT(*) FROM variants WHERE is_active=1 AND stock_quantity>0 AND purchase_price_toman>0 AND stock_quantity>9223372036854775807/purchase_price_toman)
         """;
-        cmd.Parameters.AddWithValue("$from", from.ToString("yyyy-MM-dd"));
-        cmd.Parameters.AddWithValue("$to", to.ToString("yyyy-MM-dd"));
+        cmd.Parameters.AddWithValue("$from", from.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+        cmd.Parameters.AddWithValue("$to", to.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
         try
         {
             using var r = cmd.ExecuteReader();
@@ -94,7 +95,7 @@ public sealed class ReportsService(PosDatabase database)
         GROUP BY sl.variant_id,sl.product_name_snapshot,sl.color_snapshot,sl.size_snapshot
         ORDER BY 3 DESC,4 DESC LIMIT $limit
         """;
-        cmd.Parameters.AddWithValue("$from",from.ToString("yyyy-MM-dd"));cmd.Parameters.AddWithValue("$to",to.ToString("yyyy-MM-dd"));cmd.Parameters.AddWithValue("$limit",Math.Clamp(limit,1,100));
+        cmd.Parameters.AddWithValue("$from",from.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));cmd.Parameters.AddWithValue("$to",to.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));cmd.Parameters.AddWithValue("$limit",Math.Clamp(limit,1,100));
         try
         {
             using var r=cmd.ExecuteReader();
@@ -132,8 +133,8 @@ public sealed class ReportsService(PosDatabase database)
                 WHEN 'نسیه' THEN 'store_credit' ELSE 'other' END),p.method
             ORDER BY 2,1,3
             """;
-        cmd.Parameters.AddWithValue("$from", from.ToString("yyyy-MM-dd"));
-        cmd.Parameters.AddWithValue("$to", to.ToString("yyyy-MM-dd"));
+        cmd.Parameters.AddWithValue("$from", from.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+        cmd.Parameters.AddWithValue("$to", to.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
         try
         {
             using var reader = cmd.ExecuteReader();
@@ -163,8 +164,8 @@ public sealed class ReportsService(PosDatabase database)
               AND date(s.created_at)>=date($from) AND date(s.created_at)<date($to,'+1 day')
             ORDER BY s.created_at DESC,s.id DESC,p.id
             """;
-        cmd.Parameters.AddWithValue("$from", from.ToString("yyyy-MM-dd"));
-        cmd.Parameters.AddWithValue("$to", to.ToString("yyyy-MM-dd"));
+        cmd.Parameters.AddWithValue("$from", from.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+        cmd.Parameters.AddWithValue("$to", to.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
         using var reader = cmd.ExecuteReader();
         var rows = new List<CardTransferSaleRow>();
         while (reader.Read())
@@ -187,8 +188,8 @@ public sealed class ReportsService(PosDatabase database)
     {
         using var db=database.OpenConnection();using var tx=db.BeginTransaction(); RequireManager(db,tx,actor); using var cmd=db.CreateCommand(); cmd.Transaction=tx;
         cmd.CommandText="SELECT id,category,amount_toman,payment_method,description,created_at FROM expenses WHERE date(created_at)>=date($f) AND date(created_at)<date($t,'+1 day') ORDER BY id DESC LIMIT 500";
-        cmd.Parameters.AddWithValue("$f",from.ToString("yyyy-MM-dd"));cmd.Parameters.AddWithValue("$t",to.ToString("yyyy-MM-dd"));
-        using var r=cmd.ExecuteReader();var rows=new List<ExpenseRow>();while(r.Read())rows.Add(new(r.GetInt64(0),r.GetString(1),r.GetInt64(2),r.GetString(3),r.IsDBNull(4)?"":r.GetString(4),DateTime.TryParse(r.GetString(5),out var d)?d:DateTime.MinValue));return rows;
+        cmd.Parameters.AddWithValue("$f",from.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));cmd.Parameters.AddWithValue("$t",to.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+        using var r=cmd.ExecuteReader();var rows=new List<ExpenseRow>();while(r.Read())rows.Add(new(r.GetInt64(0),r.GetString(1),r.GetInt64(2),r.GetString(3),r.IsDBNull(4)?"":r.GetString(4),DateTime.TryParse(r.GetString(5), CultureInfo.InvariantCulture, DateTimeStyles.None, out var d)?d:DateTime.MinValue));return rows;
     }
 
     public void AddExpense(UserSession actor,string category,long amount,string paymentMethod,string description)

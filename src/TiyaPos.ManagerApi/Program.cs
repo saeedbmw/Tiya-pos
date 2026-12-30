@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -6,6 +7,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Data.Sqlite;
 using System.Security.Claims;
 using TiyaPos.ManagerApi;
@@ -25,7 +27,7 @@ var webAuthnOrigins = (Environment.GetEnvironmentVariable("TIYA_WEBAUTHN_ORIGINS
 if (webAuthnEnabled)
 {
     if (string.IsNullOrWhiteSpace(webAuthnRpId) || webAuthnRpId.Length > 253 ||
-        Uri.CheckHostName(webAuthnRpId) != UriHostNameType.Dns || webAuthnRpId.EndsWith('.', StringComparison.Ordinal))
+        Uri.CheckHostName(webAuthnRpId) != UriHostNameType.Dns || webAuthnRpId.EndsWith(".", StringComparison.Ordinal))
         throw new InvalidOperationException("TIYA_WEBAUTHN_RP_ID must be a valid DNS RP ID, not a URL, IP address, or trailing-dot hostname.");
     if (webAuthnOrigins.Length == 0)
         throw new InvalidOperationException("TIYA_WEBAUTHN_ORIGINS must contain at least one exact HTTPS origin separated by semicolons.");
@@ -71,8 +73,8 @@ builder.Services.AddAuthorization();
 // disabled mode uses a non-production localhost RP and all ceremonies fail closed.
 builder.Services.AddFido2(options =>
 {
-    options.ServerDomain = webAuthnEnabled ? webAuthnRpId : "localhost";
-    options.ServerName = "TIYA POS";
+    options.RPID = webAuthnEnabled ? webAuthnRpId : "localhost";
+    options.RPName = "TIYA POS";
     options.Origins = new HashSet<string>(webAuthnEnabled ? webAuthnOrigins : new[] { "https://localhost" }, StringComparer.Ordinal);
 });
 var devOrigins = new[] { "http://localhost:4173", "http://127.0.0.1:4173" };
@@ -365,7 +367,7 @@ app.MapGet("/api/manager/store-settings", async Task<IResult> (ClaimsPrincipal u
     await using var cmd = db.CreateCommand();
     cmd.CommandText = "SELECT settings_json,revision,updated_at FROM store_settings WHERE settings_key='store'";
     await using var reader = await cmd.ExecuteReaderAsync();
-    if (!await reader.Read()) return Results.Ok(new { exists = false, revision = 0L, settings = (object?)null, updatedAt = (string?)null });
+    if (!await reader.ReadAsync()) return Results.Ok(new { exists = false, revision = 0L, settings = (object?)null, updatedAt = (string?)null });
     JsonDocument? parsed = null;
     try { parsed = JsonDocument.Parse(reader.GetString(0)); return Results.Ok(new { exists = true, revision = reader.GetInt64(1), settings = parsed.RootElement.Clone(), updatedAt = reader.GetString(2) }); }
     finally { parsed?.Dispose(); }
@@ -448,13 +450,13 @@ app.MapPost("/api/security/passkeys/{id:long}/revoke", async (long id, ClaimsPri
     if (!webAuthnEnabled) return Results.Problem("مدیریت Passkey در پروفایل نسخه اول فعال نیست.", statusCode: 503);
     var managerId=ManagerKey(user); var actor=user.Identity?.Name??"manager";
     await using var db=new SqliteConnection(connectionString); await db.OpenAsync();
-    string friendlyName;
+    string friendlyName; byte[] credentialId;
     await using(var q=db.CreateCommand())
     {
-        q.CommandText="SELECT c.friendly_name FROM manager_passkey_credentials c JOIN app_users u ON u.id=c.manager_user_id WHERE c.id=$id AND c.manager_user_id=$manager AND u.role='manager'";
+        q.CommandText="SELECT c.credential_id,c.friendly_name FROM manager_passkey_credentials c JOIN app_users u ON u.id=c.manager_user_id WHERE c.id=$id AND c.manager_user_id=$manager AND u.role='manager'";
         q.Parameters.AddWithValue("$id",id); q.Parameters.AddWithValue("$manager",managerId);
         await using var r=await q.ExecuteReaderAsync(); if(!await r.ReadAsync()) return Results.NotFound();
-        friendlyName=r.GetString(0);
+        credentialId=(byte[])r[0]; friendlyName=r.GetString(1);
     }
     var now=DateTimeOffset.UtcNow.ToString("O");
     await using(var tx=await db.BeginTransactionAsync())
@@ -503,7 +505,7 @@ app.MapPost("/api/security/passkeys/register/complete", async (PasskeyRegistrati
 {
     if (!webAuthnEnabled || fido2 is null) return Results.Problem("Passkey روی سرور فعال نشده است.", statusCode:503);
     if (string.IsNullOrWhiteSpace(request.ChallengeId) || request.FriendlyName?.Length > 80) return Results.BadRequest(new { message="درخواست ثبت Passkey معتبر نیست." });
-    var managerId = ManagerKey(user);
+    var managerId = ManagerKey(user); var username = user.Identity?.Name ?? "manager";
     await using var db = new SqliteConnection(connectionString); await db.OpenAsync();
     var stored = await ConsumeWebAuthnChallengeAsync(db, request.ChallengeId, managerId, "registration");
     if (stored is null) return Results.BadRequest(new { message="درخواست ثبت منقضی شده یا قبلاً مصرف شده است." });
@@ -566,7 +568,7 @@ app.MapPost("/api/security/passkeys/auth/complete", async (PasskeyAuthentication
         IsUserHandleOwnerOfCredentialIdAsync owner= (args,ct) => Task.FromResult((args.UserHandle is null || args.UserHandle.Length==0 || CryptographicOperations.FixedTimeEquals(args.UserHandle,userHandle)) && CryptographicOperations.FixedTimeEquals(args.CredentialId,credentialId));
         var verified=await fido2.MakeAssertionAsync(new MakeAssertionParams { AssertionResponse=request.Response, OriginalOptions=options, StoredPublicKey=publicKey, StoredSignatureCounter=counter, IsUserHandleOwnerOfCredentialIdCallback=owner });
         await using(var update=db.CreateCommand())
-        { update.CommandText="UPDATE manager_passkey_credentials SET sign_count=$c,last_used_at=$n WHERE id=$id AND revoked_at IS NULL"; update.Parameters.AddWithValue("$c",(long)verified.Counter); update.Parameters.AddWithValue("$n",DateTimeOffset.UtcNow.ToString("O")); update.Parameters.AddWithValue("$id",rowId); if(await update.ExecuteNonQueryAsync()!=1) return Results.Unauthorized(); }
+        { update.CommandText="UPDATE manager_passkey_credentials SET sign_count=$c,last_used_at=$n WHERE id=$id AND revoked_at IS NULL"; update.Parameters.AddWithValue("$c",(long)verified.SignCount); update.Parameters.AddWithValue("$n",DateTimeOffset.UtcNow.ToString("O")); update.Parameters.AddWithValue("$id",rowId); if(await update.ExecuteNonQueryAsync()!=1) return Results.Unauthorized(); }
         await using var userQuery=db.CreateCommand(); userQuery.CommandText="SELECT id,username,display_name FROM app_users WHERE id=$id AND role='manager' AND is_active=1"; userQuery.Parameters.AddWithValue("$id",request.ManagerId);
         long userId; string username,displayName;
         await using(var ur=await userQuery.ExecuteReaderAsync()) { if(!await ur.ReadAsync()) return Results.Unauthorized(); userId=ur.GetInt64(0); username=ur.GetString(1); displayName=ur.GetString(2); }
@@ -781,15 +783,15 @@ app.MapGet("/api/manager/summary", async (DateOnly? from, DateOnly? to, ClaimsPr
     await using var db = new SqliteConnection(connectionString); await db.OpenAsync();
     await using var cmd = db.CreateCommand();
     cmd.CommandText = """
-      WITH s AS (SELECT id,subtotal_toman,discount_toman,total_toman FROM sales WHERE date(created_at)>=date($f) AND date(created_at)<date($t,'+1 day')),
-      rr AS (SELECT returned_value_toman FROM sales_returns WHERE date(created_at)>=date($f) AND date(created_at)<date($t,'+1 day'))
-      SELECT (SELECT COUNT(*) FROM s),COALESCE((SELECT SUM(total_toman) FROM s),0)-COALESCE((SELECT SUM(returned_value_toman) FROM rr),0),
+      WITH s AS (SELECT id,subtotal_toman,discount_toman,total_toman FROM sales WHERE cancelled_at IS NULL AND date(created_at)>=date($f) AND date(created_at)<date($t,'+1 day'))
+
+      SELECT (SELECT COUNT(*) FROM s),COALESCE((SELECT SUM(total_toman) FROM s),0),
       COALESCE((SELECT SUM(amount_toman) FROM expenses WHERE date(created_at)>=date($f) AND date(created_at)<date($t,'+1 day')),0),
       (SELECT COUNT(*) FROM variants WHERE is_active=1 AND stock_quantity<=min_stock_quantity)
       """;
-    cmd.Parameters.AddWithValue("$f", start.ToString("yyyy-MM-dd")); cmd.Parameters.AddWithValue("$t", end.ToString("yyyy-MM-dd"));
+    cmd.Parameters.AddWithValue("$f", start.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)); cmd.Parameters.AddWithValue("$t", end.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
     await using var r = await cmd.ExecuteReaderAsync(); await r.ReadAsync();
-    return Results.Ok(new { from = start.ToString("yyyy-MM-dd"), to = end.ToString("yyyy-MM-dd"), salesCount = r.GetInt64(0), netSalesToman = r.GetInt64(1), expensesToman = r.GetInt64(2), lowStockVariants = r.GetInt64(3) });
+    return Results.Ok(new { from = start.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), to = end.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), salesCount = r.GetInt64(0), netSalesToman = r.GetInt64(1), expensesToman = r.GetInt64(2), lowStockVariants = r.GetInt64(3) });
 }).RequireAuthorization(policy => policy.RequireRole("manager"));
 
 
@@ -803,31 +805,31 @@ app.MapGet("/api/manager/report", async (DateOnly? from, DateOnly? to, ClaimsPri
     await using var db = new SqliteConnection(connectionString); await db.OpenAsync();
     await using var totals = db.CreateCommand();
     totals.CommandText = """
-      WITH s AS (SELECT id,total_toman FROM sales WHERE date(created_at)>=date($f) AND date(created_at)<date($t,'+1 day')),
-      r AS (SELECT returned_value_toman FROM sales_returns WHERE date(created_at)>=date($f) AND date(created_at)<date($t,'+1 day'))
-      SELECT (SELECT COUNT(*) FROM s), COALESCE((SELECT SUM(total_toman) FROM s),0)-COALESCE((SELECT SUM(returned_value_toman) FROM r),0),
-      COALESCE((SELECT SUM(amount_toman) FROM expenses WHERE date(created_at)>=date($f) AND date(created_at)<date($t,'+1 day')),0),
-      COALESCE((SELECT SUM(returned_value_toman) FROM r),0)
+      WITH s AS (SELECT id,total_toman FROM sales WHERE cancelled_at IS NULL AND date(created_at)>=date($f) AND date(created_at)<date($t,'+1 day'))
+
+      SELECT (SELECT COUNT(*) FROM s), COALESCE((SELECT SUM(total_toman) FROM s),0),
+      COALESCE((SELECT SUM(amount_toman) FROM expenses WHERE date(created_at)>=date($f) AND date(created_at)<date($t,'+1 day')),0)
+
       """;
-    totals.Parameters.AddWithValue("$f", start.ToString("yyyy-MM-dd")); totals.Parameters.AddWithValue("$t", end.ToString("yyyy-MM-dd"));
-    long count, sales, expenses, returns;
-    await using (var rr = await totals.ExecuteReaderAsync()) { await rr.ReadAsync(); count=rr.GetInt64(0); sales=rr.GetInt64(1); expenses=rr.GetInt64(2); returns=rr.GetInt64(3); }
+    totals.Parameters.AddWithValue("$f", start.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)); totals.Parameters.AddWithValue("$t", end.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+    long count, sales, expenses;
+    await using (var rr = await totals.ExecuteReaderAsync()) { await rr.ReadAsync(); count=rr.GetInt64(0); sales=rr.GetInt64(1); expenses=rr.GetInt64(2); }
     await using var daily = db.CreateCommand();
     daily.CommandText = """
-      SELECT date(s.created_at),COUNT(*),COALESCE(SUM(s.total_toman),0)-COALESCE((SELECT SUM(r.returned_value_toman) FROM sales_returns r WHERE date(r.created_at)=date(s.created_at)),0)
-      FROM sales s WHERE date(s.created_at)>=date($f) AND date(s.created_at)<date($t,'+1 day') GROUP BY date(s.created_at) ORDER BY date(s.created_at)
+      SELECT date(s.created_at),COUNT(*),COALESCE(SUM(s.total_toman),0)
+      FROM sales s WHERE s.cancelled_at IS NULL AND date(s.created_at)>=date($f) AND date(s.created_at)<date($t,'+1 day') GROUP BY date(s.created_at) ORDER BY date(s.created_at)
       """;
-    daily.Parameters.AddWithValue("$f", start.ToString("yyyy-MM-dd")); daily.Parameters.AddWithValue("$t", end.ToString("yyyy-MM-dd"));
+    daily.Parameters.AddWithValue("$f", start.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)); daily.Parameters.AddWithValue("$t", end.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
     var days = new List<object>(); await using (var dr=await daily.ExecuteReaderAsync()) while(await dr.ReadAsync()) days.Add(new { date=dr.GetString(0), invoices=dr.GetInt64(1), netSalesToman=dr.GetInt64(2) });
     await using var top = db.CreateCommand();
     top.CommandText = """
       SELECT product_name_snapshot,COALESCE(color_snapshot,''),COALESCE(size_snapshot,''),SUM(quantity) AS qty,SUM(line_total_toman) AS revenue
-      FROM sale_lines sl JOIN sales s ON s.id=sl.sale_id WHERE date(s.created_at)>=date($f) AND date(s.created_at)<date($t,'+1 day')
+      FROM sale_lines sl JOIN sales s ON s.id=sl.sale_id WHERE s.cancelled_at IS NULL AND date(s.created_at)>=date($f) AND date(s.created_at)<date($t,'+1 day')
       GROUP BY product_name_snapshot,color_snapshot,size_snapshot ORDER BY qty DESC,revenue DESC LIMIT 10
       """;
-    top.Parameters.AddWithValue("$f", start.ToString("yyyy-MM-dd")); top.Parameters.AddWithValue("$t", end.ToString("yyyy-MM-dd"));
+    top.Parameters.AddWithValue("$f", start.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)); top.Parameters.AddWithValue("$t", end.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
     var products = new List<object>(); await using (var tr=await top.ExecuteReaderAsync()) while(await tr.ReadAsync()) products.Add(new { name=tr.GetString(0), color=tr.GetString(1), size=tr.GetString(2), quantity=tr.GetInt64(3), revenueToman=tr.GetInt64(4) });
-    return Results.Ok(new { from=start.ToString("yyyy-MM-dd"), to=end.ToString("yyyy-MM-dd"), salesCount=count, netSalesToman=sales, expensesToman=expenses, returnsToman=returns, days, topProducts=products });
+    return Results.Ok(new { from=start.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), to=end.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), salesCount=count, netSalesToman=sales, expensesToman=expenses, days, topProducts=products });
 }).RequireAuthorization(policy => policy.RequireRole("manager"));
 
 app.MapGet("/api/manager/low-stock", async (ClaimsPrincipal user) =>
@@ -844,8 +846,8 @@ app.MapGet("/api/manager/low-stock", async (ClaimsPrincipal user) =>
 static string ManagerKey(ClaimsPrincipal user) => user.FindFirst(ClaimTypes.NameIdentifier)?.Value ?? user.Identity?.Name ?? "manager";
 static (string category, string severity, string title) ClassifyManagerEvent(string action)
 {
-    if (action.StartsWith("sale.") || action.StartsWith("sales_return."))
-        return ("sales", action == "sale.cancelled" ? "high" : "normal", action switch { "sale.created" => "ثبت فروش جدید", "sale.cancelled" => "لغو فاکتور فروش", "sales_return.created" => "ثبت مرجوعی", _ => "رویداد فروش" });
+    if (action.StartsWith("sale."))
+        return ("sales", action == "sale.cancelled" ? "high" : "normal", action switch { "sale.created" => "ثبت فروش جدید", "sale.cancelled" => "لغو فاکتور فروش", _ => "رویداد فروش" });
     if (action.StartsWith("inventory.") || action.StartsWith("purchase."))
         return ("inventory", action == "inventory.adjusted" ? "high" : "normal", action switch { "inventory.adjusted" => "اصلاح موجودی", "purchase.created" => "ثبت رسید خرید", _ => "رویداد انبار" });
     if (action.StartsWith("expense.")) return ("finance", "normal", "ثبت هزینه جدید");
@@ -1191,6 +1193,8 @@ static bool VerifyPassword(string password, string encoded)
         return CryptographicOperations.FixedTimeEquals(actual, expected);
     } catch { return false; }
 }
+static string Base64UrlEncode(byte[] bytes) => Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+
 record StoreSettingsSyncRequest(long ExpectedRevision, string StoreName, string ReceiptTitle, string CurrencyDisplay, int LowStockThreshold, bool CashEnabled, bool CardEnabled, bool DebtEnabled);
 record LoginRequest(string Username, string Password);
 record PasskeyRegistrationRequest(string ChallengeId, AuthenticatorAttestationRawResponse Response, string? FriendlyName);
@@ -1203,8 +1207,6 @@ record NotificationScheduleRequest(string QuietStart, string QuietEnd, bool Dail
 record PushSubscriptionKeys(string P256dh, string Auth);
 record PushSubscriptionRequest(string Endpoint, long? ExpirationTime, PushSubscriptionKeys Keys);
 record PushUnsubscribeRequest(string Endpoint);
-
-static string Base64UrlEncode(byte[] bytes) => Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
 
 sealed record RelayTicketRequest(string AgentId);
 sealed record RelayTicketPayload(string ManagerId, string DeviceId, string AgentId, long ExpiresAt, string Nonce);

@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.Data.Sqlite;
 
 namespace TiyaPos.Services;
@@ -199,7 +200,7 @@ public sealed class ShiftService(PosDatabase database)
         using var r = cmd.ExecuteReader();
         if (!r.Read()) return null;
         var opening = r.GetInt64(1);
-        var opened = DateTime.TryParse(r.GetString(2), out var dt) ? dt : DateTime.Now;
+        var opened = DateTime.TryParse(r.GetString(2), CultureInfo.InvariantCulture, DateTimeStyles.None, out var dt) ? dt : DateTime.Now;
         var cash = r.GetInt64(3);
         var card = r.GetInt64(4);
         var credit = r.GetInt64(5);

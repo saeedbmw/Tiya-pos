@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.Data.Sqlite;
 using TiyaPos;
 using TiyaPos.Models;
@@ -4568,26 +4569,36 @@ public sealed class Stage61DatabaseIntegrationTests
     [Fact]
     public void Card_transfer_method_is_seeded_and_manager_report_lists_card_transfer_sales_separately()
     {
-        WithDatabase(database =>
+        var originalCulture = CultureInfo.CurrentCulture;
+        try
         {
-            var (_, customerId, shiftId) = CreateContext(database);
-            var seller = LoadSession(database, "qa-stage61");
-            var manager = LoadSession(database, "qa-manager");
-            var variant = LoadVariant(database, 1);
-            var invoice = new SalesService(database).CommitSale(
-                [new CartLine { Variant = variant }], 0,
-                [new PaymentAllocation("کارت‌به‌کارت", variant.SalePriceToman, "card_transfer")],
-                "stage61-card-transfer-report", customerId, shiftId, seller.Username);
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("fa-IR");
 
-            var reports = new ReportsService(database);
-            var today = DateOnly.FromDateTime(DateTime.UtcNow);
-            var row = Assert.Single(reports.GetCardTransferSales(today, today, manager));
-            Assert.Equal(invoice, row.InvoiceNumber);
-            Assert.Equal(seller.Username, row.Seller);
-            Assert.Equal(variant.SalePriceToman, row.AmountToman);
-            Assert.Equal("card_transfer", Assert.Single(new PaymentMethodService(database).GetAll(), x => x.MethodId == "card_transfer").MethodId);
-            Assert.Throws<UnauthorizedAccessException>(() => reports.GetCardTransferSales(today, today, seller));
-        });
+            WithDatabase(database =>
+            {
+                var (_, customerId, shiftId) = CreateContext(database);
+                var seller = LoadSession(database, "qa-stage61");
+                var manager = LoadSession(database, "qa-manager");
+                var variant = LoadVariant(database, 1);
+                var invoice = new SalesService(database).CommitSale(
+                    [new CartLine { Variant = variant }], 0,
+                    [new PaymentAllocation("کارت‌به‌کارت", variant.SalePriceToman, "card_transfer")],
+                    "stage61-card-transfer-report", customerId, shiftId, seller.Username);
+
+                var reports = new ReportsService(database);
+                var today = DateOnly.FromDateTime(DateTime.UtcNow);
+                var row = Assert.Single(reports.GetCardTransferSales(today, today, manager));
+                Assert.Equal(invoice, row.InvoiceNumber);
+                Assert.Equal(seller.Username, row.Seller);
+                Assert.Equal(variant.SalePriceToman, row.AmountToman);
+                Assert.Equal("card_transfer", Assert.Single(new PaymentMethodService(database).GetAll(), x => x.MethodId == "card_transfer").MethodId);
+                Assert.Throws<UnauthorizedAccessException>(() => reports.GetCardTransferSales(today, today, seller));
+            });
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = originalCulture;
+        }
     }
 
     [Fact]

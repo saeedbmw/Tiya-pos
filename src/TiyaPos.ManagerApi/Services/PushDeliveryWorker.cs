@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -83,8 +84,8 @@ internal sealed class PushDeliveryWorker(ILogger<PushDeliveryWorker> logger) : B
 
     private static (string category, string severity, string title) Classify(string action)
     {
-        if (action.StartsWith("sale.") || action.StartsWith("sales_return."))
-            return ("sales", action == "sale.cancelled" ? "high" : "normal", action switch { "sale.created" => "ثبت فروش جدید", "sale.cancelled" => "لغو فاکتور فروش", "sales_return.created" => "ثبت مرجوعی", _ => "رویداد فروش" });
+        if (action.StartsWith("sale."))
+            return ("sales", action == "sale.cancelled" ? "high" : "normal", action switch { "sale.created" => "ثبت فروش جدید", "sale.cancelled" => "لغو فاکتور فروش", _ => "رویداد فروش" });
         if (action.StartsWith("inventory.") || action.StartsWith("purchase."))
             return ("inventory", "normal", "رویداد انبار یا خرید");
         if (action.StartsWith("auth.") || action.Contains("device", StringComparison.OrdinalIgnoreCase))
@@ -129,7 +130,7 @@ internal sealed class PushDeliveryWorker(ILogger<PushDeliveryWorker> logger) : B
         {
             var localNow = ManagerLocalNow();
             if (!TimeOnly.TryParseExact(manager.time, "HH:mm", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var target) || TimeOnly.FromDateTime(localNow) < target) continue;
-            var day = DateOnly.FromDateTime(localNow).ToString("yyyy-MM-dd");
+            var day = DateOnly.FromDateTime(localNow).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
             await using var tx = await db.BeginTransactionAsync(ct);
             await using var once = db.CreateCommand(); once.Transaction = (SqliteTransaction)tx;
             once.CommandText = "INSERT OR IGNORE INTO manager_push_digest_runs(manager_user_id,local_date,created_at) VALUES($u,$d,$n)";
