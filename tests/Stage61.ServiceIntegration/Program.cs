@@ -167,7 +167,8 @@ try
         using var read = await client.GetAsync("/api/manager/store-settings");
         using var j = JsonDocument.Parse(await read.Content.ReadAsStringAsync());
         Assert(j.RootElement.GetProperty("revision").GetInt64() == 2, "concurrent writes advanced revision more than once");
-    });    await Check("Store settings trims text and accepts the inclusive maximum stock threshold", async () =>
+    });
+    await Check("Store settings trims text and accepts the inclusive maximum stock threshold", async () =>
     {
         using var q = Post(api, "/api/manager/store-settings", csrf, new { expectedRevision = 2, storeName = "  بوتیک وحید  ", receiptTitle = "  رسید فروش  ", currencyDisplay = "تومان", lowStockThreshold = 100000, cashEnabled = true, cardEnabled = true, debtEnabled = true });
         using var r = await client.SendAsync(q);
@@ -179,6 +180,20 @@ try
         Assert(settings.GetProperty("storeName").GetString() == "بوتیک وحید", "store name was not trimmed");
         Assert(settings.GetProperty("receiptTitle").GetString() == "رسید فروش", "receipt title was not trimmed");
         Assert(settings.GetProperty("lowStockThreshold").GetInt32() == 100000, "maximum threshold was not preserved");
+    });
+    await Check("Store settings rejects overlong names and receipt titles without mutation", async () =>
+    {
+        csrf = await RefreshCsrf(client);
+        using (var q = Post(api, "/api/manager/store-settings", csrf, new { expectedRevision = 3, storeName = new string('م', 81), receiptTitle = new string('ر', 120), currencyDisplay = "تومان", lowStockThreshold = 3, cashEnabled = true, cardEnabled = true, debtEnabled = true }))
+        using (var r = await client.SendAsync(q))
+            Assert(r.StatusCode == HttpStatusCode.BadRequest, "expected 400 for 81-character store name, got " + (int)r.StatusCode);
+        csrf = await RefreshCsrf(client);
+        using (var q = Post(api, "/api/manager/store-settings", csrf, new { expectedRevision = 3, storeName = new string('م', 80), receiptTitle = new string('ر', 121), currencyDisplay = "تومان", lowStockThreshold = 3, cashEnabled = true, cardEnabled = true, debtEnabled = true }))
+        using (var r = await client.SendAsync(q))
+            Assert(r.StatusCode == HttpStatusCode.BadRequest, "expected 400 for 121-character receipt title, got " + (int)r.StatusCode);
+        using var read = await client.GetAsync("/api/manager/store-settings");
+        using var j = JsonDocument.Parse(await read.Content.ReadAsStringAsync());
+        Assert(j.RootElement.GetProperty("revision").GetInt64() == 3, "overlong text update mutated revision");
     });
     await Check("Store settings rejects values above the stock threshold maximum without mutation", async () =>
     {
