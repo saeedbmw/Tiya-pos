@@ -73,6 +73,28 @@ try
         using var j = JsonDocument.Parse(await r.Content.ReadAsStringAsync());
         Assert(j.RootElement.GetProperty("username").GetString() == "manager", "wrong principal");
     });
+    await Check("Store settings rejects a POST without an antiforgery header", async () =>
+    {
+        using var q = new HttpRequestMessage(HttpMethod.Post, "/api/manager/store-settings")
+        {
+            Content = JsonContent.Create(new { expectedRevision = 0, storeName = "TIYA", receiptTitle = "Receipt", currencyDisplay = "تومان", lowStockThreshold = 3, cashEnabled = true, cardEnabled = true, debtEnabled = true })
+        };
+        q.Headers.TryAddWithoutValidation("Origin", api);
+        using var r = await client.SendAsync(q);
+        Assert(r.StatusCode == HttpStatusCode.BadRequest, "expected 400 without CSRF header, got " + (int)r.StatusCode);
+    });
+    await Check("Store settings rejects an invalid antiforgery token", async () =>
+    {
+        using var q = Post(api, "/api/manager/store-settings", "invalid-antiforgery-token", new { expectedRevision = 0, storeName = "TIYA", receiptTitle = "Receipt", currencyDisplay = "تومان", lowStockThreshold = 3, cashEnabled = true, cardEnabled = true, debtEnabled = true });
+        using var r = await client.SendAsync(q);
+        Assert(r.StatusCode == HttpStatusCode.BadRequest, "expected 400 for invalid CSRF token, got " + (int)r.StatusCode);
+    });
+    await Check("Store settings rejects a cross-origin write", async () =>
+    {
+        using var q = Post("https://attacker.invalid", "/api/manager/store-settings", csrf, new { expectedRevision = 0, storeName = "TIYA", receiptTitle = "Receipt", currencyDisplay = "تومان", lowStockThreshold = 3, cashEnabled = true, cardEnabled = true, debtEnabled = true });
+        using var r = await client.SendAsync(q);
+        Assert(r.StatusCode == HttpStatusCode.Forbidden, "expected 403 for cross-origin write, got " + (int)r.StatusCode);
+    });
     await Check("Store settings starts at revision zero when no row exists", async () =>
     {
         using var r = await client.GetAsync("/api/manager/store-settings");
