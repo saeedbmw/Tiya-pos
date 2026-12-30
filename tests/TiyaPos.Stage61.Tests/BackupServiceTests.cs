@@ -45,7 +45,7 @@ public sealed class BackupServiceTests
             checkpoint.Open();
             Console.WriteLine("WAL-TEST: checkpoint connection opened");
 
-            using var readTransaction = reader.BeginTransaction();
+            using var readTransaction = reader.BeginTransaction(deferred: true);
             Console.WriteLine("WAL-TEST: read transaction begun");
             using (var read = reader.CreateCommand())
             {
@@ -103,7 +103,7 @@ public sealed class BackupServiceTests
             using var writer = new SqliteConnection(connectionString);
             reader.Open();
             writer.Open();
-            using var readTransaction = reader.BeginTransaction();
+            using var readTransaction = reader.BeginTransaction(deferred: true);
             using (var read = reader.CreateCommand())
             {
                 read.Transaction = readTransaction;
