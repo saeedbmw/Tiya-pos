@@ -35,6 +35,34 @@ public partial class MainWindow : Window
 
     }
 
+    private bool _sidebarCollapsed;
+    private void ToggleSidebar_Click(object sender, RoutedEventArgs e)
+    {
+        _sidebarCollapsed = !_sidebarCollapsed;
+        Tag = _sidebarCollapsed;
+        SidebarColumn.Width = new GridLength(_sidebarCollapsed ? 72 : 108);
+
+        foreach (var button in SidebarNavItems.Children.OfType<System.Windows.Controls.Button>())
+        {
+            button.Width = _sidebarCollapsed ? 50 : double.NaN;
+            if (!ReferenceEquals(button, SalesNavButton))
+                button.Height = _sidebarCollapsed ? 50 : 58;
+        }
+
+        SalesNavButton.Width = _sidebarCollapsed ? 50 : 88;
+        CancelInvoiceButton.Width = _sidebarCollapsed ? 50 : double.NaN;
+        CancelInvoiceButton.Height = _sidebarCollapsed ? 50 : 58;
+        SidebarBottomToggle.Width = _sidebarCollapsed ? 50 : 88;
+        SidebarBottomLabel.Visibility = _sidebarCollapsed ? Visibility.Collapsed : Visibility.Visible;
+        SidebarTopChevron.Text = _sidebarCollapsed ? "\uE76C" : "\uE76B";
+        SidebarBottomChevron.Text = _sidebarCollapsed ? "\uE76B" : "\uE76C";
+        SidebarBottomToggle.ToolTip = _sidebarCollapsed ? "باز کردن منو" : "جمع کردن منو";
+    }
+
+    private void MinimizeWindow_Click(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
+    private void MaximizeWindow_Click(object sender, RoutedEventArgs e) => WindowState = WindowState.Maximized;
+    private void CloseWindow_Click(object sender, RoutedEventArgs e) => Close();
+
     private bool _discountFormatting;
     private void OpenInvoicePicker_Click(object sender, RoutedEventArgs e) => InvoicePicker.IsDropDownOpen = true;
 
