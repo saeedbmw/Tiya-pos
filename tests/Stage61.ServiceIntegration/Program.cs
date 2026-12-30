@@ -1,0 +1,324 @@
+using System.Diagnostics;
+using System.Net;
+using System.Net.Http.Json;
+using System.Net.Sockets;
+using System.Net.WebSockets;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Microsoft.Data.Sqlite;
+
+var root = FindRoot();
+var temp = Path.Combine(Path.GetTempPath(), "tiya-svc-it-" + Guid.NewGuid().ToString("N"));
+Directory.CreateDirectory(temp);
+var failed = new List<string>();
+var passed = 0;
+Process? manager = null, relay = null;
+try
+{
+    var db = Path.Combine(temp, "manager.db");
+    await SeedDb(db);
+    var apiPort = FreePort();
+    var api = "http://127.0.0.1:" + apiPort;
+    manager = Start(root, "src/TiyaPos.ManagerApi/TiyaPos.ManagerApi.csproj", temp,
+        ("TIYA_API_URL", api), ("TIYA_DB_PATH", db), ("ASPNETCORE_ENVIRONMENT", "Production"), ("DOTNET_ENVIRONMENT", "Production"));
+    using var handler = new HttpClientHandler { CookieContainer = new CookieContainer(), AllowAutoRedirect = false };
+    using var client = new HttpClient(handler) { BaseAddress = new Uri(api) };
+    await Ready(client, "/api/health");
+    await Check("Manager API health", async () => { using var r = await client.GetAsync("/api/health"); Assert(r.StatusCode == HttpStatusCode.OK, "health status " + (int)r.StatusCode); });
+    await Check("Manager v1 feature flags fail closed", async () =>
+    {
+        using var r = await client.GetAsync("/api/app/features"); r.EnsureSuccessStatusCode();
+        using var j = JsonDocument.Parse(await r.Content.ReadAsStringAsync());
+        Assert(!j.RootElement.GetProperty("remoteAccessEnabled").GetBoolean(), "remote access enabled");
+        Assert(!j.RootElement.GetProperty("passkeysEnabled").GetBoolean(), "passkeys enabled");
+    });
+    await Check("Unauthenticated manager session returns 401", async () =>
+    { using var r = await client.GetAsync("/api/auth/me"); Assert(r.StatusCode == HttpStatusCode.Unauthorized, "status " + (int)r.StatusCode); });
+    string csrf = "";
+    await Check("Antiforgery token endpoint", async () =>
+    {
+        using var r = await client.GetAsync("/api/security/csrf"); r.EnsureSuccessStatusCode();
+        using var j = JsonDocument.Parse(await r.Content.ReadAsStringAsync());
+        csrf = j.RootElement.GetProperty("requestToken").GetString() ?? "";
+        Assert(csrf.Length > 20, "missing token");
+    });
+    await Check("Unsafe login without antiforgery token rejected", async () =>
+    {
+        using var q = new HttpRequestMessage(HttpMethod.Post, "/api/auth/login") { Content = JsonContent.Create(new { username = "manager", password = "Tiya-Test-Only!" }) };
+        q.Headers.TryAddWithoutValidation("Origin", api);
+        using var r = await client.SendAsync(q);
+        Assert(r.StatusCode == HttpStatusCode.BadRequest, "expected 400, got " + (int)r.StatusCode);
+    });
+    await Check("Manager login establishes cookie session", async () =>
+    {
+        using var q = Post(api, "/api/auth/login", csrf, new { username = "manager", password = "Tiya-Test-Only!" });
+        using var r = await client.SendAsync(q);
+        Assert(r.StatusCode == HttpStatusCode.OK, "login " + (int)r.StatusCode + ": " + await r.Content.ReadAsStringAsync());
+    });
+    await Check("Authenticated session resolves manager principal", async () =>
+    {
+        using var r = await client.GetAsync("/api/auth/me"); Assert(r.StatusCode == HttpStatusCode.OK, "status " + (int)r.StatusCode);
+        using var j = JsonDocument.Parse(await r.Content.ReadAsStringAsync());
+        Assert(j.RootElement.GetProperty("username").GetString() == "manager", "wrong principal");
+    });
+    await Check("Passkey status endpoint remains disabled", async () =>
+    {
+        using var r = await client.GetAsync("/api/security/passkeys/status"); Assert(r.StatusCode == HttpStatusCode.OK, "status " + (int)r.StatusCode);
+        using var j = JsonDocument.Parse(await r.Content.ReadAsStringAsync());
+        Assert(!j.RootElement.GetProperty("enabled").GetBoolean(), "passkeys enabled");
+    });
+    csrf = await RefreshCsrf(client);
+    await Check("Remote ticket issuance fails closed in v1", async () =>
+    {
+        using var q = Post(api, "/api/manager/relay/ticket", csrf, new { agentId = "agent-demo" });
+        using var r = await client.SendAsync(q);
+        Assert(r.StatusCode == HttpStatusCode.ServiceUnavailable, "expected 503, got " + (int)r.StatusCode);
+    });
+    csrf = await RefreshCsrf(client);
+    await Check("Logout invalidates manager cookie", async () =>
+    {
+        using var q = Post(api, "/api/auth/logout", csrf, new { });
+        using var r = await client.SendAsync(q); Assert(r.StatusCode == HttpStatusCode.OK, "logout " + (int)r.StatusCode);
+        using var after = await client.GetAsync("/api/auth/me");
+        Assert(after.StatusCode == HttpStatusCode.Unauthorized, "session remained active");
+    });
+    csrf = await RefreshCsrf(client);
+    await Check("Non-manager account cannot establish manager session", async () =>
+    {
+        using var q = Post(api, "/api/auth/login", csrf, new { username = "seller", password = "Tiya-Test-Only!" });
+        using var r = await client.SendAsync(q);
+        Assert(r.StatusCode == HttpStatusCode.Unauthorized, "seller login status " + (int)r.StatusCode);
+    });
+    csrf = await RefreshCsrf(client);
+    await Check("Locked manager account is rejected with 423", async () =>
+    {
+        using var q = Post(api, "/api/auth/login", csrf, new { username = "locked", password = "Tiya-Test-Only!" });
+        using var r = await client.SendAsync(q);
+        Assert((int)r.StatusCode == 423, "locked login status " + (int)r.StatusCode);
+    });
+
+    var relayPort = FreePort();
+    var relayUrl = "http://127.0.0.1:" + relayPort;
+    var relayRoot = Path.Combine(temp, "relay-content"); Directory.CreateDirectory(relayRoot);
+    const string agent = "agent-demo";
+    const string agentToken = "integration-agent-token-0123456789-abcdef";
+    var ticketKey = Enumerable.Repeat((byte)0x41, 32).ToArray();
+    var syncKey = Enumerable.Repeat((byte)0x42, 32).ToArray();
+    relay = Start(root, "src/TiyaPos.RelayServer/TiyaPos.RelayServer.csproj", relayRoot,
+        ("ASPNETCORE_URLS", relayUrl), ("ASPNETCORE_ENVIRONMENT", "Production"), ("DOTNET_ENVIRONMENT", "Production"),
+        ("TIYA_RELAY_AGENT_CREDENTIALS", agent + "=" + agentToken), ("TIYA_RELAY_TICKET_SECRET", Convert.ToHexString(ticketKey)),
+        ("TIYA_RELAY_DEVICE_SYNC_SECRET", Convert.ToHexString(syncKey)), ("TIYA_MANAGER_RELAY_AGENT_IDS", agent), ("ASPNETCORE_CONTENTROOT", relayRoot),
+        ("TIYA_CENTRAL_IDENTITY_ENABLED", "0"));
+    using var relayClient = new HttpClient { BaseAddress = new Uri(relayUrl) };
+    await Ready(relayClient, "/health");
+    await Check("Relay health and protocol", async () =>
+    {
+        using var r = await relayClient.GetAsync("/health"); r.EnsureSuccessStatusCode();
+        using var j = JsonDocument.Parse(await r.Content.ReadAsStringAsync());
+        Assert(j.RootElement.GetProperty("protocol").GetString() == "tiya-relay.v1", "protocol mismatch");
+    });
+    await Check("Retired Wake-on-LAN endpoint returns 404", async () =>
+    { using var r = await relayClient.GetAsync("/ws/wake/" + agent); Assert(r.StatusCode == HttpStatusCode.NotFound, "status " + (int)r.StatusCode); });
+    await Check("Device sync rejects unsigned request", async () =>
+    {
+        using var r = await relayClient.PostAsJsonAsync("/internal/devices/sync",
+            new { managerId = "77", deviceId = 9, active = true, revision = 1, issuedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), nonce = Hex(16) });
+        Assert(r.StatusCode == HttpStatusCode.Unauthorized, "status " + (int)r.StatusCode);
+    });
+    await Check("Device sync accepts valid HMAC", async () =>
+    {
+        using var r = await Sync(relayClient, syncKey, "77", 9, true, 1, Hex(16));
+        Assert(r.StatusCode == HttpStatusCode.OK, "status " + (int)r.StatusCode + ": " + await r.Content.ReadAsStringAsync());
+    });
+    await Check("Device sync rejects stale revision", async () =>
+    {
+        using var r = await Sync(relayClient, syncKey, "77", 9, false, 1, Hex(16));
+        Assert(r.StatusCode == HttpStatusCode.Conflict, "status " + (int)r.StatusCode);
+    });
+
+    using var agentSocket = new ClientWebSocket();
+    agentSocket.Options.AddSubProtocol("tiya-relay.v1");
+    agentSocket.Options.SetRequestHeader("Authorization", "Bearer " + agentToken);
+    await agentSocket.ConnectAsync(Ws(relayUrl, "/ws/agent"), CancellationToken.None);
+    await Send(agentSocket, JsonSerializer.Serialize(new { type = "agent.hello", agentId = agent, protocol = "tiya-relay.v1", seq = 1, nonce = Hex(16) }));
+    await WaitJson(relayClient, "/health", x => x.GetProperty("connectedAgents").GetInt32() == 1);
+    await Check("Agent bearer auth and hello register WebSocket", async () =>
+    {
+        using var r = await relayClient.GetAsync("/health"); using var j = JsonDocument.Parse(await r.Content.ReadAsStringAsync());
+        Assert(j.RootElement.GetProperty("connectedAgents").GetInt32() == 1, "agent not registered");
+    });
+
+    var ticket = MakeTicket(ticketKey, "77", "9", agent);
+    using var managerSocket = new ClientWebSocket();
+    managerSocket.Options.AddSubProtocol("tiya-relay.v1");
+    managerSocket.Options.AddSubProtocol("tiya-ticket." + ticket);
+    await managerSocket.ConnectAsync(Ws(relayUrl, "/ws/manager/" + agent), CancellationToken.None);
+    await WaitJson(relayClient, "/health", x => x.GetProperty("activeManagerSessions").GetInt32() == 1);
+    await Check("Signed manager ticket opens authorized session", async () =>
+    {
+        using var r = await relayClient.GetAsync("/health"); using var j = JsonDocument.Parse(await r.Content.ReadAsStringAsync());
+        Assert(j.RootElement.GetProperty("activeManagerSessions").GetInt32() == 1, "manager session missing");
+    });
+    await Check("Manager command is forwarded to agent", async () =>
+    {
+        await Send(managerSocket, JsonSerializer.Serialize(new { type = "agent.health.request", seq = 1, sentAt = DateTimeOffset.UtcNow.ToUnixTimeSeconds() }));
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        using var j = JsonDocument.Parse(await Receive(agentSocket, cts.Token));
+        Assert(j.RootElement.GetProperty("type").GetString() == "agent.health.request", "wrong message");
+        Assert(j.RootElement.GetProperty("seq").GetInt64() > 0, "missing relay sequence");
+    });
+    await Check("Agent response is broadcast back to manager", async () =>
+    {
+        await Send(agentSocket, JsonSerializer.Serialize(new { type = "agent.health.response", seq = 2, sentAt = DateTimeOffset.UtcNow.ToUnixTimeSeconds() }));
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        using var j = JsonDocument.Parse(await Receive(managerSocket, cts.Token));
+        Assert(j.RootElement.GetProperty("type").GetString() == "agent.health.response", "wrong return message");
+        Assert(j.RootElement.GetProperty("seq").GetInt64() == 2, "agent sequence was not preserved");
+    });
+    await managerSocket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "done", CancellationToken.None);
+    await WaitJson(relayClient, "/health", x => x.GetProperty("activeManagerSessions").GetInt32() == 0);
+    await Check("Manager ticket nonce cannot be replayed", async () =>
+    {
+        using var replay = new ClientWebSocket();
+        replay.Options.AddSubProtocol("tiya-relay.v1"); replay.Options.AddSubProtocol("tiya-ticket." + ticket);
+        try { await replay.ConnectAsync(Ws(relayUrl, "/ws/manager/" + agent), CancellationToken.None); throw new Exception("replay connected"); }
+        catch (WebSocketException) { }
+    });
+    agentSocket.Abort();
+
+    Console.WriteLine("SERVICE INTEGRATION: " + passed + " passed, " + failed.Count + " failed");
+    foreach (var f in failed) Console.Error.WriteLine("FAIL: " + f);
+    return failed.Count == 0 ? 0 : 1;
+
+    async Task Check(string name, Func<Task> test)
+    {
+        try { await test(); passed++; Console.WriteLine("PASS: " + name); }
+        catch (Exception ex) { failed.Add(name + " — " + ex.Message); Console.WriteLine("FAIL: " + name + " — " + ex.Message); }
+    }
+}
+catch (Exception ex)
+{
+    Console.Error.WriteLine("HARNESS ERROR: " + ex);
+    return 2;
+}
+finally
+{
+    Stop(manager); Stop(relay);
+    try { Directory.Delete(temp, true); } catch { }
+}
+
+static string FindRoot()
+{
+    var d = new DirectoryInfo(Environment.CurrentDirectory);
+    while (d is not null)
+    {
+        if (Directory.Exists(Path.Combine(d.FullName, "src", "TiyaPos.ManagerApi"))) return d.FullName;
+        d = d.Parent;
+    }
+    throw new DirectoryNotFoundException("Repository root not found.");
+}
+
+static async Task SeedDb(string path)
+{
+    await using var db = new SqliteConnection("Data Source=" + path); await db.OpenAsync();
+    await using var cmd = db.CreateCommand();
+    cmd.CommandText = """
+      CREATE TABLE app_users(id INTEGER PRIMARY KEY,username TEXT NOT NULL UNIQUE,display_name TEXT NOT NULL,password_hash TEXT NOT NULL,role TEXT NOT NULL,is_active INTEGER NOT NULL DEFAULT 1,failed_attempts INTEGER NOT NULL DEFAULT 0,lock_until TEXT NULL);
+      CREATE TABLE audit_log(id INTEGER PRIMARY KEY AUTOINCREMENT,actor TEXT NOT NULL,action TEXT NOT NULL,entity_type TEXT NOT NULL,entity_id TEXT NOT NULL,details_json TEXT NOT NULL);
+      """;
+    await cmd.ExecuteNonQueryAsync();
+    var salt = RandomNumberGenerator.GetBytes(16);
+    var hash = Rfc2898DeriveBytes.Pbkdf2(Encoding.UTF8.GetBytes("Tiya-Test-Only!"), salt, 10_000, HashAlgorithmName.SHA256, 32);
+    var value = "pbkdf2-sha256$10000$" + Convert.ToBase64String(salt) + "$" + Convert.ToBase64String(hash);
+    await using var insert = db.CreateCommand();
+    insert.CommandText = "INSERT INTO app_users(id,username,display_name,password_hash,role,is_active,failed_attempts) VALUES(1,'manager','Integration Manager',$h,'manager',1,0)";
+    insert.Parameters.AddWithValue("$h", value); await insert.ExecuteNonQueryAsync();
+    await using var additional = db.CreateCommand();
+    additional.CommandText = "INSERT INTO app_users(id,username,display_name,password_hash,role,is_active,failed_attempts,lock_until) VALUES(2,'seller','Integration Seller',$h,'seller',1,0,NULL),(3,'locked','Locked Manager',$h,'manager',1,0,$lock)";
+    additional.Parameters.AddWithValue("$h", value);
+    additional.Parameters.AddWithValue("$lock", DateTimeOffset.UtcNow.AddMinutes(5).ToString("O"));
+    await additional.ExecuteNonQueryAsync();
+}
+
+static Process Start(string root, string project, string cwd, params (string Key, string Value)[] env)
+{
+    var si = new ProcessStartInfo("dotnet") { WorkingDirectory = cwd, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true };
+    si.ArgumentList.Add("run"); si.ArgumentList.Add("--project"); si.ArgumentList.Add(Path.Combine(root, project.Replace('/', Path.DirectorySeparatorChar)));
+    si.ArgumentList.Add("--configuration"); si.ArgumentList.Add("Release"); si.ArgumentList.Add("--no-build"); si.ArgumentList.Add("--no-launch-profile");
+    foreach (var pair in env) si.Environment[pair.Key] = pair.Value;
+    si.Environment["Logging__LogLevel__Default"] = "Warning";
+    var p = new Process { StartInfo = si };
+    p.OutputDataReceived += (_, e) => { if (e.Data is not null) Console.WriteLine("[app] " + e.Data); };
+    p.ErrorDataReceived += (_, e) => { if (e.Data is not null) Console.Error.WriteLine("[app] " + e.Data); };
+    if (!p.Start()) throw new InvalidOperationException("Failed to start " + project);
+    p.BeginOutputReadLine(); p.BeginErrorReadLine(); return p;
+}
+
+static async Task Ready(HttpClient c, string path)
+{
+    var end = DateTime.UtcNow.AddSeconds(35);
+    while (DateTime.UtcNow < end)
+    {
+        try { using var r = await c.GetAsync(path); if (r.IsSuccessStatusCode) return; }
+        catch { }
+        await Task.Delay(250);
+    }
+    throw new TimeoutException("Service startup timeout: " + path);
+}
+
+static async Task WaitJson(HttpClient c, string path, Func<JsonElement, bool> predicate)
+{
+    var end = DateTime.UtcNow.AddSeconds(8);
+    while (DateTime.UtcNow < end)
+    {
+        using var r = await c.GetAsync(path);
+        if (r.IsSuccessStatusCode) { using var j = JsonDocument.Parse(await r.Content.ReadAsStringAsync()); if (predicate(j.RootElement)) return; }
+        await Task.Delay(100);
+    }
+    throw new TimeoutException("State timeout: " + path);
+}
+
+static async Task<string> RefreshCsrf(HttpClient client)
+{
+    using var response = await client.GetAsync("/api/security/csrf");
+    response.EnsureSuccessStatusCode();
+    using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+    return json.RootElement.GetProperty("requestToken").GetString() ?? throw new InvalidOperationException("Missing antiforgery token.");
+}
+
+static HttpRequestMessage Post(string origin, string path, string csrf, object body)
+{
+    var q = new HttpRequestMessage(HttpMethod.Post, path) { Content = JsonContent.Create(body) };
+    q.Headers.TryAddWithoutValidation("Origin", origin); q.Headers.TryAddWithoutValidation("X-TIYA-CSRF", csrf); return q;
+}
+
+static async Task<HttpResponseMessage> Sync(HttpClient c, byte[] key, string manager, long device, bool active, long revision, string nonce)
+{
+    var time = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+    var canonical = FormattableString.Invariant($"{manager}|{device}|{(active ? 1 : 0)}|{revision}|{time}|{nonce}");
+    var sig = Convert.ToHexString(HMACSHA256.HashData(key, Encoding.UTF8.GetBytes(canonical)));
+    var q = new HttpRequestMessage(HttpMethod.Post, "/internal/devices/sync")
+    { Content = JsonContent.Create(new { managerId = manager, deviceId = device, active, revision, issuedAt = time, nonce }) };
+    q.Headers.TryAddWithoutValidation("X-TIYA-Device-Signature", sig); return await c.SendAsync(q);
+}
+
+static string MakeTicket(byte[] key, string manager, string device, string agent)
+{
+    var json = JsonSerializer.Serialize(new { ManagerId = manager, DeviceId = device, AgentId = agent, ExpiresAt = DateTimeOffset.UtcNow.AddSeconds(45).ToUnixTimeSeconds(), Nonce = Hex(16) });
+    var payload = B64Url(Encoding.UTF8.GetBytes(json));
+    return payload + "." + B64Url(HMACSHA256.HashData(key, Encoding.UTF8.GetBytes(payload)));
+}
+static string B64Url(byte[] b) => Convert.ToBase64String(b).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+static string Hex(int n) => Convert.ToHexString(RandomNumberGenerator.GetBytes(n)).ToLowerInvariant();
+static int FreePort() { var l = new TcpListener(IPAddress.Loopback, 0); l.Start(); var p = ((IPEndPoint)l.LocalEndpoint).Port; l.Stop(); return p; }
+static Uri Ws(string origin, string path) => new(origin.Replace("http://", "ws://", StringComparison.Ordinal) + path);
+static async Task Send(ClientWebSocket s, string text) => await s.SendAsync(Encoding.UTF8.GetBytes(text), WebSocketMessageType.Text, true, CancellationToken.None);
+static async Task<string> Receive(ClientWebSocket s, CancellationToken ct)
+{
+    var b = new byte[16 * 1024]; var r = await s.ReceiveAsync(b, ct);
+    if (r.MessageType != WebSocketMessageType.Text) throw new InvalidDataException("Expected text frame");
+    return Encoding.UTF8.GetString(b, 0, r.Count);
+}
+static void Assert(bool ok, string message) { if (!ok) throw new InvalidOperationException(message); }
+static void Stop(Process? p) { try { if (p is not null && !p.HasExited) { p.Kill(true); p.WaitForExit(5000); } } catch { } }

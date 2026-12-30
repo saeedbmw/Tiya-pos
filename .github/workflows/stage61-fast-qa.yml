@@ -6,6 +6,7 @@ on:
     paths:
       - 'src/**'
       - 'tests/TiyaPos.Stage61.Tests/**'
+      - 'tests/Stage61.ServiceIntegration/**'
       - 'scripts/verify_stage61_fast.py'
       - '.github/workflows/stage61-fast-qa.yml'
 permissions:
@@ -26,9 +27,9 @@ jobs:
         run: python -m py_compile scripts/verify_stage61_fast.py
       - name: Run Stage61 fast source-contract checks
         run: python scripts/verify_stage61_fast.py
-  manager-relay-build:
+  manager-relay-integration:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -37,11 +38,11 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: ~/.nuget/packages
-          key: ${{ runner.os }}-nuget-manager-relay-${{ hashFiles('src/TiyaPos.ManagerApi/TiyaPos.ManagerApi.csproj', 'src/TiyaPos.RelayServer/TiyaPos.RelayServer.csproj') }}
-      - name: Build Manager API with warnings treated as errors
-        run: dotnet build src/TiyaPos.ManagerApi/TiyaPos.ManagerApi.csproj --configuration Release -p:TreatWarningsAsErrors=true
-      - name: Build Relay Server with warnings treated as errors
-        run: dotnet build src/TiyaPos.RelayServer/TiyaPos.RelayServer.csproj --configuration Release -p:TreatWarningsAsErrors=true
+          key: ${{ runner.os }}-nuget-manager-relay-integration-${{ hashFiles('src/TiyaPos.ManagerApi/TiyaPos.ManagerApi.csproj', 'src/TiyaPos.RelayServer/TiyaPos.RelayServer.csproj', 'tests/Stage61.ServiceIntegration/Stage61.ServiceIntegration.csproj') }}
+      - name: Build Manager API, Relay Server and integration harness with warnings as errors
+        run: dotnet build tests/Stage61.ServiceIntegration/Stage61.ServiceIntegration.csproj --configuration Release -p:TreatWarningsAsErrors=true
+      - name: Exercise Manager API HTTP/auth and Relay WebSocket flows
+        run: dotnet run --project tests/Stage61.ServiceIntegration/Stage61.ServiceIntegration.csproj --configuration Release --no-build
       - name: Validate Manager PWA JavaScript syntax
         run: |
           node --check src/TiyaPos.ManagerPwa/app.js
