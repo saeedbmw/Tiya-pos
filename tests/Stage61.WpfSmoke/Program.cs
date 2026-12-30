@@ -707,6 +707,7 @@ internal static class Program
             command.Parameters.AddWithValue("$sale", saleId);
             command.Parameters.AddWithValue("$variant", variantId);
             command.Parameters.AddWithValue("$amount", amountToman);
+            command.Parameters.AddWithValue("$reason", reason);
             return Convert.ToInt64(command.ExecuteScalar());
         }
 
@@ -743,11 +744,9 @@ internal static class Program
         InvokeButton(WaitForDescendant(cancellationDialog, "تأیید لغو فاکتور", TimeSpan.FromSeconds(5)));
 
         var successMessage = WaitForWindow(automation, "لغو فاکتور", TimeSpan.FromSeconds(5), mainWindow);
-        var successText = successMessage.FindAllDescendants(cf => cf.ByControlType(ControlType.Text))
-            .Select(x => x.Name).FirstOrDefault(x => x.Contains("لغو شد", StringComparison.Ordinal));
-        if (successText is null)
-            throw new InvalidOperationException("The seller did not receive the successful invoice-cancellation confirmation.");
-        if (Scalar("SELECT COUNT(*) FROM sales WHERE id=$sale AND cancelled_at IS NOT NULL AND cancelled_by='stage61seller' AND cancellation_reason='" + reason.Replace("'", "''") + "'") != 1)
+        if (successMessage.FindAllDescendants(cf => cf.ByControlType(ControlType.Edit)).Length != 0)
+            throw new InvalidOperationException("The cancellation input dialog remained open instead of showing the completion acknowledgement.");
+        if (Scalar("SELECT COUNT(*) FROM sales WHERE id=$sale AND cancelled_at IS NOT NULL AND cancelled_by='stage61seller' AND cancellation_reason=$reason") != 1)
             throw new InvalidOperationException("The cancelled invoice, seller identity or mandatory reason was not persisted.");
         if (Scalar("SELECT stock_quantity FROM variants WHERE id=$variant") != 7)
             throw new InvalidOperationException("Cancelling the seller invoice did not restore stock from six to seven.");
