@@ -101,7 +101,7 @@
       <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
         <Border x:Name="Face" Background="{TemplateBinding Background}" CornerRadius="13" Padding="{TemplateBinding Padding}">
           <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
-            <TextBlock x:Name="NavIcon" Text="{Binding Tag,RelativeSource={RelativeSource TemplatedParent}}" FontFamily="Segoe MDL2 Assets" FontSize="20" Foreground="{TemplateBinding Foreground}" HorizontalAlignment="Center" Margin="0,0,0,4"/>
+            <TextBlock x:Name="NavIcon" Text="{Binding Tag,RelativeSource={RelativeSource TemplatedParent}}" FontFamily="Segoe MDL2 Assets" FontSize="20" Foreground="{TemplateBinding Foreground}" HorizontalAlignment="Center" Margin="0,0,0,4" FlowDirection="LeftToRight"/>
             <ContentPresenter x:Name="NavLabel" HorizontalAlignment="Center"/>
           </StackPanel>
         </Border>
@@ -159,7 +159,7 @@
             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="20"/></Grid.ColumnDefinitions>
             <Image Source="Assets/starburst.png" Width="21" Height="21" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center"/>
             <Button x:Name="SidebarTopToggle" Grid.Column="1" Width="20" Height="22" Padding="0" Background="Transparent" BorderThickness="0" Foreground="#AFC9B9" ToolTip="تغییر اندازه منو" Click="ToggleSidebar_Click">
-              <TextBlock x:Name="SidebarTopChevron" Text="&#xE76B;" FontFamily="Segoe MDL2 Assets" FontSize="12" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+              <TextBlock x:Name="SidebarTopChevron" Text="&#xE76B;" FontFamily="Segoe MDL2 Assets" FontSize="12" HorizontalAlignment="Center" VerticalAlignment="Center" FlowDirection="LeftToRight"/>
             </Button>
           </Grid>
           <Button x:Name="SalesNavButton" Style="{StaticResource NavAction}" Width="88" Height="68" Margin="0,2,0,4" Tag="&#xE80F;" Content="فروش" FontSize="12" FontWeight="Bold"><Button.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#D95384"/><GradientStop Color="#B33966" Offset="1"/></LinearGradientBrush></Button.Background><Button.Effect><DropShadowEffect Color="#772D4E" Opacity="0.28" BlurRadius="20" ShadowDepth="8"/></Button.Effect></Button>
@@ -185,7 +185,7 @@
             </ControlTemplate></Button.Template>
             <StackPanel Orientation="Horizontal" FlowDirection="LeftToRight" HorizontalAlignment="Center">
               <TextBlock x:Name="SidebarBottomLabel" Text="جمع کردن" FontSize="11.5" Foreground="#FFF4F7" VerticalAlignment="Center"/>
-              <TextBlock x:Name="SidebarBottomChevron" Text="&#xE76C;" FontFamily="Segoe MDL2 Assets" FontSize="12" Foreground="#FFF4F7" Margin="5,0,0,0" VerticalAlignment="Center"/>
+              <TextBlock x:Name="SidebarBottomChevron" Text="&#xE76C;" FontFamily="Segoe MDL2 Assets" FontSize="12" Foreground="#FFF4F7" Margin="5,0,0,0" VerticalAlignment="Center" FlowDirection="LeftToRight"/>
             </StackPanel>
           </Button>
         </StackPanel>
@@ -212,7 +212,7 @@
           <Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,0"><GradientStop Color="#FADCE9"/><GradientStop Color="#FDF2F7" Offset=".58"/><GradientStop Color="#FFFFFF" Offset="1"/></LinearGradientBrush></Border.Background>
           <Grid FlowDirection="LeftToRight">
             <Grid.ColumnDefinitions><ColumnDefinition Width="42"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-            <TextBlock Text="&#xE7C1;" FontFamily="Segoe MDL2 Assets" FontSize="27" Foreground="#A63A64" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+            <TextBlock Text="&#xE7C1;" FontFamily="Segoe MDL2 Assets" FontSize="27" Foreground="#A63A64" VerticalAlignment="Center" HorizontalAlignment="Center" FlowDirection="LeftToRight"/>
             <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="7,0">
               <TextBlock Text="یک سفارش اینترنتی جدید داری!" FontWeight="Bold" FontSize="14.5" Foreground="#1F242D" TextAlignment="Right"/>
               <TextBlock Text="سفارش جدید از طریق وب‌سایت ثبت شده است." FontSize="11" Foreground="#6B7280" TextAlignment="Right"/>
@@ -222,10 +222,10 @@
         </Border>
         <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Right" FlowDirection="LeftToRight">
           <Button Width="40" Height="40" Margin="0,0,7,0" Background="White" BorderBrush="#EDF0F5" BorderThickness="1" ToolTip="اعلان‌ها" Click="OpenInvoicePicker_Click">
-            <Grid><TextBlock Text="&#xE7F4;" FontFamily="Segoe MDL2 Assets" FontSize="18" Foreground="#374151"/><Ellipse Width="8" Height="8" Fill="#EF4444" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,5,4,0"/></Grid>
+            <Grid><TextBlock Text="&#xE7F4;" FontFamily="Segoe MDL2 Assets" FontSize="18" Foreground="#374151" FlowDirection="LeftToRight"/><Ellipse Width="8" Height="8" Fill="#EF4444" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,5,4,0"/></Grid>
           </Button>
           <Button Width="40" Height="40" Margin="0,0,8,0" Background="White" BorderBrush="#EDF0F5" BorderThickness="1" ToolTip="تنظیمات" Click="StoreSettings_Click">
-            <TextBlock Text="&#xE713;" FontFamily="Segoe MDL2 Assets" FontSize="18" Foreground="#4B5563"/>
+            <TextBlock Text="&#xE713;" FontFamily="Segoe MDL2 Assets" FontSize="18" Foreground="#4B5563" FlowDirection="LeftToRight"/>
           </Button>
           <Border Height="44" CornerRadius="22" Background="White" BorderBrush="#EDF0F5" BorderThickness="1" Padding="8,0,14,0">
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center" FlowDirection="LeftToRight">
@@ -284,13 +284,13 @@
         <Border Grid.Column="4" Margin="7,0,0,0" CornerRadius="18" Background="#F2FFFFFF" BorderBrush="#F7FFFFFF" BorderThickness="1" Padding="14">
           <Border.Effect><DropShadowEffect Color="#823C5F" Opacity="0.05" BlurRadius="20" ShadowDepth="4"/></Border.Effect>
           <Grid FlowDirection="LeftToRight"><Grid.ColumnDefinitions><ColumnDefinition Width="38"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-            <Border Width="34" Height="34" CornerRadius="10" Background="#F3F4F6" VerticalAlignment="Center"><TextBlock Text="&#xE787;" FontFamily="Segoe MDL2 Assets" FontSize="17" Foreground="#4B5563" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+            <Border Width="34" Height="34" CornerRadius="10" Background="#F3F4F6" VerticalAlignment="Center"><TextBlock Text="&#xE787;" FontFamily="Segoe MDL2 Assets" FontSize="17" Foreground="#4B5563" HorizontalAlignment="Center" VerticalAlignment="Center" FlowDirection="LeftToRight"/></Border>
             <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="8,0,0,0">
               <TextBlock x:Name="SellerDay" FontSize="12.5" FontWeight="Bold" Foreground="#1F242D"/>
               <TextBlock x:Name="SellerDate" FontSize="10.5" Foreground="#6B7280" Margin="0,2,0,0"/>
             </StackPanel>
             <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" FlowDirection="LeftToRight" Margin="6,0,0,0">
-              <TextBlock Text="&#xE121;" FontFamily="Segoe MDL2 Assets" FontSize="17" Foreground="#374151" VerticalAlignment="Center" Margin="0,0,5,0"/>
+              <TextBlock Text="&#xE121;" FontFamily="Segoe MDL2 Assets" FontSize="17" Foreground="#374151" VerticalAlignment="Center" Margin="0,0,5,0" FlowDirection="LeftToRight"/>
               <TextBlock x:Name="SellerTime" FontSize="16" FontWeight="SemiBold" Foreground="#1F242D" VerticalAlignment="Center"/>
             </StackPanel>
           </Grid>
@@ -319,7 +319,7 @@
                 <Border Grid.Column="0" Height="42" Background="#F5F6F8" BorderBrush="#ECEEF2" BorderThickness="1" CornerRadius="12" Padding="12,0">
                   <Grid FlowDirection="LeftToRight">
                     <Grid.ColumnDefinitions><ColumnDefinition Width="25"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                    <TextBlock Text="&#xE721;" FontFamily="Segoe MDL2 Assets" FontSize="16" Foreground="#4B5563" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                    <TextBlock Text="&#xE721;" FontFamily="Segoe MDL2 Assets" FontSize="16" Foreground="#4B5563" VerticalAlignment="Center" HorizontalAlignment="Center" FlowDirection="LeftToRight"/>
                     <TextBox Grid.Column="1" x:Name="SearchBox" KeyDown="SearchBox_KeyDown" Background="Transparent" BorderThickness="0" FontSize="12.5" FlowDirection="RightToLeft" TextAlignment="Right" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Center" Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}" ToolTip="نام کالا، بارکد یا کد را وارد کنید..."/>
                     <TextBlock Grid.Column="1" FlowDirection="RightToLeft" Text="جستجو نام کالا، بارکد یا کد..." FontSize="12.5" Foreground="#9CA3AF" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="4,0" IsHitTestVisible="False">
                       <TextBlock.Style>
@@ -336,7 +336,7 @@
                   </Grid>
                 </Border>
                 <Button Grid.Column="1" Width="42" Height="42" Margin="8,0,0,0" Background="#F5F6F8" BorderBrush="#E5E7EB" BorderThickness="1" ToolTip="اسکن بارکد" Click="BarcodeScan_Click">
-                  <TextBlock Text="&#xE1D1;" FontFamily="Segoe MDL2 Assets" FontSize="20" Foreground="#374151"/>
+                  <TextBlock Text="&#xE1D1;" FontFamily="Segoe MDL2 Assets" FontSize="20" Foreground="#374151" FlowDirection="LeftToRight"/>
                 </Button>
               </Grid>
             </StackPanel>
@@ -353,7 +353,7 @@
                       <Grid>
                         <Image Source="Assets/cube-3d.png" Width="42" Height="42" Opacity="0.72" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         <Border Background="#F0FFFFFF" CornerRadius="14" Width="28" Height="28" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="6">
-                          <TextBlock Text="&#xE006;" FontFamily="Segoe MDL2 Assets" FontSize="13" Foreground="#A23B65" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                          <TextBlock Text="&#xE006;" FontFamily="Segoe MDL2 Assets" FontSize="13" Foreground="#A23B65" HorizontalAlignment="Center" VerticalAlignment="Center" FlowDirection="LeftToRight"/>
                         </Border>
                       </Grid>
                     </Border>
@@ -363,7 +363,7 @@
                     <Button Style="{StaticResource PrimaryAction}" Height="36" Command="{Binding DataContext.AddProductCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}">
                       <Button.Content><StackPanel Orientation="Horizontal" FlowDirection="LeftToRight" HorizontalAlignment="Center">
                         <TextBlock Text="افزودن به سبد" FontSize="12" FontWeight="Medium" VerticalAlignment="Center"/>
-                        <TextBlock Text="&#xE7BF;" FontFamily="Segoe MDL2 Assets" FontSize="15" VerticalAlignment="Center" Margin="6,0,0,0"/>
+                        <TextBlock Text="&#xE7BF;" FontFamily="Segoe MDL2 Assets" FontSize="15" VerticalAlignment="Center" Margin="6,0,0,0" FlowDirection="LeftToRight"/>
                       </StackPanel></Button.Content>
                       <Button.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,0"><GradientStop Color="#A83E68"/><GradientStop Color="#98315A" Offset="1"/></LinearGradientBrush></Button.Background>
                       <Button.Effect><DropShadowEffect Color="#98315A" Opacity="0.22" BlurRadius="12" ShadowDepth="4"/></Button.Effect>
@@ -402,7 +402,7 @@
               <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="38"/></Grid.ColumnDefinitions>
               <Border Grid.Column="2" Width="38" Height="38" CornerRadius="12">
                 <Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#C44D7D"/><GradientStop Color="#9E325D" Offset="1"/></LinearGradientBrush></Border.Background>
-                <TextBlock Text="&#xE7BF;" FontFamily="Segoe MDL2 Assets" FontSize="20" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                <TextBlock Text="&#xE7BF;" FontFamily="Segoe MDL2 Assets" FontSize="20" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" FlowDirection="LeftToRight"/>
               </Border>
               <TextBlock Grid.Column="1" FlowDirection="RightToLeft" TextAlignment="Right" Text="سبد خرید" FontSize="17" FontWeight="Bold" Foreground="#1F242D" VerticalAlignment="Center" Margin="10,0,0,0"/>
               <TextBlock Grid.Column="0" FlowDirection="RightToLeft" TextAlignment="Left" Text="{Binding Cart.Count, StringFormat=تعداد اقلام: {0}}" FontSize="13.5" FontWeight="Bold" Foreground="#1F242D" VerticalAlignment="Center"/>
@@ -434,7 +434,7 @@
                     </Border>
                     <TextBlock Grid.Column="1" Text="{Binding LineTotal, StringFormat={}{0:N0}}" FontSize="13.5" FontWeight="Bold" Foreground="#1F242D" VerticalAlignment="Center" Margin="5,0"/>
                     <Button Grid.Column="0" Background="Transparent" BorderThickness="0" Padding="0" ToolTip="حذف از سبد" Command="{Binding DataContext.RemoveCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}">
-                      <TextBlock Text="&#xE74D;" FontFamily="Segoe MDL2 Assets" FontSize="15" Foreground="#EF4444" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                      <TextBlock Text="&#xE74D;" FontFamily="Segoe MDL2 Assets" FontSize="15" Foreground="#EF4444" HorizontalAlignment="Center" VerticalAlignment="Center" FlowDirection="LeftToRight"/>
                     </Button>
                   </Grid>
                 </Border>
@@ -445,7 +445,7 @@
               <Button Style="{StaticResource CustomerAction}" Height="40" Command="{Binding SelectCustomerCommand}" Margin="0,0,0,10" FontSize="12.5">
                 <Button.Content><StackPanel Orientation="Horizontal" FlowDirection="LeftToRight" HorizontalAlignment="Center">
                   <TextBlock Text="{Binding CustomerDisplay}" FontSize="12.5" VerticalAlignment="Center"/>
-                  <TextBlock Text="&#xE8FA;" FontFamily="Segoe MDL2 Assets" FontSize="17" VerticalAlignment="Center" Margin="7,0,0,0"/>
+                  <TextBlock Text="&#xE8FA;" FontFamily="Segoe MDL2 Assets" FontSize="17" VerticalAlignment="Center" Margin="7,0,0,0" FlowDirection="LeftToRight"/>
                 </StackPanel></Button.Content>
                 <Button.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,0"><GradientStop Color="#C26A8D"/><GradientStop Color="#9F3D66" Offset="1"/></LinearGradientBrush></Button.Background>
               </Button>
