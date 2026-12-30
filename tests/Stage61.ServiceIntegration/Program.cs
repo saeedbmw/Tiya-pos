@@ -167,12 +167,35 @@ try
         using var read = await client.GetAsync("/api/manager/store-settings");
         using var j = JsonDocument.Parse(await read.Content.ReadAsStringAsync());
         Assert(j.RootElement.GetProperty("revision").GetInt64() == 2, "concurrent writes advanced revision more than once");
-    });    await Check("Store settings save writes an audit record atomically", async () =>
+    });    await Check("Store settings trims text and accepts the inclusive maximum stock threshold", async () =>
+    {
+        using var q = Post(api, "/api/manager/store-settings", csrf, new { expectedRevision = 2, storeName = "  بوتیک وحید  ", receiptTitle = "  رسید فروش  ", currencyDisplay = "تومان", lowStockThreshold = 100000, cashEnabled = true, cardEnabled = true, debtEnabled = true });
+        using var r = await client.SendAsync(q);
+        var responseBody = await r.Content.ReadAsStringAsync();
+        Assert(r.StatusCode == HttpStatusCode.OK, "expected 200 at inclusive maximum, got " + (int)r.StatusCode + ": " + responseBody);
+        using var j = JsonDocument.Parse(responseBody);
+        var settings = j.RootElement.GetProperty("settings");
+        Assert(j.RootElement.GetProperty("revision").GetInt64() == 3, "normalized update revision mismatch");
+        Assert(settings.GetProperty("storeName").GetString() == "بوتیک وحید", "store name was not trimmed");
+        Assert(settings.GetProperty("receiptTitle").GetString() == "رسید فروش", "receipt title was not trimmed");
+        Assert(settings.GetProperty("lowStockThreshold").GetInt32() == 100000, "maximum threshold was not preserved");
+    });
+    await Check("Store settings rejects values above the stock threshold maximum without mutation", async () =>
+    {
+        csrf = await RefreshCsrf(client);
+        using var q = Post(api, "/api/manager/store-settings", csrf, new { expectedRevision = 3, storeName = "بوتیک وحید", receiptTitle = "رسید فروش", currencyDisplay = "تومان", lowStockThreshold = 100001, cashEnabled = true, cardEnabled = true, debtEnabled = true });
+        using var r = await client.SendAsync(q);
+        Assert(r.StatusCode == HttpStatusCode.BadRequest, "expected 400 above maximum, got " + (int)r.StatusCode);
+        using var read = await client.GetAsync("/api/manager/store-settings");
+        using var j = JsonDocument.Parse(await read.Content.ReadAsStringAsync());
+        Assert(j.RootElement.GetProperty("revision").GetInt64() == 3, "out-of-range update mutated revision");
+    });
+    await Check("Store settings save writes an audit record atomically", async () =>
     {
         await using var auditDb = new SqliteConnection("Data Source=" + db); await auditDb.OpenAsync();
         await using var audit = auditDb.CreateCommand();
         audit.CommandText = "SELECT COUNT(*) FROM audit_log WHERE actor='manager' AND action='store_settings.synced_from_manager' AND entity_type='store_settings' AND entity_id='store'";
-        Assert(Convert.ToInt64(await audit.ExecuteScalarAsync()) == 2, "expected exactly one store-settings audit event");
+        Assert(Convert.ToInt64(await audit.ExecuteScalarAsync()) == 3, "expected exactly one audit event per successful settings save");
     });
     await Check("Passkey status endpoint remains disabled", async () =>
     {
