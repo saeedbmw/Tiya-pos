@@ -19,7 +19,17 @@ public sealed class BackupService(PosDatabase database)
     }
     private const int AutomaticRetention = 30;
 
+    private static readonly object BackupOperationLock = new();
+
     public string CreateBackup(string destinationPath, UserSession actor, bool automatic = false)
+    {
+        // Serialize checkpoint, snapshot, publication, and audit across service instances.
+        // SQLite checkpoint BUSY is a safety signal, not a transient error to ignore.
+        lock (BackupOperationLock)
+            return CreateBackupCore(destinationPath, actor, automatic);
+    }
+
+    private string CreateBackupCore(string destinationPath, UserSession actor, bool automatic)
     {
         if (!automatic && !actor.IsManager) throw new UnauthorizedAccessException("تهیه نسخه پشتیبان فقط برای مدیر مجاز است.");
         if (string.IsNullOrWhiteSpace(destinationPath)) throw new ArgumentException("مسیر فایل پشتیبان مشخص نشده است.");
