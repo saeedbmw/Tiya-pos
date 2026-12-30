@@ -119,12 +119,11 @@ internal static class Program
                     RequireNamed(window, "انتخاب کالا");
                     RequireNamed(window, "سبد خرید");
                     RequireVisible(window, "CancelInvoiceButton");
-                    OpenAndVerifyManagerDialog(automation, window, "InventoryButton", "TIYA POS | کالا و انبار", "InventoryGrid");
+                    RunPurchaseThroughUi(automation, window);
                     OpenAndVerifyManagerDialog(automation, window, "UserManagementButton", "مدیریت کاربران", "UsersGrid");
                     OpenAndVerifyManagerDialog(automation, window, "ReportsButton", "گزارش‌ها و هزینه‌ها | TIYA POS", "TopProductsGrid");
                     OpenAndVerifyManagerDialog(automation, window, "StoreSettingsButton", "تنظیمات فروشگاه", "PaymentMethodsGrid");
                     OpenAndVerifyManagerDialog(automation, window, "BackupButton", "پشتیبان‌گیری و بازیابی", "BackupGrid");
-                    RunPurchaseThroughUi(automation, window);
                 });
             }
             else
