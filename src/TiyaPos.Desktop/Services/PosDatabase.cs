@@ -551,7 +551,7 @@ public sealed class PosDatabase
         foreach (var item in products)
         {
             using var product = db.CreateCommand(); product.Transaction = tx;
-            product.CommandText = "INSERT INTO products(name,category) VALUES($n,'نمونه') RETURNING id";
+            product.CommandText = "INSERT INTO products(name,category) VALUES($n,'لباس کودک') RETURNING id";
             product.Parameters.AddWithValue("$n", item.Name);
             var productId = (long)product.ExecuteScalar()!;
             using var variant = db.CreateCommand(); variant.Transaction = tx;
