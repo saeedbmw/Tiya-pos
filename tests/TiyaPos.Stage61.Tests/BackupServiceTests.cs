@@ -24,41 +24,58 @@ public sealed class BackupServiceTests
 
         try
         {
+            Console.WriteLine("WAL-TEST: start");
             using (var setup = new SqliteConnection(connectionString))
             {
                 setup.Open();
+                Console.WriteLine("WAL-TEST: setup connection opened");
                 using var command = setup.CreateCommand();
                 command.CommandText = "PRAGMA journal_mode=WAL; CREATE TABLE sample(id INTEGER PRIMARY KEY, value TEXT); INSERT INTO sample(value) VALUES('initial');";
                 command.ExecuteNonQuery();
+                Console.WriteLine("WAL-TEST: WAL database initialized");
             }
 
             using var reader = new SqliteConnection(connectionString);
             using var writer = new SqliteConnection(connectionString);
             using var checkpoint = new SqliteConnection(connectionString);
             reader.Open();
+            Console.WriteLine("WAL-TEST: reader opened");
             writer.Open();
+            Console.WriteLine("WAL-TEST: writer opened");
             checkpoint.Open();
+            Console.WriteLine("WAL-TEST: checkpoint connection opened");
 
             using var readTransaction = reader.BeginTransaction();
+            Console.WriteLine("WAL-TEST: read transaction begun");
             using (var read = reader.CreateCommand())
             {
                 read.Transaction = readTransaction;
                 read.CommandText = "SELECT COUNT(*) FROM sample";
                 Assert.Equal(1L, Convert.ToInt64(read.ExecuteScalar()));
+                Console.WriteLine("WAL-TEST: reader snapshot established");
             }
 
             using (var write = writer.CreateCommand())
             {
                 write.CommandText = "INSERT INTO sample(value) VALUES('written-after-reader-snapshot')";
                 write.ExecuteNonQuery();
+                Console.WriteLine("WAL-TEST: writer committed");
             }
 
+            Console.WriteLine("WAL-TEST: before FULL checkpoint");
             Assert.Equal(1, ReadCheckpointBusy(checkpoint, "FULL"));
+            Console.WriteLine("WAL-TEST: after FULL checkpoint");
+            Console.WriteLine("WAL-TEST: before TRUNCATE checkpoint");
             Assert.Equal(1, ReadCheckpointBusy(checkpoint, "TRUNCATE"));
+            Console.WriteLine("WAL-TEST: after TRUNCATE checkpoint");
 
+            Console.WriteLine("WAL-TEST: before reader rollback");
             readTransaction.Rollback();
+            Console.WriteLine("WAL-TEST: after reader rollback");
 
+            Console.WriteLine("WAL-TEST: before final TRUNCATE checkpoint");
             Assert.Equal(0, ReadCheckpointBusy(checkpoint, "TRUNCATE"));
+            Console.WriteLine("WAL-TEST: after final TRUNCATE checkpoint");
         }
         finally
         {
