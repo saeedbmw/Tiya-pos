@@ -26,14 +26,30 @@ public partial class PaymentWindow : Window
             row.ColumnDefinitions.Add(new ColumnDefinition());
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(190) });
             var label = new TextBlock { Text = method.Title, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
-            var amount = new TextBox { Margin = new Thickness(4), Padding = new Thickness(8, 5, 8, 5), VerticalContentAlignment = VerticalAlignment.Center, Text = _rows.Count == 0 ? total.ToString(CultureInfo.InvariantCulture) : "0" };
+            var amount = new TextBox { Margin = new Thickness(4), Padding = new Thickness(8, 5, 8, 5), VerticalContentAlignment = VerticalAlignment.Center, Text = "0", FlowDirection = FlowDirection.RightToLeft, TextAlignment = TextAlignment.Center, MinHeight = 38 };
             Grid.SetColumn(amount, 1); row.Children.Add(label); row.Children.Add(amount);
             PaymentRows.Children.Add(row);
-            _rows.Add((method, amount));
-            amount.TextChanged += (_, _) => UpdateAllocated();
+            _rows.Add((method, amount)); FormatAmount(amount);
+            amount.TextChanged += (_, _) => { if (_formatting || _balancing) return; FormatAmount(amount); if (_initialized && IsResidualSource(method)) RebalanceCard(); UpdateAllocated(); };
         }
+        var defaultRow = _rows.FirstOrDefault(x => x.Method.MethodGroup == "card"); if (defaultRow.Amount is not null) defaultRow.Amount.Text = total.ToString(CultureInfo.InvariantCulture); else if (_rows.Count > 0) _rows[0].Amount.Text = total.ToString(CultureInfo.InvariantCulture);
         HintText.Text = "مبلغ فاکتور را می‌توانید بین هر تعداد روش فعال تقسیم کنید. روش‌های اعتباری ارائه‌دهنده در این نسخه به‌صورت دستی ثبت می‌شوند و ثبت آن‌ها به معنی تأیید یا تسویه خودکار ارائه‌دهنده نیست.";
+        _initialized = true;
         UpdateAllocated();
+    }
+
+    private bool _formatting; private bool _balancing; private bool _initialized;
+    private void FormatAmount(TextBox box)
+    {
+        if(_formatting) return;
+        var raw=box.Text; var digits=new string(raw.Where(char.IsDigit).Select(ch => (char)('0'+(int)char.GetNumericValue(ch))).ToArray());
+        if(raw.Any(ch=>!char.IsDigit(ch)&&ch!=','&&ch!='٬')||digits.Length==0) return;
+        var normalized=digits.TrimStart('0'); if(normalized.Length==0) normalized="0";
+        if(!long.TryParse(normalized,NumberStyles.None,CultureInfo.InvariantCulture,out var n))return;
+        var grouped=n.ToString("N0",CultureInfo.InvariantCulture); var next=string.Concat(grouped.Select(ch=>ch==','?'٬':ch>='0'&&ch<='9'?(char)('۰'+ch-'0'):ch)); if(next==raw)return;
+        int before=raw.Take(box.SelectionStart).Count(char.IsDigit); int newPos=0,count=0;
+        while(newPos<next.Length && count<before){if(char.IsDigit(next[newPos]))count++;newPos++;}
+        _formatting=true;box.Text=next;box.SelectionStart=newPos;_formatting=false;
     }
 
     internal static bool TryParseAmount(string? input, out long amount)
@@ -82,6 +98,23 @@ public partial class PaymentWindow : Window
             total = 0;
             return false;
         }
+    }
+
+    private static bool IsResidualSource(PaymentMethod method) => method.MethodGroup == "cash" || method.MethodId == "card_transfer";
+    private void RebalanceCard()
+    {
+        var card = _rows.FirstOrDefault(x => x.Method.MethodGroup == "card");
+        if (card.Amount is null) return;
+        long used = 0;
+        foreach (var row in _rows)
+        {
+            if (row.Amount == card.Amount) continue;
+            if (!TryParseAmount(row.Amount.Text, out var value)) return;
+            try { used = checked(used + value); } catch (OverflowException) { return; }
+        }
+        _balancing = true;
+        try { card.Amount.Text = Math.Max(0, _total - used).ToString(CultureInfo.InvariantCulture); FormatAmount(card.Amount); }
+        finally { _balancing = false; }
     }
 
     private void UpdateAllocated()
@@ -136,5 +169,5 @@ public partial class PaymentWindow : Window
     }
 
     private void Cancel_Click(object sender, RoutedEventArgs e) => DialogResult = false;
-    private static string Money(long value) => value.ToString("N0", CultureInfo.GetCultureInfo("fa-IR"));
+    private static string Money(long value) => string.Concat(value.ToString("N0", CultureInfo.InvariantCulture).Select(ch=>ch==','?'٬':ch>='0'&&ch<='9'?(char)('۰'+ch-'0'):ch));
 }
