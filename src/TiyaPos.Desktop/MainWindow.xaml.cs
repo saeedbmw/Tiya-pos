@@ -166,11 +166,11 @@ public partial class MainWindow : Window
             ResizeMode = ResizeMode.NoResize,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             Owner = this,
-            FlowDirection = FlowDirection.RightToLeft,
+            FlowDirection = FlowDirection.LeftToRight,
             FontFamily = new System.Windows.Media.FontFamily("Vazirmatn")
         };
-        var invoiceBox = new System.Windows.Controls.TextBox { Margin = new Thickness(0, 6, 0, 12), Height = 34, Padding = new Thickness(8), ToolTip = "شماره فاکتور" };
-        var reasonBox = new System.Windows.Controls.TextBox { Margin = new Thickness(0, 6, 0, 14), Height = 78, Padding = new Thickness(8), AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, VerticalScrollBarVisibility = System.Windows.Controls.ScrollBarVisibility.Auto, ToolTip = "شرح دلیل لغو الزامی است" };
+        var invoiceBox = new System.Windows.Controls.TextBox { Margin = new Thickness(0, 6, 0, 12), Height = 34, Padding = new Thickness(8), FlowDirection = FlowDirection.LeftToRight, TextAlignment = System.Windows.TextAlignment.Left, HorizontalContentAlignment = System.Windows.HorizontalAlignment.Left, ToolTip = "شماره فاکتور" };
+        var reasonBox = new System.Windows.Controls.TextBox { Margin = new Thickness(0, 6, 0, 14), Height = 78, Padding = new Thickness(8), AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, FlowDirection = FlowDirection.RightToLeft, TextAlignment = System.Windows.TextAlignment.Right, HorizontalContentAlignment = System.Windows.HorizontalAlignment.Stretch, VerticalScrollBarVisibility = System.Windows.Controls.ScrollBarVisibility.Auto, ToolTip = "شرح دلیل لغو الزامی است" };
         var cancelButton = new System.Windows.Controls.Button { Content = "تأیید لغو فاکتور", Width = 140, Height = 36, IsDefault = true, HorizontalAlignment = HorizontalAlignment.Center };
         cancelButton.Click += (_, _) => prompt.DialogResult = true;
         var panel = new System.Windows.Controls.StackPanel { Margin = new Thickness(18) };
@@ -204,10 +204,10 @@ public partial class MainWindow : Window
             ResizeMode = ResizeMode.NoResize,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             Owner = this,
-            FlowDirection = FlowDirection.RightToLeft,
+            FlowDirection = FlowDirection.LeftToRight,
             FontFamily = new System.Windows.Media.FontFamily("Vazirmatn")
         };
-        var invoiceBox = new System.Windows.Controls.TextBox { Margin = new Thickness(0, 8, 0, 12), Height = 36, Padding = new Thickness(8), ToolTip = "شماره فاکتور ثبت‌شده" };
+        var invoiceBox = new System.Windows.Controls.TextBox { Margin = new Thickness(0, 8, 0, 12), Height = 36, Padding = new Thickness(8), FlowDirection = FlowDirection.LeftToRight, TextAlignment = System.Windows.TextAlignment.Left, HorizontalContentAlignment = System.Windows.HorizontalAlignment.Left, ToolTip = "شماره فاکتور ثبت‌شده" };
         var printButton = new System.Windows.Controls.Button { Content = "چاپ رسید", Width = 130, Height = 42, IsDefault = true, HorizontalAlignment = HorizontalAlignment.Center };
         printButton.Click += (_, _) => prompt.DialogResult = true;
         var panel = new System.Windows.Controls.StackPanel { Margin = new Thickness(18) };

@@ -24,7 +24,7 @@ public partial class ReportsWindow : Window
     {
         bool from=ReferenceEquals(sender,FromDate); var current=from?_from:_to;
         int year=Pc.GetYear(current),month=Pc.GetMonth(current);
-        var win=new Window{Title="تقویم شمسی",Width=350,Height=410,ResizeMode=ResizeMode.NoResize,Owner=this,WindowStartupLocation=WindowStartupLocation.CenterOwner,FlowDirection=FlowDirection.RightToLeft};
+        var win=new Window{Title="تقویم شمسی",Width=350,Height=410,ResizeMode=ResizeMode.NoResize,Owner=this,WindowStartupLocation=WindowStartupLocation.CenterOwner,FlowDirection=FlowDirection.LeftToRight};
         var panel=new DockPanel{Margin=new Thickness(12)}; var nav=new Grid{Margin=new Thickness(0,0,0,8)};nav.ColumnDefinitions.Add(new ColumnDefinition());nav.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(140)});nav.ColumnDefinitions.Add(new ColumnDefinition());
         var prev=new Button{Content="‹"};var next=new Button{Content="›"};var title=new TextBlock{HorizontalAlignment=HorizontalAlignment.Center,FontWeight=FontWeights.Bold};Grid.SetColumn(title,1);Grid.SetColumn(next,2);nav.Children.Add(prev);nav.Children.Add(title);nav.Children.Add(next);DockPanel.SetDock(nav,Dock.Top);panel.Children.Add(nav);
         var days=new UniformGrid{Columns=7};panel.Children.Add(days);
