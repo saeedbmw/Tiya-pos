@@ -440,7 +440,14 @@ internal static class Program
         InvokeButton(WaitForDescendant(dialog, "ثبت تأمین‌کننده", TimeSpan.FromSeconds(5)));
 
         var supplierCombo = RequireDescendant(dialog, "SupplierCombo").AsComboBox();
+        supplierCombo.Expand();
+        var supplierDeadline = DateTime.UtcNow.AddSeconds(5);
+        while (supplierCombo.Items.Length == 0 && DateTime.UtcNow < supplierDeadline)
+            Thread.Sleep(100);
+        if (supplierCombo.Items.Length == 0)
+            throw new InvalidOperationException("The newly created supplier was not exposed in the purchase supplier list.");
         supplierCombo.Select(0);
+        supplierCombo.Collapse();
 
         RequireDescendant(dialog, "SearchBox").AsTextBox().Text = "کالای آزمون فروش Stage61";
         var grid = RequireDescendant(dialog, "InventoryGrid");
