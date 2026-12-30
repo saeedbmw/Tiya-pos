@@ -126,7 +126,7 @@ internal static class Program
             }
             else
             {
-                RunMainWindowSmoke(application, "TIYA POS | فروشنده", (window, _) =>
+                RunMainWindowSmoke(application, "TIYA POS | فروشنده", (window, automation) =>
                 {
                     RequireAbsent(window, "InventoryButton");
                     RequireAbsent(window, "UserManagementButton");
