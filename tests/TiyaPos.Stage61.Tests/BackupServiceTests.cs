@@ -745,22 +745,42 @@ public sealed class BackupServiceTests
     }
 
     [Fact]
-    public void Create_backup_overwrites_existing_destination_with_a_fresh_valid_snapshot()
+    public void Create_backup_refuses_to_replace_an_existing_valid_backup_and_preserves_both_files()
     {
         WithDatabase((database, root) =>
         {
             var backupPath = Path.Combine(root, "replace", "snapshot.db");
+            var service = new BackupService(database);
+            service.CreateBackup(backupPath, Manager());
+            var originalDatabase = File.ReadAllBytes(backupPath);
+            var originalManifest = File.ReadAllText(backupPath + ".json");
+            var originalName = ScalarText(new PosDatabase(backupPath), "SELECT name FROM products ORDER BY id LIMIT 1");
+            Execute(database, "UPDATE products SET name='LATEST-SNAPSHOT' WHERE id=(SELECT MIN(id) FROM products)");
+
+            Assert.Throws<IOException>(() => service.CreateBackup(backupPath, Manager()));
+
+            Assert.Equal(originalDatabase, File.ReadAllBytes(backupPath));
+            Assert.Equal(originalManifest, File.ReadAllText(backupPath + ".json"));
+            Assert.Equal(originalName, ScalarText(new PosDatabase(backupPath), "SELECT name FROM products ORDER BY id LIMIT 1"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='backup.manual'"));
+        });
+    }
+
+    [Fact]
+    public void Create_backup_refuses_existing_stale_destination_without_changing_either_file()
+    {
+        WithDatabase((database, root) =>
+        {
+            var backupPath = Path.Combine(root, "replace-stale", "snapshot.db");
             Directory.CreateDirectory(Path.GetDirectoryName(backupPath)!);
             File.WriteAllText(backupPath, "stale-not-sqlite");
             File.WriteAllText(backupPath + ".json", "stale-manifest");
-            Execute(database, "UPDATE products SET name='LATEST-SNAPSHOT' WHERE id=(SELECT MIN(id) FROM products)");
 
-            new BackupService(database).CreateBackup(backupPath, Manager());
+            Assert.Throws<IOException>(() => new BackupService(database).CreateBackup(backupPath, Manager()));
 
-            Assert.Equal("ok", Integrity(backupPath));
-            Assert.Equal("LATEST-SNAPSHOT", ScalarText(new PosDatabase(backupPath), "SELECT name FROM products ORDER BY id LIMIT 1"));
-            using var manifest = JsonDocument.Parse(File.ReadAllText(backupPath + ".json"));
-            Assert.Equal("snapshot.db", manifest.RootElement.GetProperty("databaseFile").GetString());
+            Assert.Equal("stale-not-sqlite", File.ReadAllText(backupPath));
+            Assert.Equal("stale-manifest", File.ReadAllText(backupPath + ".json"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action LIKE 'backup.%'"));
         });
     }
 

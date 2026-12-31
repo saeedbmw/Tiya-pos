@@ -38,9 +38,11 @@ public sealed class BackupService(PosDatabase database)
             throw new InvalidOperationException("مسیر پشتیبان نمی‌تواند با فایل اصلی پایگاه داده یکسان باشد.");
         Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
         var manifestPath = fullPath + ".json";
-        // Refuse directory collisions before creating or replacing either published artifact.
+        // Never overwrite an existing published artifact: preserve every prior backup.
         if (Directory.Exists(fullPath)) throw new IOException("مسیر مقصد پشتیبان یک پوشه است.");
         if (Directory.Exists(manifestPath)) throw new IOException("مسیر فایل مشخصات پشتیبان یک پوشه است.");
+        if (File.Exists(fullPath) || File.Exists(manifestPath))
+            throw new IOException("این مسیر از قبل وجود دارد؛ برای حفظ نسخه پشتیبان قبلی، مسیر یا نام فایل دیگری انتخاب کنید.");
 
         // Unique sibling staging files prevent concurrent operations from sharing a .tmp file.
         var temp = fullPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
@@ -59,9 +61,9 @@ public sealed class BackupService(PosDatabase database)
             var manifest = new { product = "TIYA POS", formatVersion = 1, createdAtUtc = DateTime.UtcNow, automatic, databaseFile = Path.GetFileName(fullPath) };
             File.WriteAllText(manifestTemp, JsonSerializer.Serialize(manifest, new JsonSerializerOptions { WriteIndented = true }));
 
-            // Publish by replacement; never delete the previous valid backup first.
-            File.Move(temp, fullPath, overwrite: true);
-            File.Move(manifestTemp, manifestPath, overwrite: true);
+            // Publish without replacement. A collision must never destroy an earlier backup.
+            File.Move(temp, fullPath);
+            File.Move(manifestTemp, manifestPath);
             WriteAudit(actor.Username, automatic ? "backup.automatic" : "backup.manual", fullPath);
             return fullPath;
         }
