@@ -5,8 +5,8 @@
     <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto"><StackPanel>
       <Border Background="White" BorderBrush="#E6E0DC" BorderThickness="1" CornerRadius="12" Padding="18" Margin="0,0,0,12"><StackPanel>
         <TextBlock Text="مشخصات فروشگاه" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,12"/>
-        <TextBlock Text="نام فروشگاه"/><TextBox x:Name="StoreNameBox" Height="38" Margin="0,5,0,12" Padding="8" FlowDirection="RightToLeft" TextAlignment="Right" HorizontalContentAlignment="Stretch"/>
-        <TextBlock Text="عنوان چاپ‌شونده روی فاکتور"/><TextBox x:Name="ReceiptTitleBox" Height="38" Margin="0,5,0,12" Padding="8" FlowDirection="RightToLeft" TextAlignment="Right" HorizontalContentAlignment="Stretch"/>
+        <TextBlock Text="نام فروشگاه"/><TextBox x:Name="StoreNameBox" Height="38" Margin="0,5,0,12" Padding="8" FlowDirection="RightToLeft" TextAlignment="Left" HorizontalContentAlignment="Stretch"/>
+        <TextBlock Text="عنوان چاپ‌شونده روی فاکتور"/><TextBox x:Name="ReceiptTitleBox" Height="38" Margin="0,5,0,12" Padding="8" FlowDirection="RightToLeft" TextAlignment="Left" HorizontalContentAlignment="Stretch"/>
         <TextBlock Text="واحد نمایش مبلغ: تومان" Foreground="#827A75"/>
         <TextBlock Text="آستانه هشدار کمبود موجودی (تعداد)" Margin="0,12,0,0"/><TextBox x:Name="LowStockBox" Height="38" Margin="0,5,0,12" Padding="8"/>
         <TextBlock Text="چاپگر رسید حرارتی (نام چاپگر نصب‌شده در Windows)" /><ComboBox x:Name="ReceiptPrinterBox" IsEditable="True" Height="38" Margin="0,5,0,12" Padding="6"/>
@@ -20,9 +20,9 @@
           <DataGrid.Columns><DataGridTextColumn Header="عنوان نمایشی" Binding="{Binding Title}" Width="2*"/><DataGridTextColumn Header="گروه" Binding="{Binding GroupLabel}" Width="*"/><DataGridCheckBoxColumn Header="فعال" Binding="{Binding IsActive}" Width="65"/><DataGridCheckBoxColumn Header="سیستمی" Binding="{Binding IsSystem}" Width="75"/></DataGrid.Columns>
         </DataGrid>
         <TextBlock Text="افزودن روش اعتباری جدید" FontWeight="SemiBold" Margin="0,14,0,6"/>
-        <DockPanel><Button DockPanel.Dock="Left" Content="افزودن" Click="AddPaymentMethod_Click" Padding="18,8" Margin="8,0,0,0"/><TextBox x:Name="NewPaymentMethodBox" Height="38" Padding="8" ToolTip="مثلاً دیجی‌پی یا اسنپ‌پی" FlowDirection="RightToLeft" TextAlignment="Right" HorizontalContentAlignment="Stretch"/></DockPanel>
+        <DockPanel><Button DockPanel.Dock="Left" Content="افزودن" Click="AddPaymentMethod_Click" Padding="18,8" Margin="8,0,0,0"/><TextBox x:Name="NewPaymentMethodBox" Height="38" Padding="8" ToolTip="مثلاً دیجی‌پی یا اسنپ‌پی" FlowDirection="RightToLeft" TextAlignment="Left" HorizontalContentAlignment="Stretch"/></DockPanel>
         <TextBlock Text="ویرایش روش انتخاب‌شده" FontWeight="SemiBold" Margin="0,14,0,6"/>
-        <DockPanel><Button DockPanel.Dock="Left" Content="تغییر عنوان" Click="RenamePaymentMethod_Click" Padding="14,8" Margin="8,0,0,0"/><TextBox x:Name="RenamePaymentMethodBox" Height="38" Padding="8" FlowDirection="RightToLeft" TextAlignment="Right" HorizontalContentAlignment="Stretch"/></DockPanel>
+        <DockPanel><Button DockPanel.Dock="Left" Content="تغییر عنوان" Click="RenamePaymentMethod_Click" Padding="14,8" Margin="8,0,0,0"/><TextBox x:Name="RenamePaymentMethodBox" Height="38" Padding="8" FlowDirection="RightToLeft" TextAlignment="Left" HorizontalContentAlignment="Stretch"/></DockPanel>
         <WrapPanel Margin="0,10,0,0"><Button Content="فعال / غیرفعال" Click="TogglePaymentMethod_Click" Padding="12,7" Margin="0,0,8,0"/><Button Content="انتقال به بالا" Click="MovePaymentMethodUp_Click" Padding="12,7" Margin="0,0,8,0"/><Button Content="انتقال به پایین" Click="MovePaymentMethodDown_Click" Padding="12,7"/></WrapPanel>
       </StackPanel></Border>
       <TextBlock x:Name="RevisionText" Foreground="#827A75" FontSize="11" Margin="4,0,0,8"/>
