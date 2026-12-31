@@ -61,9 +61,11 @@ public sealed class BackupService(PosDatabase database)
             var manifest = new { product = "TIYA POS", formatVersion = 1, createdAtUtc = DateTime.UtcNow, automatic, databaseFile = Path.GetFileName(fullPath) };
             File.WriteAllText(manifestTemp, JsonSerializer.Serialize(manifest, new JsonSerializerOptions { WriteIndented = true }));
 
-            // Publish without replacement. A collision must never destroy an earlier backup.
-            File.Move(temp, fullPath);
+            // Publish the manifest first and the validated database last. The .db file is the commit marker:
+            // consumers enumerate .db files, so an interrupted publish can leave only an ignored orphan manifest,
+            // never a discoverable database snapshot without its matching manifest.
             File.Move(manifestTemp, manifestPath);
+            File.Move(temp, fullPath);
             WriteAudit(actor.Username, automatic ? "backup.automatic" : "backup.manual", fullPath);
             return fullPath;
         }

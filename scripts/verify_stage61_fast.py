@@ -39,6 +39,7 @@ check("backup destination cannot overwrite live database", 'string.Equals(fullPa
 check("backup uses unique temporary sibling files", 'Guid.NewGuid().ToString("N") + ".tmp"' in backup)
 check("SQLite backup is validated before publishing", "source.BackupDatabase(destination);" in backup and "ValidateDatabase(destination);" in backup)
 check("backup database and manifest are published from staging files without overwriting existing artifacts", "File.Move(temp, fullPath);" in backup and "File.Move(manifestTemp, manifestPath);" in backup and "File.Exists(fullPath) || File.Exists(manifestPath)" in backup)
+check("backup manifest is published before database commit marker", backup.find("File.Move(manifestTemp, manifestPath);") >= 0 and backup.find("File.Move(manifestTemp, manifestPath);") < backup.find("File.Move(temp, fullPath);"))
 check("restore requires manager authorization", "if (!actor.IsManager) throw new UnauthorizedAccessException" in backup)
 check("restore validates source before emergency snapshot", backup.find("ValidateDatabase(source);") >= 0 and backup.find("ValidateDatabase(source);") < backup.find("var emergency ="))
 check("restore creates emergency backup before replacing live database", backup.find("CreateBackup(emergency, actor, automatic: true);") >= 0 and backup.find("CreateBackup(emergency, actor, automatic: true);") < backup.find("backup.BackupDatabase(live);"))
