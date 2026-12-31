@@ -755,6 +755,8 @@ public sealed class BackupServiceTests
             var originalDatabase = File.ReadAllBytes(backupPath);
             var originalManifest = File.ReadAllText(backupPath + ".json");
             var originalName = ScalarText(new PosDatabase(backupPath), "SELECT name FROM products ORDER BY id LIMIT 1");
+            // Release the pooled read connection before byte-level file assertions on Windows.
+            SqliteConnection.ClearAllPools();
             Execute(database, "UPDATE products SET name='LATEST-SNAPSHOT' WHERE id=(SELECT MIN(id) FROM products)");
 
             Assert.Throws<IOException>(() => service.CreateBackup(backupPath, Manager()));
@@ -1031,20 +1033,31 @@ public sealed class BackupServiceTests
     }
 
     [Fact]
-    public void Create_backup_concurrent_writes_to_same_destination_use_independent_staging_files()
+    public void Create_backup_concurrent_writes_to_same_destination_publish_only_one_complete_snapshot()
     {
         WithDatabase((database, root) =>
         {
             var backupPath = Path.Combine(root, "concurrent", "snapshot.db");
             var service = new BackupService(database);
 
-            Parallel.Invoke(
-                () => service.CreateBackup(backupPath, Manager()),
-                () => service.CreateBackup(backupPath, Manager()));
+            var results = Task.WhenAll(Enumerable.Range(0, 2).Select(_ => Task.Run(() =>
+            {
+                try
+                {
+                    service.CreateBackup(backupPath, Manager());
+                    return true;
+                }
+                catch (IOException)
+                {
+                    return false;
+                }
+            }))).GetAwaiter().GetResult();
 
+            Assert.Single(results.Where(succeeded => succeeded));
+            Assert.Single(results.Where(succeeded => !succeeded));
             Assert.Equal("ok", Integrity(backupPath));
             Assert.True(File.Exists(backupPath + ".json"));
-            Assert.Equal(2L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='backup.manual'"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='backup.manual'"));
             Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(backupPath)!, "snapshot.db.*.tmp"));
         });
     }
