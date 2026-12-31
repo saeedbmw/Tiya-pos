@@ -985,8 +985,9 @@ public sealed class BackupServiceTests
 
             Assert.Equal("do-not-touch", File.ReadAllText(legacyTemp));
             Assert.Equal("ok", Integrity(backupPath));
-            Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(backupPath)!, "snapshot.db.*.tmp")
-                .Where(path => !string.Equals(path, legacyTemp, StringComparison.OrdinalIgnoreCase)));
+            Assert.DoesNotContain(
+                Directory.GetFiles(Path.GetDirectoryName(backupPath)!, "snapshot.db.*.tmp"),
+                path => !string.Equals(path, legacyTemp, StringComparison.OrdinalIgnoreCase));
         });
     }
 

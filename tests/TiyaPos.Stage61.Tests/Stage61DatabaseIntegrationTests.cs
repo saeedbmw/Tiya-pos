@@ -1537,7 +1537,7 @@ public sealed class Stage61DatabaseIntegrationTests
             AssertDenied(manager with { UserId = manager.UserId + 1000 });
             AssertDenied(manager with { Username = "forged-manager" });
 
-            var inventory = Assert.Single(managerInventory.Search().Where(x => x.VariantId == 1));
+            var inventory = Assert.Single(managerInventory.Search(), x => x.VariantId == 1);
             Assert.Equal(123L, inventory.PurchasePrice);
             Assert.Contains(managerInventory.Suppliers(), x => x.Id == supplierId);
             Assert.Equal(246L, managerInventory.SupplierBalance(supplierId));
