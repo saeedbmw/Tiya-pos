@@ -1053,8 +1053,8 @@ public sealed class BackupServiceTests
                 }
             }))).GetAwaiter().GetResult();
 
-            Assert.Single(results.Where(succeeded => succeeded));
-            Assert.Single(results.Where(succeeded => !succeeded));
+            Assert.Single(results, succeeded => succeeded);
+            Assert.Single(results, succeeded => !succeeded);
             Assert.Equal("ok", Integrity(backupPath));
             Assert.True(File.Exists(backupPath + ".json"));
             Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='backup.manual'"));
