@@ -219,6 +219,17 @@ public sealed class PosDatabase
         CREATE INDEX IF NOT EXISTS ix_customer_ledger_customer ON customer_ledger(customer_id, created_at DESC);
         """;
         cmd.ExecuteNonQuery();
+        // Keep cardex reads efficient on long-running local databases.
+        using (var stockMovementIndexes = db.CreateCommand())
+        {
+            stockMovementIndexes.CommandText = """
+                CREATE INDEX IF NOT EXISTS ix_stock_movements_variant_created
+                    ON stock_movements(variant_id,created_at DESC,id DESC);
+                CREATE INDEX IF NOT EXISTS ix_stock_movements_created
+                    ON stock_movements(created_at DESC,id DESC);
+                """;
+            stockMovementIndexes.ExecuteNonQuery();
+        }
         // Preserve the customer attached to suspended carts on databases created by earlier builds.
         using (var openCartColumns = db.CreateCommand())
         {
