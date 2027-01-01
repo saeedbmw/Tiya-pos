@@ -1272,6 +1272,16 @@ public sealed class BackupServiceTests
         {
             var database = new PosDatabase(databasePath);
             database.Initialize();
+            using (var seed = database.OpenConnection())
+            using (var users = seed.CreateCommand())
+            {
+                users.CommandText = """
+                    INSERT INTO app_users(id,username,display_name,role,is_active)
+                    VALUES(1,'manager','Manager','manager',1),
+                          (2,'seller','Seller','seller',1);
+                    """;
+                users.ExecuteNonQuery();
+            }
             action(database, root);
         }
         finally
