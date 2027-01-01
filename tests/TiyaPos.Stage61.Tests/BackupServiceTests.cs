@@ -191,6 +191,22 @@ public sealed class BackupServiceTests
     }
 
     [Fact]
+    public void List_backups_rejects_seller_and_forged_manager_identity()
+    {
+        WithDatabase((database, root) =>
+        {
+            var folder = Path.Combine(root, "manager-only-list");
+            var service = new BackupService(database);
+            service.CreateBackup(Path.Combine(folder, "manager-only.db"), Manager());
+
+            Assert.Single(service.ListBackups(Manager(), folder));
+            Assert.Throws<UnauthorizedAccessException>(() => service.ListBackups(Seller(), folder));
+            Assert.Throws<UnauthorizedAccessException>(() =>
+                service.ListBackups(Manager() with { Username = "not-the-manager" }, folder));
+        });
+    }
+
+    [Fact]
     public void Restore_rejects_forged_manager_identity_without_modifying_live_database()
     {
         WithDatabase((database, root) =>
@@ -364,7 +380,7 @@ public sealed class BackupServiceTests
             File.SetLastWriteTimeUtc(older, DateTime.UtcNow.AddMinutes(-10));
             File.SetLastWriteTimeUtc(newer, DateTime.UtcNow);
 
-            var backups = new BackupService(database).ListBackups(folder);
+            var backups = new BackupService(database).ListBackups(Manager(), folder);
 
             Assert.Equal(new[] { newer, older }, backups.Select(x => x.Path));
             Assert.True(backups[0].IsAutomatic);
@@ -497,8 +513,8 @@ public sealed class BackupServiceTests
             Assert.NotEqual(manual, scheduled);
             Assert.Equal(scheduled, repeated);
             Assert.True(File.Exists(manual));
-            Assert.False(Assert.Single(service.ListBackups(folder), item => item.Path == manual).IsAutomatic);
-            Assert.True(Assert.Single(service.ListBackups(folder), item => item.Path == scheduled).IsAutomatic);
+            Assert.False(Assert.Single(service.ListBackups(Manager(), folder), item => item.Path == manual).IsAutomatic);
+            Assert.True(Assert.Single(service.ListBackups(Manager(), folder), item => item.Path == scheduled).IsAutomatic);
         });
     }
 
@@ -704,11 +720,11 @@ public sealed class BackupServiceTests
 
             service.CreateAutomaticDailyBackup();
 
-            var automatic = service.ListBackups(folder).Where(item => item.IsAutomatic).ToArray();
+            var automatic = service.ListBackups(Manager(), folder).Where(item => item.IsAutomatic).ToArray();
             Assert.Equal(30, automatic.Length);
             Assert.All(automatic, item => Assert.True(File.Exists(item.Path)));
             Assert.True(File.Exists(manualPath));
-            Assert.False(Assert.Single(service.ListBackups(folder), item => item.Path == manualPath).IsAutomatic);
+            Assert.False(Assert.Single(service.ListBackups(Manager(), folder), item => item.Path == manualPath).IsAutomatic);
             Assert.Equal(31, Directory.GetFiles(folder, "TIYA_AUTO_*.db").Length);
         });
     }
@@ -740,7 +756,7 @@ public sealed class BackupServiceTests
 
             service.CreateAutomaticScheduledBackup("daily", folder);
 
-            var listed = service.ListBackups(folder);
+            var listed = service.ListBackups(Manager(), folder);
             Assert.Equal(30, listed.Count(item => item.IsAutomatic));
             Assert.All(manualPaths, path =>
             {
@@ -756,7 +772,7 @@ public sealed class BackupServiceTests
         WithDatabase((database, root) =>
         {
             var missing = Path.Combine(root, "does-not-exist");
-            var backups = new BackupService(database).ListBackups(missing);
+            var backups = new BackupService(database).ListBackups(Manager(), missing);
             Assert.Empty(backups);
         });
     }
@@ -774,7 +790,7 @@ public sealed class BackupServiceTests
             File.WriteAllText(backupPath + ".tmp", "partial");
             File.WriteAllText(Path.Combine(folder, "orphan.json"), "{}");
 
-            var backups = new BackupService(database).ListBackups(folder);
+            var backups = new BackupService(database).ListBackups(Manager(), folder);
 
             var item = Assert.Single(backups);
             Assert.Equal(backupPath, item.Path);
@@ -1126,7 +1142,7 @@ public sealed class BackupServiceTests
             var service = new BackupService(database);
             service.CreateBackup(path, Manager(), automatic: true);
 
-            var item = Assert.Single(service.ListBackups(Path.GetDirectoryName(path)!));
+            var item = Assert.Single(service.ListBackups(Manager(), Path.GetDirectoryName(path)!));
 
             Assert.True(item.IsAutomatic);
         });
@@ -1141,7 +1157,7 @@ public sealed class BackupServiceTests
             var service = new BackupService(database);
             service.CreateBackup(path, Manager(), automatic: false);
 
-            var item = Assert.Single(service.ListBackups(Path.GetDirectoryName(path)!));
+            var item = Assert.Single(service.ListBackups(Manager(), Path.GetDirectoryName(path)!));
 
             Assert.False(item.IsAutomatic);
         });
@@ -1157,7 +1173,7 @@ public sealed class BackupServiceTests
             var path = Path.Combine(folder, "TIYA_AUTO_legacy.db");
             File.WriteAllText(path, "legacy backup");
             
-            var item = Assert.Single(new BackupService(database).ListBackups(folder));
+            var item = Assert.Single(new BackupService(database).ListBackups(Manager(), folder));
 
             Assert.True(item.IsAutomatic);
         });
@@ -1174,7 +1190,7 @@ public sealed class BackupServiceTests
             File.WriteAllText(path, "legacy backup");
             File.WriteAllText(path + ".json", "{ malformed");
 
-            var item = Assert.Single(new BackupService(database).ListBackups(folder));
+            var item = Assert.Single(new BackupService(database).ListBackups(Manager(), folder));
 
             Assert.True(item.IsAutomatic);
         });
@@ -1190,7 +1206,7 @@ public sealed class BackupServiceTests
             service.CreateBackup(source, Manager());
             service.Restore(source, Manager());
 
-            var emergency = Assert.Single(service.ListBackups(service.DefaultBackupDirectory));
+            var emergency = Assert.Single(service.ListBackups(Manager(), service.DefaultBackupDirectory));
 
             Assert.StartsWith("TIYA_BEFORE_RESTORE_", Path.GetFileName(emergency.Path));
             Assert.True(emergency.IsAutomatic);
