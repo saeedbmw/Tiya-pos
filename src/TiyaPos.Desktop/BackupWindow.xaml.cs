@@ -17,7 +17,7 @@ public partial class BackupWindow : Window
     private void RefreshList()
     {
         var calendar = new PersianCalendar();
-        var rows = _service.ListBackups(GetBackupDirectory()).Select(x => new BackupRow(Path.GetFileName(x.Path), x.Path,
+        var rows = _service.ListBackups(_actor, GetBackupDirectory()).Select(x => new BackupRow(Path.GetFileName(x.Path), x.Path,
             $"{calendar.GetYear(x.CreatedAt):0000}/{calendar.GetMonth(x.CreatedAt):00}/{calendar.GetDayOfMonth(x.CreatedAt):00} {x.CreatedAt:HH:mm:ss}",
             Math.Round(x.SizeBytes / 1024d / 1024d, 2), x.IsAutomatic ? "خودکار" : "دستی")).ToList();
         BackupGrid.ItemsSource = rows; StatusText.Text = $"تعداد نسخه‌های موجود: {rows.Count}  |  نگهداری خودکار: ۳۰ نسخه اخیر";
