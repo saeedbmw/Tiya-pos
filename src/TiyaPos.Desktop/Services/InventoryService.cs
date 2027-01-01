@@ -4,7 +4,8 @@ using System.Globalization;
 namespace TiyaPos.Services;
 
 public sealed record InventoryRow(long VariantId, long ProductId, string ProductName, string Barcode,
-    string? Size, string? Color, long SalePrice, long? PurchasePrice, int Stock, int MinimumStock, int DefectiveStock)
+    string? Size, string? Color, long SalePrice, long? PurchasePrice, int Stock, int MinimumStock, int DefectiveStock,
+    bool IsActive = true)
 {
     public string VariantLabel => $"{ProductName} | {Color ?? "-"} | {Size ?? "-"}";
     public bool IsLowStock => Stock <= MinimumStock;
@@ -47,18 +48,20 @@ public sealed class InventoryService(PosDatabase database, UserSession actor)
         if (string.IsNullOrWhiteSpace(username)) throw new UnauthorizedAccessException("نشست مدیر معتبر یا فعال نیست.");
         return username;
     }
-    public IReadOnlyList<InventoryRow> Search(string query = "")
+    public IReadOnlyList<InventoryRow> Search(string query = "", bool includeInactive = false)
     {
         using var db = _database.OpenConnection(); using var tx = db.BeginTransaction(); RequireManager(db, tx); using var cmd = db.CreateCommand(); cmd.Transaction = tx;
         cmd.CommandText = """
-        SELECT v.id,p.id,p.name,v.barcode,v.size,v.color,v.sale_price_toman,v.purchase_price_toman,v.stock_quantity,v.min_stock_quantity,v.defective_quantity
+        SELECT v.id,p.id,p.name,v.barcode,v.size,v.color,v.sale_price_toman,v.purchase_price_toman,v.stock_quantity,v.min_stock_quantity,v.defective_quantity,v.is_active
         FROM variants v JOIN products p ON p.id=v.product_id
-        WHERE p.is_active=1 AND v.is_active=1 AND ($q='' OR p.name LIKE $like OR v.barcode LIKE $like OR COALESCE(v.size,'') LIKE $like OR COALESCE(v.color,'') LIKE $like)
+        WHERE ($includeInactive=1 OR (p.is_active=1 AND v.is_active=1))
+          AND ($q='' OR p.name LIKE $like OR v.barcode LIKE $like OR COALESCE(v.size,'') LIKE $like OR COALESCE(v.color,'') LIKE $like)
         ORDER BY p.name,v.color,v.size LIMIT 500
         """;
         cmd.Parameters.AddWithValue("$q", query.Trim()); cmd.Parameters.AddWithValue("$like", $"%{query.Trim()}%");
+        cmd.Parameters.AddWithValue("$includeInactive", includeInactive ? 1 : 0);
         using var r=cmd.ExecuteReader(); var rows=new List<InventoryRow>();
-        while(r.Read()) rows.Add(new(r.GetInt64(0),r.GetInt64(1),r.GetString(2),r.GetString(3),r.IsDBNull(4)?null:r.GetString(4),r.IsDBNull(5)?null:r.GetString(5),r.GetInt64(6),r.IsDBNull(7)?null:r.GetInt64(7),r.GetInt32(8),r.GetInt32(9),r.GetInt32(10)));
+        while(r.Read()) rows.Add(new(r.GetInt64(0),r.GetInt64(1),r.GetString(2),r.GetString(3),r.IsDBNull(4)?null:r.GetString(4),r.IsDBNull(5)?null:r.GetString(5),r.GetInt64(6),r.IsDBNull(7)?null:r.GetInt64(7),r.GetInt32(8),r.GetInt32(9),r.GetInt32(10),r.GetInt32(11)==1));
         return rows;
     }
 
@@ -131,6 +134,162 @@ public sealed class InventoryService(PosDatabase database, UserSession actor)
         if(openingStock>0) { using var m=db.CreateCommand(); m.Transaction=tx; m.CommandText="INSERT INTO stock_movements(variant_id,movement_type,quantity_delta,reference_type,reference_id,note,created_by) VALUES($v,'opening',$q,'variant',$v,'موجودی افتتاحیه',$a)"; m.Parameters.AddWithValue("$v",variantId); m.Parameters.AddWithValue("$q",openingStock); m.Parameters.AddWithValue("$a",actorName); m.ExecuteNonQuery(); }
         using(var audit=db.CreateCommand()){audit.Transaction=tx;audit.CommandText="INSERT INTO audit_log(actor,action,entity_type,entity_id,details_json) VALUES($a,'product.created','variant',$v,$d)";audit.Parameters.AddWithValue("$a",actorName);audit.Parameters.AddWithValue("$v",variantId.ToString());audit.Parameters.AddWithValue("$d",System.Text.Json.JsonSerializer.Serialize(new{name=name.Trim(),barcode=barcode.Trim()}));audit.ExecuteNonQuery();}
         tx.Commit(); return variantId;
+    }
+
+    public void UpdateProductDetails(long productId, string name, string? category)
+    {
+        if (productId <= 0) throw new InvalidOperationException("شناسه کالا معتبر نیست.");
+        var normalizedName = name?.Trim() ?? "";
+        var normalizedCategory = string.IsNullOrWhiteSpace(category) ? null : category.Trim();
+        if (normalizedName.Length == 0 || normalizedName.Length > 200)
+            throw new InvalidOperationException("نام کالا الزامی است و حداکثر ۲۰۰ نویسه دارد.");
+        if (normalizedCategory?.Length > 100)
+            throw new InvalidOperationException("دسته‌بندی نمی‌تواند بیشتر از ۱۰۰ نویسه باشد.");
+
+        using var db = _database.OpenConnection();
+        using var tx = db.BeginTransaction();
+        var actorName = RequireManager(db, tx);
+        string oldName;
+        string? oldCategory;
+        using (var read = db.CreateCommand())
+        {
+            read.Transaction = tx;
+            read.CommandText = "SELECT name,category FROM products WHERE id=$id";
+            read.Parameters.AddWithValue("$id", productId);
+            using var reader = read.ExecuteReader();
+            if (!reader.Read()) throw new InvalidOperationException("کالا پیدا نشد.");
+            oldName = reader.GetString(0);
+            oldCategory = reader.IsDBNull(1) ? null : reader.GetString(1);
+        }
+        if (oldName == normalizedName && oldCategory == normalizedCategory) { tx.Commit(); return; }
+        using (var update = db.CreateCommand())
+        {
+            update.Transaction = tx;
+            update.CommandText = "UPDATE products SET name=$name,category=$category WHERE id=$id AND is_active=1";
+            update.Parameters.AddWithValue("$name", normalizedName);
+            update.Parameters.AddWithValue("$category", (object?)normalizedCategory ?? DBNull.Value);
+            update.Parameters.AddWithValue("$id", productId);
+            if (update.ExecuteNonQuery() != 1) throw new InvalidOperationException("کالا فعال نیست یا قابل ویرایش نیست.");
+        }
+        using (var audit = db.CreateCommand())
+        {
+            audit.Transaction = tx;
+            audit.CommandText = "INSERT INTO audit_log(actor,action,entity_type,entity_id,details_json) VALUES($actor,'product.updated','product',$id,$details)";
+            audit.Parameters.AddWithValue("$actor", actorName);
+            audit.Parameters.AddWithValue("$id", productId.ToString());
+            audit.Parameters.AddWithValue("$details", System.Text.Json.JsonSerializer.Serialize(new { before = new { name = oldName, category = oldCategory }, after = new { name = normalizedName, category = normalizedCategory } }));
+            audit.ExecuteNonQuery();
+        }
+        tx.Commit();
+    }
+
+    public void UpdateVariantDetails(long variantId, string barcode, string? size, string? color,
+        long salePriceToman, long? purchasePriceToman, int minimumStock)
+    {
+        if (variantId <= 0) throw new InvalidOperationException("شناسه تنوع معتبر نیست.");
+        var normalizedBarcode = barcode?.Trim() ?? "";
+        var normalizedSize = string.IsNullOrWhiteSpace(size) ? null : size.Trim();
+        var normalizedColor = string.IsNullOrWhiteSpace(color) ? null : color.Trim();
+        if (normalizedBarcode.Length == 0 || normalizedBarcode.Length > 100)
+            throw new InvalidOperationException("بارکد الزامی است و حداکثر ۱۰۰ نویسه دارد.");
+        if (salePriceToman < 0 || purchasePriceToman < 0 || minimumStock < 0)
+            throw new InvalidOperationException("قیمت‌ها و حداقل موجودی نمی‌توانند منفی باشند.");
+        if (normalizedSize?.Length > 50 || normalizedColor?.Length > 50)
+            throw new InvalidOperationException("سایز و رنگ نمی‌توانند بیشتر از ۵۰ نویسه باشند.");
+
+        using var db = _database.OpenConnection();
+        using var tx = db.BeginTransaction();
+        var actorName = RequireManager(db, tx);
+        object before;
+        using (var read = db.CreateCommand())
+        {
+            read.Transaction = tx;
+            read.CommandText = "SELECT barcode,size,color,sale_price_toman,purchase_price_toman,min_stock_quantity FROM variants WHERE id=$id AND is_active=1";
+            read.Parameters.AddWithValue("$id", variantId);
+            using var reader = read.ExecuteReader();
+            if (!reader.Read()) throw new InvalidOperationException("تنوع فعال پیدا نشد.");
+            before = new
+            {
+                barcode = reader.GetString(0), size = reader.IsDBNull(1) ? null : reader.GetString(1),
+                color = reader.IsDBNull(2) ? null : reader.GetString(2), salePriceToman = reader.GetInt64(3),
+                purchasePriceToman = reader.IsDBNull(4) ? (long?)null : reader.GetInt64(4), minimumStock = reader.GetInt32(5)
+            };
+        }
+        try
+        {
+            using var update = db.CreateCommand();
+            update.Transaction = tx;
+            update.CommandText = """
+                UPDATE variants SET barcode=$barcode,size=$size,color=$color,sale_price_toman=$sale,
+                    purchase_price_toman=$purchase,min_stock_quantity=$minimum WHERE id=$id AND is_active=1
+                """;
+            update.Parameters.AddWithValue("$barcode", normalizedBarcode);
+            update.Parameters.AddWithValue("$size", (object?)normalizedSize ?? DBNull.Value);
+            update.Parameters.AddWithValue("$color", (object?)normalizedColor ?? DBNull.Value);
+            update.Parameters.AddWithValue("$sale", salePriceToman);
+            update.Parameters.AddWithValue("$purchase", (object?)purchasePriceToman ?? DBNull.Value);
+            update.Parameters.AddWithValue("$minimum", minimumStock);
+            update.Parameters.AddWithValue("$id", variantId);
+            if (update.ExecuteNonQuery() != 1) throw new InvalidOperationException("تنوع فعال نیست یا قابل ویرایش نیست.");
+        }
+        catch (SqliteException ex) when (ex.SqliteErrorCode == 19)
+        {
+            throw new InvalidOperationException("این بارکد قبلاً برای تنوع دیگری ثبت شده است.", ex);
+        }
+        using (var audit = db.CreateCommand())
+        {
+            audit.Transaction = tx;
+            audit.CommandText = "INSERT INTO audit_log(actor,action,entity_type,entity_id,details_json) VALUES($actor,'variant.updated','variant',$id,$details)";
+            audit.Parameters.AddWithValue("$actor", actorName);
+            audit.Parameters.AddWithValue("$id", variantId.ToString());
+            audit.Parameters.AddWithValue("$details", System.Text.Json.JsonSerializer.Serialize(new
+            {
+                before,
+                after = new { barcode = normalizedBarcode, size = normalizedSize, color = normalizedColor, salePriceToman, purchasePriceToman, minimumStock }
+            }));
+            audit.ExecuteNonQuery();
+        }
+        tx.Commit();
+    }
+
+    public void SetVariantActive(long variantId, bool isActive, string? reason = null)
+    {
+        if (variantId <= 0) throw new InvalidOperationException("شناسه تنوع معتبر نیست.");
+        var normalizedReason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim();
+        if (normalizedReason?.Length > 300) throw new InvalidOperationException("شرح عملیات نمی‌تواند بیشتر از ۳۰۰ نویسه باشد.");
+        using var db = _database.OpenConnection();
+        using var tx = db.BeginTransaction();
+        var actorName = RequireManager(db, tx);
+        int current;
+        using (var read = db.CreateCommand())
+        {
+            read.Transaction = tx;
+            read.CommandText = "SELECT is_active FROM variants WHERE id=$id";
+            read.Parameters.AddWithValue("$id", variantId);
+            var value = read.ExecuteScalar();
+            if (value is null) throw new InvalidOperationException("تنوع پیدا نشد.");
+            current = Convert.ToInt32(value, CultureInfo.InvariantCulture);
+        }
+        if (current == (isActive ? 1 : 0)) { tx.Commit(); return; }
+        using (var update = db.CreateCommand())
+        {
+            update.Transaction = tx;
+            update.CommandText = "UPDATE variants SET is_active=$active WHERE id=$id";
+            update.Parameters.AddWithValue("$active", isActive ? 1 : 0);
+            update.Parameters.AddWithValue("$id", variantId);
+            if (update.ExecuteNonQuery() != 1) throw new InvalidOperationException("تغییر وضعیت تنوع انجام نشد.");
+        }
+        using (var audit = db.CreateCommand())
+        {
+            audit.Transaction = tx;
+            audit.CommandText = "INSERT INTO audit_log(actor,action,entity_type,entity_id,details_json) VALUES($actor,$action,'variant',$id,$details)";
+            audit.Parameters.AddWithValue("$actor", actorName);
+            audit.Parameters.AddWithValue("$action", isActive ? "variant.activated" : "variant.deactivated");
+            audit.Parameters.AddWithValue("$id", variantId.ToString());
+            audit.Parameters.AddWithValue("$details", System.Text.Json.JsonSerializer.Serialize(new { wasActive = current == 1, isActive, reason = normalizedReason }));
+            audit.ExecuteNonQuery();
+        }
+        tx.Commit();
     }
 
     public long ReceivePurchase(long? supplierId, string? invoiceNumber, IReadOnlyCollection<PurchaseLineInput> lines,
