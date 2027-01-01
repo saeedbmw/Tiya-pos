@@ -86,6 +86,7 @@ public sealed class ReportsService(PosDatabase database)
 
     public IReadOnlyList<RankedProduct> GetTopProducts(DateOnly from, DateOnly to, UserSession actor, int limit=10)
     {
+        if (to < from) throw new ArgumentException("تاریخ پایان نمی‌تواند قبل از تاریخ شروع باشد.");
         using var db=database.OpenConnection(); using var tx=db.BeginTransaction(); RequireManager(db,tx,actor); using var cmd=db.CreateCommand(); cmd.Transaction=tx;
         cmd.CommandText="""
         SELECT sl.product_name_snapshot,COALESCE(sl.color_snapshot,'') || ' / ' || COALESCE(sl.size_snapshot,''),
@@ -186,6 +187,7 @@ public sealed class ReportsService(PosDatabase database)
 
     public IReadOnlyList<ExpenseRow> GetExpenses(DateOnly from,DateOnly to,UserSession actor)
     {
+        if (to < from) throw new ArgumentException("تاریخ پایان نمی‌تواند قبل از تاریخ شروع باشد.");
         using var db=database.OpenConnection();using var tx=db.BeginTransaction(); RequireManager(db,tx,actor); using var cmd=db.CreateCommand(); cmd.Transaction=tx;
         cmd.CommandText="SELECT id,category,amount_toman,payment_method,description,created_at FROM expenses WHERE date(created_at)>=date($f) AND date(created_at)<date($t,'+1 day') ORDER BY id DESC LIMIT 500";
         cmd.Parameters.AddWithValue("$f",from.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));cmd.Parameters.AddWithValue("$t",to.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
