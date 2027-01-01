@@ -5667,6 +5667,22 @@ public sealed class Stage61DatabaseIntegrationTests
     }
 
     [Fact]
+    public void Top_product_and_expense_reports_reject_reversed_date_ranges()
+    {
+        WithDatabase(database =>
+        {
+            CreateContext(database);
+            var manager = LoadSession(database, "qa-manager");
+            var reports = new ReportsService(database);
+            var today = DateOnly.FromDateTime(DateTime.UtcNow);
+            var tomorrow = today.AddDays(1);
+
+            Assert.Throws<ArgumentException>(() => reports.GetTopProducts(tomorrow, today, manager));
+            Assert.Throws<ArgumentException>(() => reports.GetExpenses(tomorrow, today, manager));
+        });
+    }
+
+    [Fact]
     public void Add_expense_rolls_back_expense_when_audit_insert_fails_and_rejects_revoked_manager_without_side_effects()
     {
         WithDatabase(database =>
