@@ -78,7 +78,12 @@ public partial class InventoryWindow : Window
             return;
         }
         CardexVariantText.Text = $"{_selected.VariantLabel} | بارکد: {_selected.Barcode}";
-        try { CardexGrid.ItemsSource = _service.GetStockCardex(_selected.VariantId); }
+        try
+        {
+            var movements = _service.GetStockCardex(_selected.VariantId);
+            CardexGrid.ItemsSource = movements;
+            if (movements.Count == 0) CardexVariantText.Text += " | هنوز گردش ثبت‌شده‌ای وجود ندارد.";
+        }
         catch (Exception ex)
         {
             CardexGrid.ItemsSource = Array.Empty<StockMovementRow>();

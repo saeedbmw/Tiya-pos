@@ -62,6 +62,16 @@ public sealed class InventoryCardexTests
     }
 
     [Fact]
+    public void Cardex_rejects_non_positive_variant_identity()
+    {
+        WithDatabase((database, manager, _) =>
+        {
+            var service = new InventoryService(database, manager);
+            Assert.Throws<ArgumentOutOfRangeException>(() => service.GetStockCardex(0));
+        });
+    }
+
+    [Fact]
     public void Seller_cannot_read_manager_only_cardex()
     {
         WithDatabase((database, manager, seller) =>
