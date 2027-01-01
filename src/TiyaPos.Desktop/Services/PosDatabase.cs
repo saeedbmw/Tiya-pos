@@ -138,7 +138,7 @@ public sealed class PosDatabase
         );
         CREATE TABLE IF NOT EXISTS stock_adjustments (
           operation_key TEXT PRIMARY KEY, variant_id INTEGER NOT NULL REFERENCES variants(id),
-          quantity_delta INTEGER NOT NULL CHECK(quantity_delta <> 0), reason TEXT NOT NULL,
+          quantity_delta INTEGER NOT NULL CHECK(quantity_delta <> 0), reason TEXT NOT NULL, reason_category TEXT,
           created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, created_by TEXT NOT NULL DEFAULT 'local-operator'
         );
         CREATE TABLE IF NOT EXISTS app_users (
@@ -219,6 +219,21 @@ public sealed class PosDatabase
         CREATE INDEX IF NOT EXISTS ix_customer_ledger_customer ON customer_ledger(customer_id, created_at DESC);
         """;
         cmd.ExecuteNonQuery();
+        // Add structured adjustment reason category to databases created by earlier builds.
+        using (var adjustmentColumns = db.CreateCommand())
+        {
+            adjustmentColumns.CommandText = "PRAGMA table_info(stock_adjustments)";
+            using var reader = adjustmentColumns.ExecuteReader();
+            var hasReasonCategory = false;
+            while (reader.Read()) if (reader.GetString(1) == "reason_category") hasReasonCategory = true;
+            reader.Close();
+            if (!hasReasonCategory)
+            {
+                using var alter = db.CreateCommand();
+                alter.CommandText = "ALTER TABLE stock_adjustments ADD COLUMN reason_category TEXT";
+                alter.ExecuteNonQuery();
+            }
+        }
         // Keep cardex reads efficient on long-running local databases.
         using (var stockMovementIndexes = db.CreateCommand())
         {
