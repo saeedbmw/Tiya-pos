@@ -300,11 +300,6 @@ static byte[] SignManagerCommand(byte[] original, JsonElement root, string type,
         if (!TryLong(root, key, out var value)) throw new InvalidDataException("Invalid command field: " + key);
         return value;
     }
-    int GetInt(string key)
-    {
-        if (!root.TryGetProperty(key, out var el) || !el.TryGetInt32(out var value)) throw new InvalidDataException("Invalid command field: " + key);
-        return value;
-    }
     string Sign(byte[] secret, string canonical) => Convert.ToHexString(HMACSHA256.HashData(secret, Encoding.UTF8.GetBytes(canonical)));
     if (type.StartsWith("control.", StringComparison.Ordinal))
     {
