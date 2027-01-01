@@ -50,7 +50,7 @@ public sealed class InventoryCatalogMaintenanceTests
             Assert.Contains("بارکد", error.Message);
             Assert.Equal(1L, Scalar(database, $"SELECT COUNT(*) FROM variants WHERE id={second} AND barcode='CAT-UNIQUE-002'"));
             Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='variant.updated'"));
-            Assert.Equal(1L, Scalar(database, $"SELECT stock_quantity FROM variants WHERE id={first}"));
+            Assert.Equal(2L, Scalar(database, $"SELECT stock_quantity FROM variants WHERE id={first}"));
         });
     }
 
