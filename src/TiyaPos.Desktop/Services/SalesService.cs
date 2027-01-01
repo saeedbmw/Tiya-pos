@@ -144,8 +144,19 @@ public sealed class SalesService(PosDatabase database)
 
     public string CommitSale(IReadOnlyCollection<CartLine> lines, long discountToman, IReadOnlyList<TiyaPos.PaymentAllocation> payments, string operationKey, long? customerId = null, long? shiftId = null, string createdBy = "local-operator")
     {
+        ArgumentNullException.ThrowIfNull(lines);
+        ArgumentNullException.ThrowIfNull(payments);
         if (lines.Count == 0) throw new InvalidOperationException("سبد خرید خالی است.");
-        if (string.IsNullOrWhiteSpace(operationKey) || operationKey.Length > 128) throw new InvalidOperationException("شناسه یکتای عملیات فروش معتبر نیست.");
+        if (lines.Any(x => x is null || x.Variant is null))
+            throw new InvalidOperationException("هر ردیف فروش باید کالای معتبر داشته باشد.");
+        if (payments.Any(x => x is null || string.IsNullOrWhiteSpace(x.Method) || x.Method.Trim().Length > 60))
+            throw new InvalidOperationException("روش پرداخت معتبر نیست.");
+        if (string.IsNullOrWhiteSpace(operationKey) || operationKey.Trim().Length > 128) throw new InvalidOperationException("شناسه یکتای عملیات فروش معتبر نیست.");
+        if (string.IsNullOrWhiteSpace(createdBy) || createdBy.Trim().Length > 128) throw new InvalidOperationException("شناسه کاربر ثبت‌کننده فروش معتبر نیست.");
+        if (customerId is <= 0) throw new InvalidOperationException("شناسه مشتری معتبر نیست.");
+        if (shiftId is <= 0) throw new InvalidOperationException("شناسه شیفت معتبر نیست.");
+        operationKey = operationKey.Trim();
+        createdBy = createdBy.Trim();
         if (payments.Any(x => x.AmountToman < 0)) throw new InvalidOperationException("روش پرداخت یا مبلغ تخصیص‌یافته معتبر نیست.");
         var lineTotals = new List<long>(lines.Count);
         foreach (var line in lines)
