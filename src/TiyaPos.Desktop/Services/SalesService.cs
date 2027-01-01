@@ -196,8 +196,28 @@ public sealed class SalesService(PosDatabase database)
                 return priorInvoice;
             }
         }
-        // Only a genuinely new operation is checked against current shift/settings state.
-        // A retry of an already committed sale must remain replayable after the shift closes.
+        // Only a genuinely new operation is checked against the live catalog and current shift.
+        // A retry of an already committed sale must remain replayable after catalog or shift changes.
+        foreach (var line in lines)
+        {
+            using var catalog = db.CreateCommand();
+            catalog.Transaction = tx;
+            catalog.CommandText = """
+                SELECT p.is_active,v.is_active,v.product_id,v.sale_price_toman
+                FROM variants v JOIN products p ON p.id=v.product_id
+                WHERE v.id=$variant
+                """;
+            catalog.Parameters.AddWithValue("$variant", line.Variant.Id);
+            using var catalogReader = catalog.ExecuteReader();
+            if (!catalogReader.Read() ||
+                catalogReader.GetInt32(0) != 1 ||
+                catalogReader.GetInt32(1) != 1 ||
+                catalogReader.GetInt64(2) != line.Variant.ProductId)
+                throw new InvalidOperationException("یکی از کالاها یا تنوع‌های سبد دیگر فعال یا معتبر نیست؛ سبد را به‌روزرسانی کنید.");
+            var currentPrice = catalogReader.GetInt64(3);
+            if (currentPrice != line.UnitPrice)
+                throw new InvalidOperationException("قیمت یکی از کالاها پس از افزودن به سبد تغییر کرده است؛ سبد را به‌روزرسانی و مبلغ را دوباره بررسی کنید.");
+        }
         if (shiftId is null) throw new InvalidOperationException("برای ثبت فروش باید شیفت خود را باز کنید.");
         EnsurePaymentMethodsActive(db, tx, resolvedPayments);
         using (var shiftCheck = db.CreateCommand())
