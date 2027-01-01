@@ -4040,19 +4040,29 @@ public sealed class Stage61DatabaseIntegrationTests
     {
         WithDatabase(database =>
         {
-            var (_, _, shiftId) = CreateContext(database);
+            var (_, customerId, shiftId) = CreateContext(database);
             var variant = LoadVariant(database, 1);
             var stockBefore = variant.StockQuantity;
-            var payments = new[] { new PaymentAllocation("نقدی", variant.SalePriceToman - 1, "cash") };
+            var sales = new SalesService(database);
+            var underpaid = new[] { new PaymentAllocation("نقدی", variant.SalePriceToman - 1, "cash") };
 
-            Assert.Throws<InvalidOperationException>(() =>
-                new SalesService(database).CommitSale([new CartLine { Variant = variant }], 0, payments,
-                    "stage61-payment-total-mismatch", null, shiftId, "qa-stage61"));
+            Assert.Throws<InvalidOperationException>(() => sales.CommitSale(
+                [new CartLine { Variant = variant }], 0, underpaid,
+                "stage61-payment-total-mismatch", null, shiftId, "qa-stage61"));
+
+            var overCredit = new[]
+            {
+                new PaymentAllocation("نسیه", checked(variant.SalePriceToman + 1), "store_credit")
+            };
+            Assert.Throws<InvalidOperationException>(() => sales.CommitSale(
+                [new CartLine { Variant = variant }], 0, overCredit,
+                "stage61-credit-exceeds-invoice", customerId, shiftId, "qa-stage61"));
 
             Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM sales;"));
             Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM sale_payments;"));
             Assert.Equal(stockBefore, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1;"));
             Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE reference_type='sale';"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM customer_ledger WHERE customer_id=" + customerId + ";"));
             Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='sale.created';"));
         });
     }
