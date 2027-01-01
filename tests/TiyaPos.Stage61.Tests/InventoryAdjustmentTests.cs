@@ -56,6 +56,8 @@ public sealed class InventoryAdjustmentTests
                 StockAdjustmentDirection.Increase, "علت نامعتبر", null, "adjust-invalid-category"));
             Assert.Throws<InvalidOperationException>(() => service.AdjustStock(variantId, 1,
                 StockAdjustmentDirection.Increase, "سایر", "  ", "adjust-other-without-note"));
+            Assert.Throws<InvalidOperationException>(() => service.AdjustStock(variantId, 1,
+                StockAdjustmentDirection.Increase, "مفقودی", new string('x', 501), "adjust-note-too-long"));
             Assert.Throws<InvalidOperationException>(() => service.AdjustStock(variantId, 5,
                 StockAdjustmentDirection.Decrease, "کسری انبار", null, "adjust-below-zero"));
 
