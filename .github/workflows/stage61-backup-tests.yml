@@ -1,0 +1,59 @@
+name: Stage61 Backup Restore Tests
+on:
+  workflow_dispatch:
+  pull_request:
+    branches:
+      - feature/stage61-credit-return-ledger
+    paths:
+      - 'src/**'
+      - 'tests/TiyaPos.Stage61.Tests/**'
+      - '.github/workflows/stage61-backup-tests.yml'
+  push:
+    branches:
+      - test/stage61-backup-restore-coverage
+    paths:
+      - 'src/**'
+      - 'tests/TiyaPos.Stage61.Tests/**'
+      - '.github/workflows/stage61-backup-tests.yml'
+permissions:
+  contents: read
+concurrency:
+  group: tiya-pos-stage61-backup-tests-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  backup-restore-tests:
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request' || contains(github.event.head_commit.message, '[full-ci]')
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Cache NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-stage61-nuget-${{ hashFiles('src/**/*.csproj', 'tests/**/*.csproj', 'NuGet.Config', 'global.json') }}
+          restore-keys: |
+            ${{ runner.os }}-stage61-nuget-
+      - name: Run Stage61 backup and restore test suite
+        shell: pwsh
+        run: |
+          $filterTag = [regex]::Match("${{ github.event.head_commit.message }}", '\[test-filter=([^\]]+)\]')
+          $testFilter = $filterTag.Groups[1].Value
+          $project = "./tests/TiyaPos.Stage61.Tests/TiyaPos.Stage61.Tests.csproj"
+          if ($testFilter) {
+            $filters = $testFilter -split '\|'
+            $index = 0
+            foreach ($singleFilter in $filters) {
+              $index++
+              Write-Host "Running isolated test filter $index/$($filters.Count): $singleFilter"
+              dotnet test $project --configuration Release --verbosity normal --filter $singleFilter --blame-hang-timeout 2m --logger "console;verbosity=detailed" --logger "trx;LogFileName=stage61-isolated-$index.trx"
+              if ($LASTEXITCODE -ne 0) { throw "Isolated Stage61 test failed: $singleFilter" }
+            }
+          }
+          else {
+            dotnet test $project --configuration Release --verbosity normal --logger "console;verbosity=minimal" --logger "trx;LogFileName=stage61-backup-restore.trx"
+            if ($LASTEXITCODE -ne 0) { throw "Stage61 backup/restore tests failed" }
+          }

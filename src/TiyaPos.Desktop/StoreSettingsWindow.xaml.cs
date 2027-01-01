@@ -1,4 +1,6 @@
 using System.Windows;
+using Microsoft.Win32;
+using System.IO;
 using System.Drawing.Printing;
 using TiyaPos.Services;
 
@@ -28,6 +30,9 @@ public partial class StoreSettingsWindow : Window
         LowStockBox.Text = s.LowStockThreshold.ToString(System.Globalization.CultureInfo.InvariantCulture);
         ReceiptPrinterBox.Text = s.ReceiptPrinterName;
         ReceiptPaperWidthBox.SelectedIndex = s.ReceiptPaperWidthMm == 58 ? 0 : 1;
+        BackupScheduleEnabledBox.IsChecked = s.BackupScheduleEnabled;
+        BackupFrequencyBox.SelectedIndex = s.BackupFrequency switch { "weekly" => 1, "monthly" => 2, _ => 0 };
+        BackupDirectoryBox.Text = s.BackupDirectory;
         PaymentMethodsGrid.ItemsSource = _paymentMethods.GetAll();
         RevisionText.Text = $"نسخه تنظیمات: {s.Revision}  |  ساختار: {s.SchemaVersion}";
     }
@@ -80,12 +85,22 @@ public partial class StoreSettingsWindow : Window
             var settings = new StoreSettings(
                 StoreNameBox.Text, ReceiptTitleBox.Text, "تومان", threshold,
                 current.CashEnabled, current.CardEnabled, current.DebtEnabled, 2, 0, ReceiptPrinterBox.Text.Trim(),
-                (ReceiptPaperWidthBox.SelectedItem as System.Windows.Controls.ComboBoxItem)?.Tag is string width && int.TryParse(width, out var parsedWidth) ? parsedWidth : 80);
+                (ReceiptPaperWidthBox.SelectedItem as System.Windows.Controls.ComboBoxItem)?.Tag is string width && int.TryParse(width, out var parsedWidth) ? parsedWidth : 80,
+                BackupScheduleEnabledBox.IsChecked == true,
+                (BackupFrequencyBox.SelectedItem as System.Windows.Controls.ComboBoxItem)?.Tag as string ?? "daily",
+                BackupDirectoryBox.Text.Trim());
             _service.Save(settings, _user, _loadedRevision);
             StatusText.Text = "تنظیمات با موفقیت ذخیره شد.";
             LoadSettings();
         }
         catch (Exception ex) { StatusText.Text = ex.Message; }
+    }
+
+    private void BrowseBackupDirectory_Click(object sender, RoutedEventArgs e)
+    {
+        var initial = Directory.Exists(BackupDirectoryBox.Text) ? BackupDirectoryBox.Text : Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+        var dialog = new OpenFolderDialog { Title = "انتخاب پوشه پشتیبان", InitialDirectory = initial };
+        if (dialog.ShowDialog(this) == true) BackupDirectoryBox.Text = dialog.FolderName;
     }
 
     private void Reload_Click(object sender, RoutedEventArgs e) => LoadSettings();

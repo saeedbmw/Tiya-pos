@@ -1,7 +1,12 @@
 name: Stage61 WPF Windows Smoke
+# Stage61 current-head WPF verification trigger 2026-12-31
 on:
   push:
-    branches: [feature/stage61-credit-return-ledger]
+    branches: [feature/stage61-credit-return-ledger, test/stage61-backup-restore-coverage]
+    paths:
+      - 'src/TiyaPos.Desktop/**'
+      - 'tests/Stage61.WpfSmoke/**'
+      - '.github/workflows/stage61-wpf-windows-smoke.yml'
   workflow_dispatch:
 permissions:
   contents: read
@@ -17,6 +22,8 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
+      - name: Build Windows Relay Agent with warnings as errors
+        run: dotnet build src/TiyaPos.RelayAgent/TiyaPos.RelayAgent.csproj --configuration Release -p:TreatWarningsAsErrors=true
       - name: Restore Stage61 WPF smoke harness
         run: dotnet restore tests/Stage61.WpfSmoke/Stage61.WpfSmoke.csproj
       - name: Build Stage61 WPF desktop application and smoke harness

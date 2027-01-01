@@ -11,7 +11,6 @@
   },
   "coreModules": {
     "sales": true,
-    "returnsAndExchanges": true,
     "productsAndVariants": true,
     "barcodes": true,
     "purchasesAndBasicSupplier": true,
@@ -62,7 +61,8 @@
   },
   "hardDisabledCapabilities": {
     "wakeOnLan": true,
-    "remotePowerOn": true
+    "remotePowerOn": true,
+    "remotePowerOff": true
   },
   "extensibility": {
     "featureFlags": true,

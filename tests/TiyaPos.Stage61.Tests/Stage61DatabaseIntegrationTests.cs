@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.Data.Sqlite;
 using TiyaPos;
 using TiyaPos.Models;
@@ -1536,7 +1537,7 @@ public sealed class Stage61DatabaseIntegrationTests
             AssertDenied(manager with { UserId = manager.UserId + 1000 });
             AssertDenied(manager with { Username = "forged-manager" });
 
-            var inventory = Assert.Single(managerInventory.Search().Where(x => x.VariantId == 1));
+            var inventory = Assert.Single(managerInventory.Search(), x => x.VariantId == 1);
             Assert.Equal(123L, inventory.PurchasePrice);
             Assert.Contains(managerInventory.Suppliers(), x => x.Id == supplierId);
             Assert.Equal(246L, managerInventory.SupplierBalance(supplierId));
@@ -2196,8 +2197,10 @@ public sealed class Stage61DatabaseIntegrationTests
             var service = new CustomerService(database);
             var firstId = service.Save(" 090-0000-0063 ", "  مشتری اول  ", "یادداشت اول");
             var secondId = service.Save("09000000063", "مشتری به‌روزشده", "یادداشت جدید");
+            var persianDigitId = service.Save("۰۹۰۰۰۰۰۰۰۶۳", "مشتری به‌روزشده", "یادداشت جدید");
 
             Assert.Equal(firstId, secondId);
+            Assert.Equal(firstId, persianDigitId);
             Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM customers;"));
             Assert.Equal("09000000063", ScalarText(database,
                 "SELECT mobile FROM customers WHERE id=" + firstId + ";"));
@@ -2216,6 +2219,9 @@ public sealed class Stage61DatabaseIntegrationTests
             var service = new CustomerService(database);
             Assert.Throws<InvalidOperationException>(() => service.Save("090123", "نام معتبر"));
             Assert.Throws<InvalidOperationException>(() => service.Save("mobile-invalid", "نام معتبر"));
+            Assert.Throws<InvalidOperationException>(() => service.Save("++09000000063", "نام معتبر"));
+            Assert.Throws<InvalidOperationException>(() => service.Save("090000000+63", "نام معتبر"));
+            Assert.Throws<InvalidOperationException>(() => service.Save("abc09000000063", "نام معتبر"));
             Assert.Throws<InvalidOperationException>(() => service.Save("09000000064", "   "));
 
             Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM customers;"));
@@ -2804,6 +2810,59 @@ public sealed class Stage61DatabaseIntegrationTests
             Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE reference_type='sale';"));
             Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM sale_payments;"));
             Assert.True(Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1;") > 0);
+        });
+    }
+
+    [Fact]
+    public void Sales_rejects_stale_catalog_price_without_persisting_any_effects()
+    {
+        WithDatabase(database =>
+        {
+            var (_, customerId, shiftId) = CreateContext(database);
+            var cartSnapshot = LoadVariant(database, 1);
+            var changedPrice = checked(cartSnapshot.SalePriceToman + 100);
+            Execute(database, $"UPDATE variants SET sale_price_toman={changedPrice} WHERE id={cartSnapshot.Id};");
+            var sales = new SalesService(database);
+            const string operationKey = "stage61-stale-catalog-price-no-effects";
+            var payments = new[] { new PaymentAllocation("نقدی", cartSnapshot.SalePriceToman, "cash") };
+
+            Assert.Throws<InvalidOperationException>(() => sales.CommitSale(
+                [new CartLine { Variant = cartSnapshot }], 0, payments, operationKey,
+                customerId, shiftId, "qa-stage61"));
+
+            Assert.Equal(0L, Scalar(database, $"SELECT COUNT(*) FROM sales WHERE operation_key='{operationKey}';"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM sale_payments;"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE reference_type='sale';"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='sale.created';"));
+            Assert.Equal(cartSnapshot.StockQuantity, Scalar(database, $"SELECT stock_quantity FROM variants WHERE id={cartSnapshot.Id};"));
+        });
+    }
+
+    [Fact]
+    public void Sales_rejects_inactive_parent_product_and_forged_product_identity_without_side_effects()
+    {
+        WithDatabase(database =>
+        {
+            var (_, customerId, shiftId) = CreateContext(database);
+            var variant = LoadVariant(database, 1);
+            var sales = new SalesService(database);
+            var payments = new[] { new PaymentAllocation("نقدی", variant.SalePriceToman, "cash") };
+
+            var forgedProduct = variant with { ProductId = variant.ProductId + 999 };
+            Assert.Throws<InvalidOperationException>(() => sales.CommitSale(
+                [new CartLine { Variant = forgedProduct }], 0, payments,
+                "stage61-forged-product-identity", customerId, shiftId, "qa-stage61"));
+
+            Execute(database, $"UPDATE products SET is_active=0 WHERE id={variant.ProductId};");
+            Assert.Throws<InvalidOperationException>(() => sales.CommitSale(
+                [new CartLine { Variant = variant }], 0, payments,
+                "stage61-inactive-parent-product", customerId, shiftId, "qa-stage61"));
+
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM sales;"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM sale_payments;"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE reference_type='sale';"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='sale.created';"));
+            Assert.Equal(variant.StockQuantity, Scalar(database, $"SELECT stock_quantity FROM variants WHERE id={variant.Id};"));
         });
     }
 
@@ -3981,19 +4040,29 @@ public sealed class Stage61DatabaseIntegrationTests
     {
         WithDatabase(database =>
         {
-            var (_, _, shiftId) = CreateContext(database);
+            var (_, customerId, shiftId) = CreateContext(database);
             var variant = LoadVariant(database, 1);
             var stockBefore = variant.StockQuantity;
-            var payments = new[] { new PaymentAllocation("نقدی", variant.SalePriceToman - 1, "cash") };
+            var sales = new SalesService(database);
+            var underpaid = new[] { new PaymentAllocation("نقدی", variant.SalePriceToman - 1, "cash") };
 
-            Assert.Throws<InvalidOperationException>(() =>
-                new SalesService(database).CommitSale([new CartLine { Variant = variant }], 0, payments,
-                    "stage61-payment-total-mismatch", null, shiftId, "qa-stage61"));
+            Assert.Throws<InvalidOperationException>(() => sales.CommitSale(
+                [new CartLine { Variant = variant }], 0, underpaid,
+                "stage61-payment-total-mismatch", null, shiftId, "qa-stage61"));
+
+            var overCredit = new[]
+            {
+                new PaymentAllocation("نسیه", checked(variant.SalePriceToman + 1), "store_credit")
+            };
+            Assert.Throws<InvalidOperationException>(() => sales.CommitSale(
+                [new CartLine { Variant = variant }], 0, overCredit,
+                "stage61-credit-exceeds-invoice", customerId, shiftId, "qa-stage61"));
 
             Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM sales;"));
             Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM sale_payments;"));
             Assert.Equal(stockBefore, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1;"));
             Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE reference_type='sale';"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM customer_ledger WHERE customer_id=" + customerId + ";"));
             Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='sale.created';"));
         });
     }
@@ -4441,6 +4510,31 @@ public sealed class Stage61DatabaseIntegrationTests
         cmd.ExecuteNonQuery();
     }
 
+    [Fact]
+    public void CommitSale_rejects_null_collections_and_null_items_before_any_database_write()
+    {
+        WithDatabase(database =>
+        {
+            var sales = new SalesService(database);
+            var validVariant = new ProductVariant(1, 1, "محصول آزمون", "BAR-1", null, null, 1000, 5);
+            var validLines = new[] { new CartLine { Variant = validVariant } };
+            var validPayments = new[] { new PaymentAllocation("نقدی", 1000, "cash") };
+
+            Assert.Throws<ArgumentNullException>(() =>
+                sales.CommitSale(null!, 0, validPayments, "null-lines"));
+            Assert.Throws<ArgumentNullException>(() =>
+                sales.CommitSale(validLines, 0, null!, "null-payments"));
+            Assert.Throws<InvalidOperationException>(() =>
+                sales.CommitSale(new CartLine[] { null! }, 0, validPayments, "null-line-item"));
+            Assert.Throws<InvalidOperationException>(() =>
+                sales.CommitSale(validLines, 0, new PaymentAllocation[] { null! }, "null-payment-item"));
+
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM sales"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM sale_payments"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE reference_type='sale'"));
+        });
+    }
+
     private static void WithDatabase(Action<PosDatabase> action)
     {
         var path = Path.Combine(Path.GetTempPath(), $"tiya-stage61-integration-{Guid.NewGuid():N}.db");
@@ -4568,26 +4662,36 @@ public sealed class Stage61DatabaseIntegrationTests
     [Fact]
     public void Card_transfer_method_is_seeded_and_manager_report_lists_card_transfer_sales_separately()
     {
-        WithDatabase(database =>
+        var originalCulture = CultureInfo.CurrentCulture;
+        try
         {
-            var (_, customerId, shiftId) = CreateContext(database);
-            var seller = LoadSession(database, "qa-stage61");
-            var manager = LoadSession(database, "qa-manager");
-            var variant = LoadVariant(database, 1);
-            var invoice = new SalesService(database).CommitSale(
-                [new CartLine { Variant = variant }], 0,
-                [new PaymentAllocation("کارت‌به‌کارت", variant.SalePriceToman, "card_transfer")],
-                "stage61-card-transfer-report", customerId, shiftId, seller.Username);
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("fa-IR");
 
-            var reports = new ReportsService(database);
-            var today = DateOnly.FromDateTime(DateTime.UtcNow);
-            var row = Assert.Single(reports.GetCardTransferSales(today, today, manager));
-            Assert.Equal(invoice, row.InvoiceNumber);
-            Assert.Equal(seller.Username, row.Seller);
-            Assert.Equal(variant.SalePriceToman, row.AmountToman);
-            Assert.Equal("card_transfer", Assert.Single(new PaymentMethodService(database).GetAll(), x => x.MethodId == "card_transfer").MethodId);
-            Assert.Throws<UnauthorizedAccessException>(() => reports.GetCardTransferSales(today, today, seller));
-        });
+            WithDatabase(database =>
+            {
+                var (_, customerId, shiftId) = CreateContext(database);
+                var seller = LoadSession(database, "qa-stage61");
+                var manager = LoadSession(database, "qa-manager");
+                var variant = LoadVariant(database, 1);
+                var invoice = new SalesService(database).CommitSale(
+                    [new CartLine { Variant = variant }], 0,
+                    [new PaymentAllocation("کارت‌به‌کارت", variant.SalePriceToman, "card_transfer")],
+                    "stage61-card-transfer-report", customerId, shiftId, seller.Username);
+
+                var reports = new ReportsService(database);
+                var today = DateOnly.FromDateTime(DateTime.UtcNow);
+                var row = Assert.Single(reports.GetCardTransferSales(today, today, manager));
+                Assert.Equal(invoice, row.InvoiceNumber);
+                Assert.Equal(seller.Username, row.Seller);
+                Assert.Equal(variant.SalePriceToman, row.AmountToman);
+                Assert.Equal("card_transfer", Assert.Single(new PaymentMethodService(database).GetAll(), x => x.MethodId == "card_transfer").MethodId);
+                Assert.Throws<UnauthorizedAccessException>(() => reports.GetCardTransferSales(today, today, seller));
+            });
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = originalCulture;
+        }
     }
 
     [Fact]
@@ -5599,6 +5703,22 @@ public sealed class Stage61DatabaseIntegrationTests
             Assert.Equal(2, rows.Count);
             Assert.Equal(new[] { secondInvoice, firstInvoice },
                 rows.Select(row => row.InvoiceNumber).ToArray());
+        });
+    }
+
+    [Fact]
+    public void Top_product_and_expense_reports_reject_reversed_date_ranges()
+    {
+        WithDatabase(database =>
+        {
+            CreateContext(database);
+            var manager = LoadSession(database, "qa-manager");
+            var reports = new ReportsService(database);
+            var today = DateOnly.FromDateTime(DateTime.UtcNow);
+            var tomorrow = today.AddDays(1);
+
+            Assert.Throws<ArgumentException>(() => reports.GetTopProducts(tomorrow, today, manager));
+            Assert.Throws<ArgumentException>(() => reports.GetExpenses(tomorrow, today, manager));
         });
     }
 

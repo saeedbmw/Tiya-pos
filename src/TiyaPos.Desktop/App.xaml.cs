@@ -22,7 +22,7 @@ public partial class App : Application
         if (!Auth.HasAnyUser()) login.ShowBootstrap = true;
         if (login.ShowDialog() != true || login.AuthenticatedSession is null) { Shutdown(); return; }
         CurrentUser = login.AuthenticatedSession;
-        try { new BackupService(Database).CreateAutomaticDailyBackup(); } catch { /* startup must remain available; backup status is shown in manager panel */ }
+        try { var backupSettings = new StoreSettingsService(Database).Load(); if (backupSettings.BackupScheduleEnabled) new BackupService(Database).CreateAutomaticScheduledBackup(backupSettings.BackupFrequency, backupSettings.BackupDirectory); } catch { /* startup must remain available; backup status is shown in manager panel */ }
         ShutdownMode = ShutdownMode.OnMainWindowClose;
         var main = new MainWindow(); MainWindow = main; main.Show();
     }

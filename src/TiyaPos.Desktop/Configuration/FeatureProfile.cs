@@ -41,7 +41,7 @@ public sealed class FeatureProfile
             throw new InvalidDataException("نسخه ساختار پروفایل پشتیبانی نمی‌شود.");
 
         string[] requiredCore = [
-            "sales", "returnsAndExchanges", "productsAndVariants", "barcodes",
+            "sales", "productsAndVariants", "barcodes",
             "purchasesAndBasicSupplier", "singleWarehouseInventory", "basicCustomersAndDebt",
             "basicFinancialReports", "backupAndRestore", "recoveryCache", "auditLog",
             "roleSeparation", "woocommerceCoreSync", "offlineSales"
@@ -54,7 +54,7 @@ public sealed class FeatureProfile
             throw new InvalidDataException("پشتیبانی از روش‌های پرداخت متعدد باید در نسخه اول باقی بماند.");
         if (!profile.IsIncludedInV1("automaticMessengerReports"))
             throw new InvalidDataException("ارسال خودکار گزارش از پیام‌رسان باید در محدوده نسخه اول باقی بماند.");
-        if (!profile.IsHardDisabled("wakeOnLan") || !profile.IsHardDisabled("remotePowerOn"))
-            throw new InvalidDataException("قابلیت روشن‌کردن از راه دور در این پروژه مجاز نیست.");
+        if (!profile.IsHardDisabled("wakeOnLan") || !profile.IsHardDisabled("remotePowerOn") || !profile.IsHardDisabled("remotePowerOff"))
+            throw new InvalidDataException("قابلیت روشن‌کردن، خاموش‌کردن یا راه‌اندازی مجدد از راه دور در این پروژه مجاز نیست.");
     }
 }

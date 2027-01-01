@@ -10,6 +10,27 @@ public sealed class StoreSettingsServiceAuthorizationTests
     private const string SellerPassword = "Seller-Strong-123!";
 
     [Fact]
+    public void Save_persists_backup_schedule_frequency_directory_and_enabled_state()
+    {
+        WithDatabase(database => {
+            var (auth, manager) = CreateManager(database); var service = new StoreSettingsService(database);
+            var configured = StoreSettingsService.Defaults with { BackupScheduleEnabled = false, BackupFrequency = "monthly", BackupDirectory = Path.Combine(Path.GetTempPath(), "tiya-backups") };
+            service.Save(configured, manager, 0); var loaded = service.Load();
+            Assert.False(loaded.BackupScheduleEnabled); Assert.Equal("monthly", loaded.BackupFrequency); Assert.Equal(configured.BackupDirectory, loaded.BackupDirectory);
+        });
+    }
+
+    [Fact]
+    public void Save_rejects_invalid_backup_frequency_without_persisting_settings()
+    {
+        WithDatabase(database => {
+            var (auth, manager) = CreateManager(database); var service = new StoreSettingsService(database);
+            Assert.Throws<ArgumentException>(() => service.Save(StoreSettingsService.Defaults with { BackupFrequency = "hourly" }, manager, 0));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM store_settings WHERE settings_key='store'"));
+        });
+    }
+
+    [Fact]
     public void Save_rejects_seller_session_without_settings_or_audit_changes()
     {
         WithDatabase(database =>

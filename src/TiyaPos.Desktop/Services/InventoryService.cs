@@ -1,4 +1,5 @@
 using Microsoft.Data.Sqlite;
+using System.Globalization;
 
 namespace TiyaPos.Services;
 
@@ -281,6 +282,51 @@ public sealed class InventoryService(PosDatabase database, UserSession actor)
         cmd.Parameters.AddWithValue("$s",supplierId); return Convert.ToInt64(cmd.ExecuteScalar()??0L);
     }
 
+    private static string? NormalizePersianCheckDueDate(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return null;
+        var normalized = new System.Text.StringBuilder(value.Length);
+        foreach (var source in value.Trim())
+        {
+            var digit = source switch
+            {
+                >= '\u06F0' and <= '\u06F9' => (char)('0' + source - '\u06F0'),
+                >= '\u0660' and <= '\u0669' => (char)('0' + source - '\u0660'),
+                _ => source
+            };
+            if (digit is >= '0' and <= '9') normalized.Append(digit);
+            else if (digit is '/' or '-') normalized.Append('/');
+            else if (char.IsWhiteSpace(digit)) continue;
+            else throw new InvalidOperationException("تاریخ سررسید چک باید به‌صورت شمسی و با قالب سال/ماه/روز وارد شود.");
+        }
+
+        var parts = normalized.ToString().Split('/');
+        if (parts.Length != 3 || parts[0].Length != 4 ||
+            !int.TryParse(parts[0], out var year) ||
+            !int.TryParse(parts[1], out var month) ||
+            !int.TryParse(parts[2], out var day))
+            throw new InvalidOperationException("قالب تاریخ سررسید معتبر نیست؛ نمونه: ۱۴۰۵/۱۰/۱۱.");
+
+        if (year >= 1700)
+        {
+            if (!DateOnly.TryParseExact($"{year:0000}-{month:00}-{day:00}", "yyyy-MM-dd",
+                    CultureInfo.InvariantCulture, DateTimeStyles.None, out var gregorianDate))
+                throw new InvalidOperationException("تاریخ میلادی واردشده معتبر نیست.");
+            return gregorianDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        }
+
+        try
+        {
+            _ = new PersianCalendar().ToDateTime(year, month, day, 0, 0, 0, 0);
+        }
+        catch (ArgumentOutOfRangeException)
+        {
+            throw new InvalidOperationException("تاریخ سررسید واردشده در تقویم شمسی معتبر نیست.");
+        }
+
+        return $"{year:0000}/{month:00}/{day:00}";
+    }
+
     public long RecordSupplierPaymentSplit(long supplierId, long totalAmount, int cashPercent, string? checkReference,
         string? checkDueDate, string? checkImagePath, string? note, string operationKey)
     {
@@ -292,7 +338,7 @@ public sealed class InventoryService(PosDatabase database, UserSession actor)
         var cashAmount = checked((long)Math.Round(totalAmount * (cashPercent / 100m), MidpointRounding.AwayFromZero));
         var checkAmount = totalAmount - cashAmount;
         var normalizedReference = string.IsNullOrWhiteSpace(checkReference) ? null : checkReference.Trim();
-        var normalizedDueDate = string.IsNullOrWhiteSpace(checkDueDate) ? null : checkDueDate.Trim();
+        var normalizedDueDate = NormalizePersianCheckDueDate(checkDueDate);
         var normalizedImage = string.IsNullOrWhiteSpace(checkImagePath) ? null : checkImagePath.Trim();
         var normalizedNote = string.IsNullOrWhiteSpace(note) ? null : note.Trim();
         if (checkAmount > 0 && (string.IsNullOrWhiteSpace(normalizedReference) || string.IsNullOrWhiteSpace(normalizedDueDate)))
@@ -385,8 +431,10 @@ public sealed class InventoryService(PosDatabase database, UserSession actor)
         if(amount<=0) throw new InvalidOperationException("مبلغ پرداخت باید بیشتر از صفر باشد.");
         if(method is not ("نقدی" or "کارت‌به‌کارت" or "چک")) throw new InvalidOperationException("روش پرداخت معتبر نیست.");
         if(method=="چک" && (string.IsNullOrWhiteSpace(reference)||string.IsNullOrWhiteSpace(checkDueDate))) throw new InvalidOperationException("شماره چک و تاریخ سررسید الزامی است.");
+        if(method!="چک" && (!string.IsNullOrWhiteSpace(checkDueDate)||!string.IsNullOrWhiteSpace(checkImagePath)))
+            throw new InvalidOperationException("تاریخ سررسید و تصویر چک فقط برای روش پرداخت چک مجاز است.");
         var normalizedReference=string.IsNullOrWhiteSpace(reference)?null:reference.Trim();
-        var normalizedDueDate=string.IsNullOrWhiteSpace(checkDueDate)?null:checkDueDate.Trim();
+        var normalizedDueDate=NormalizePersianCheckDueDate(checkDueDate);
         var normalizedImage=string.IsNullOrWhiteSpace(checkImagePath)?null:checkImagePath.Trim();
         var normalizedNote=string.IsNullOrWhiteSpace(note)?null:note.Trim();
         using var db=_database.OpenConnection(); using var tx=db.BeginTransaction(); var actorName=RequireManager(db,tx);

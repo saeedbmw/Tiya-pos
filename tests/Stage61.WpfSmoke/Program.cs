@@ -38,6 +38,14 @@ internal static class Program
             Pass(1, "Initial manager can be created and authenticated through the real WPF bootstrap dialog.");
 
             auth.CreateSeller(managerResult.Session, "stage61seller", "Stage61 Seller", "Stage61Seller!2026");
+            const string uiSaleProductName = "کالای آزمون فروش Stage61";
+            const long uiSalePriceToman = 125000;
+            var uiSaleBarcode = "STAGE61-UIA-" + Guid.NewGuid().ToString("N");
+            var uiSaleVariantId = new InventoryService(database, managerResult.Session).AddProduct(
+                uiSaleProductName, "آزمون خودکار", uiSaleBarcode, "M", "مشکی",
+                uiSalePriceToman, 50000, 5, 0);
+            new InventoryService(database, managerResult.Session).AddSupplier(
+                "Stage61 UIA Supplier", null, "Seeded for the real WPF purchase smoke.");
             var sellerLogin = auth.Authenticate("stage61seller", "Stage61Seller!2026");
             if (sellerLogin.Status != LoginStatus.Success || sellerLogin.Session is null || sellerLogin.Session.IsManager)
                 throw new InvalidOperationException("The newly created seller could not authenticate with the seller role.");
@@ -53,13 +61,17 @@ internal static class Program
             Pass(8, "Reports dialog opens and exposes TopProductsGrid.");
             Pass(9, "Store settings dialog opens and exposes PaymentMethodsGrid.");
             Pass(10, "Backup dialog opens and exposes BackupGrid.");
+            VerifyUiPurchase(database, uiSaleVariantId);
+            Pass(12, "Manager completed a real WPF supplier purchase; receipt, purchase cost, supplier ledger, stock movement and audit were verified in SQLite.");
 
             RunRoleSmokeInIsolatedProcess("seller");
             Pass(4, "Seller main sales window opens while manager-only controls are hidden.");
             Pass(5, "Seller-visible WPF text contains no purchase-price, profit or loss labels.");
+            Pass(11, "Seller completed a real WPF checkout using card-to-card payment; invoice, payment, shift, stock movement and audit were verified in SQLite.");
+            Pass(13, "Seller cancelled the invoice through WPF; mandatory reason, restored stock, retained payment history and cancellation audit were verified in SQLite.");
 
-            Console.WriteLine("SUMMARY | 10/10 Stage61 WPF bootstrap, role and manager-navigation checks passed.");
-            Console.WriteLine("SCOPE | Real Windows UI Automation of Stage60-reference bootstrap, manager sales shell, seller sales shell and role-based navigation. No printer or physical payment terminal connected.");
+            Console.WriteLine("SUMMARY | 13/13 Stage61 WPF bootstrap, role, manager-navigation, purchase, seller-checkout and seller-cancellation checks passed.");
+            Console.WriteLine("SCOPE | Real Windows UI Automation of bootstrap, manager/seller shells, role-based navigation, supplier purchase, seller checkout and seller invoice cancellation. Physical card terminal and printer acceptance remain separate.");
             return 0;
         }
         catch (Exception ex)
@@ -94,6 +106,8 @@ internal static class Program
             if (result.Status != LoginStatus.Success || result.Session is null || result.Session.IsManager != isManager)
                 throw new InvalidOperationException("Could not authenticate the expected " + role + " session in its isolated WPF process.");
             SetAppProperty(nameof(App.CurrentUser), result.Session);
+            if (!isManager)
+                new ShiftService(database).OpenShift(result.Session, 0, "Stage61 WPF UI automation sale");
 
             if (isManager)
             {
@@ -107,7 +121,7 @@ internal static class Program
                     RequireNamed(window, "انتخاب کالا");
                     RequireNamed(window, "سبد خرید");
                     RequireVisible(window, "CancelInvoiceButton");
-                    OpenAndVerifyManagerDialog(automation, window, "InventoryButton", "TIYA POS | کالا و انبار", "InventoryGrid");
+                    RunPurchaseThroughUi(automation, window);
                     OpenAndVerifyManagerDialog(automation, window, "UserManagementButton", "مدیریت کاربران", "UsersGrid");
                     OpenAndVerifyManagerDialog(automation, window, "ReportsButton", "گزارش‌ها و هزینه‌ها | TIYA POS", "TopProductsGrid");
                     OpenAndVerifyManagerDialog(automation, window, "StoreSettingsButton", "تنظیمات فروشگاه", "PaymentMethodsGrid");
@@ -116,7 +130,7 @@ internal static class Program
             }
             else
             {
-                RunMainWindowSmoke(application, "TIYA POS | فروشنده", (window, _) =>
+                RunMainWindowSmoke(application, "TIYA POS | فروشنده", (window, automation) =>
                 {
                     RequireAbsent(window, "InventoryButton");
                     RequireAbsent(window, "UserManagementButton");
@@ -137,6 +151,12 @@ internal static class Program
                         name.Contains("زیان", StringComparison.OrdinalIgnoreCase));
                     if (forbidden is not null)
                         throw new InvalidOperationException("Seller UI exposed a restricted financial label: " + forbidden);
+
+                    RunSellerSaleThroughUi(window, automation, database,
+                        "کالای آزمون فروش Stage61", 125000);
+                    var sellerSaleVariantId = FindUiSaleVariantId(database);
+                    VerifyUiSale(database, sellerSaleVariantId, 125000);
+                    RunSellerCancellationThroughUi(window, automation, database, sellerSaleVariantId, 125000);
                 });
             }
 
@@ -405,6 +425,344 @@ internal static class Program
         if (failure is not null) throw new InvalidOperationException("MainWindow UI Automation failed for " + expectedTitle, failure);
     }
 
+    private static void InvokeButton(AutomationElement element)
+    {
+        try { element.AsButton().Invoke(); }
+        catch (FlaUI.Core.Exceptions.PatternNotSupportedException)
+        {
+            Mouse.Click(element.GetClickablePoint());
+        }
+    }
+
+    private static void RunPurchaseThroughUi(UIA3Automation automation, AutomationElement mainWindow)
+    {
+        var inventoryButton = RequireDescendant(mainWindow, "InventoryButton");
+        InvokeButton(inventoryButton);
+        var dialog = WaitForWindow(automation, "TIYA POS | کالا و انبار", TimeSpan.FromSeconds(12), mainWindow);
+
+        var supplierCombo = RequireDescendant(dialog, "SupplierCombo").AsComboBox();
+        supplierCombo.Expand();
+        var supplierDeadline = DateTime.UtcNow.AddSeconds(5);
+        while (supplierCombo.Items.Length == 0 && DateTime.UtcNow < supplierDeadline)
+            Thread.Sleep(100);
+        if (supplierCombo.Items.Length == 0)
+            throw new InvalidOperationException("The newly created supplier was not exposed in the purchase supplier list.");
+        supplierCombo.Select(0);
+        supplierCombo.Collapse();
+
+        RequireDescendant(dialog, "SearchBox").AsTextBox().Text = "کالای آزمون فروش Stage61";
+        var grid = RequireDescendant(dialog, "InventoryGrid");
+        var rowDeadline = DateTime.UtcNow.AddSeconds(8);
+        AutomationElement? row = null;
+        while (DateTime.UtcNow < rowDeadline)
+        {
+            row = grid.FindFirstDescendant(cf => cf.ByControlType(ControlType.DataItem));
+            if (row is not null) break;
+            Thread.Sleep(100);
+        }
+        if (row is null)
+            throw new InvalidOperationException("The seeded product was not visible in the manager inventory grid.");
+        row.Patterns.SelectionItem.Pattern.Select();
+
+        RequireDescendant(dialog, "PurchaseQuantity").AsTextBox().Text = "2";
+        RequireDescendant(dialog, "PurchaseUnitCost").AsTextBox().Text = "42500";
+        RequireDescendant(dialog, "SupplierInvoice").AsTextBox().Text = "STAGE61-UIA-PURCHASE-001";
+        InvokeButton(WaitForDescendant(dialog, "افزودن تنوع انتخاب‌شده به رسید", TimeSpan.FromSeconds(5)));
+
+        var draftGrid = RequireDescendant(dialog, "PurchaseDraftGrid");
+        var draftDeadline = DateTime.UtcNow.AddSeconds(5);
+        while (DateTime.UtcNow < draftDeadline &&
+               draftGrid.FindAllDescendants(cf => cf.ByControlType(ControlType.DataItem)).Length == 0)
+            Thread.Sleep(100);
+        if (draftGrid.FindAllDescendants(cf => cf.ByControlType(ControlType.DataItem)).Length != 1)
+            throw new InvalidOperationException("The purchase line was not added exactly once to the WPF receipt draft.");
+
+        InvokeButton(WaitForDescendant(dialog, "ثبت نهایی رسید چندقلمی", TimeSpan.FromSeconds(5)));
+        var statusDeadline = DateTime.UtcNow.AddSeconds(8);
+        var committed = false;
+        while (DateTime.UtcNow < statusDeadline)
+        {
+            var status = RequireDescendant(dialog, "StatusText").Name;
+            if (status.Contains("رسید خرید شماره", StringComparison.Ordinal) &&
+                status.Contains("با 1 قلم ثبت شد", StringComparison.Ordinal))
+            {
+                committed = true;
+                break;
+            }
+            Thread.Sleep(100);
+        }
+        if (!committed)
+            throw new TimeoutException("The manager inventory window did not confirm the purchase receipt commit.");
+        dialog.AsWindow().Close();
+    }
+
+    private static void VerifyUiPurchase(PosDatabase database, long variantId)
+    {
+        using var db = database.OpenConnection();
+        long receiptId;
+        long supplierId;
+        using (var receipt = db.CreateCommand())
+        {
+            receipt.CommandText = """
+                SELECT id,supplier_id,total_toman
+                FROM purchase_receipts
+                WHERE invoice_number='STAGE61-UIA-PURCHASE-001' AND created_by='stage61manager'
+                """;
+            using var reader = receipt.ExecuteReader();
+            if (!reader.Read())
+                throw new InvalidOperationException("The WPF manager purchase did not persist its supplier receipt.");
+            receiptId = reader.GetInt64(0);
+            if (reader.IsDBNull(1))
+                throw new InvalidOperationException("The WPF purchase receipt was not associated with its selected supplier.");
+            supplierId = reader.GetInt64(1);
+            if (reader.GetInt64(2) != 85000 || reader.Read())
+                throw new InvalidOperationException("The WPF purchase receipt total was incorrect or duplicated.");
+        }
+
+        long Scalar(string sql)
+        {
+            using var command = db.CreateCommand();
+            command.CommandText = sql;
+            command.Parameters.AddWithValue("$receipt", receiptId);
+            command.Parameters.AddWithValue("$variant", variantId);
+            command.Parameters.AddWithValue("$supplier", supplierId);
+            return Convert.ToInt64(command.ExecuteScalar());
+        }
+
+        if (Scalar("SELECT COUNT(*) FROM purchase_receipt_lines WHERE receipt_id=$receipt AND variant_id=$variant AND quantity=2 AND unit_cost_toman=42500 AND line_total_toman=85000") != 1)
+            throw new InvalidOperationException("The WPF purchase line did not persist the exact quantity and manager-entered unit cost.");
+        if (Scalar("SELECT stock_quantity FROM variants WHERE id=$variant") != 7)
+            throw new InvalidOperationException("The WPF purchase did not increase the seeded stock from five to seven.");
+        if (Scalar("SELECT purchase_price_toman FROM variants WHERE id=$variant") != 42500)
+            throw new InvalidOperationException("The WPF purchase did not update the manager-only purchase price.");
+        if (Scalar("SELECT COUNT(*) FROM stock_movements WHERE reference_type='purchase' AND reference_id=$receipt AND variant_id=$variant AND movement_type='purchase' AND quantity_delta=2") != 1)
+            throw new InvalidOperationException("The WPF purchase stock movement was not persisted exactly once.");
+        if (Scalar("SELECT COUNT(*) FROM supplier_ledger WHERE supplier_id=$supplier AND receipt_id=$receipt AND entry_type='purchase' AND amount_toman=85000") != 1)
+            throw new InvalidOperationException("The WPF purchase did not create the expected supplier payable ledger entry.");
+        if (Scalar("SELECT COUNT(*) FROM audit_log WHERE action='purchase_received' AND entity_type='purchase_receipt' AND entity_id=$receipt") != 1)
+            throw new InvalidOperationException("The WPF purchase audit event was not persisted exactly once.");
+        Trace("PASS | SQLite verified one manager purchase receipt, exact supplier and line totals, purchase cost, stock increase, supplier ledger, stock movement and audit event.");
+    }
+
+    private static void RunSellerSaleThroughUi(
+        AutomationElement mainWindow,
+        UIA3Automation automation,
+        PosDatabase database,
+        string productName,
+        long amountToman)
+    {
+        var mainEdits = mainWindow.FindAllDescendants(cf => cf.ByControlType(ControlType.Edit));
+        if (mainEdits.Length < 2)
+            throw new InvalidOperationException("Sales search and discount text boxes were not exposed to UI Automation.");
+        mainEdits[0].AsTextBox().Text = productName;
+
+        var addButton = WaitForDescendant(mainWindow, "افزودن", TimeSpan.FromSeconds(10));
+        addButton.AsButton().Invoke();
+
+        var checkoutButton = WaitForDescendant(mainWindow, "تسویه و ثبت فاکتور", TimeSpan.FromSeconds(8));
+        checkoutButton.AsButton().Invoke();
+
+        var paymentWindow = WaitForWindow(automation, "تسویه فاکتور", TimeSpan.FromSeconds(10), mainWindow);
+        var methods = new PaymentMethodService(database).GetActive();
+        var cardTransferIndex = methods.ToList().FindIndex(x => x.MethodId == "card_transfer");
+        if (cardTransferIndex < 0)
+            throw new InvalidOperationException("The seeded card-to-card payment method is unavailable.");
+        var amountBoxes = paymentWindow.FindAllDescendants(cf => cf.ByControlType(ControlType.Edit));
+        if (amountBoxes.Length != methods.Count)
+            throw new InvalidOperationException($"Expected {methods.Count} payment amount inputs, found {amountBoxes.Length}.");
+        foreach (var amountBox in amountBoxes)
+            amountBox.AsTextBox().Text = "0";
+        amountBoxes[cardTransferIndex].AsTextBox().Text =
+            amountToman.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+        var confirmButton = WaitForDescendant(paymentWindow, "تأیید پرداخت و ثبت فاکتور", TimeSpan.FromSeconds(5));
+        confirmButton.AsButton().Invoke();
+
+        var receiptPrompt = WaitForWindow(automation, "چاپ رسید", TimeSpan.FromSeconds(12), mainWindow);
+        var promptButtons = receiptPrompt.FindAllDescendants(cf => cf.ByControlType(ControlType.Button));
+        if (promptButtons.Length < 2)
+            throw new InvalidOperationException("The post-checkout receipt prompt did not expose its Yes/No buttons.");
+        promptButtons[^1].AsButton().Invoke();
+
+        var deadline = DateTime.UtcNow.AddSeconds(8);
+        var committedStatusSeen = false;
+        while (DateTime.UtcNow < deadline)
+        {
+            var visibleText = mainWindow.FindAllDescendants(cf => cf.ByControlType(ControlType.Text))
+                .Select(element => element.Name)
+                .Where(name => !string.IsNullOrWhiteSpace(name));
+            if (visibleText.Any(name => name.Contains("با موفقیت ثبت شد", StringComparison.Ordinal)))
+            {
+                committedStatusSeen = true;
+                break;
+            }
+            Thread.Sleep(100);
+        }
+        if (!committedStatusSeen)
+            throw new TimeoutException("The sales window did not expose the successful invoice-commit status after payment.");
+    }
+
+    private static AutomationElement WaitForDescendant(
+        AutomationElement root,
+        string name,
+        TimeSpan timeout)
+    {
+        var deadline = DateTime.UtcNow + timeout;
+        while (DateTime.UtcNow < deadline)
+        {
+            var element = root.FindFirstDescendant(cf => cf.ByName(name));
+            if (element is not null) return element;
+            Thread.Sleep(100);
+        }
+        throw new TimeoutException("UI Automation could not find the expected control: " + name);
+    }
+
+    private static void VerifyUiSale(PosDatabase database, long variantId, long amountToman)
+    {
+        using var db = database.OpenConnection();
+        long saleId;
+        using (var sale = db.CreateCommand())
+        {
+            sale.CommandText = """
+                SELECT s.id,s.total_toman,s.shift_id
+                FROM sales s
+                JOIN sale_lines l ON l.sale_id=s.id
+                WHERE l.variant_id=$variant AND s.created_by='stage61seller'
+                ORDER BY s.id
+                """;
+            sale.Parameters.AddWithValue("$variant", variantId);
+            using var reader = sale.ExecuteReader();
+            if (!reader.Read())
+                throw new InvalidOperationException("The WPF checkout did not persist a sale for the seeded test variant.");
+            saleId = reader.GetInt64(0);
+            if (reader.GetInt64(1) != amountToman)
+                throw new InvalidOperationException("The persisted invoice total differs from the amount entered in the payment dialog.");
+            if (reader.IsDBNull(2))
+                throw new InvalidOperationException("The persisted sale is not associated with the seller's open shift.");
+            if (reader.Read())
+                throw new InvalidOperationException("The WPF checkout created more than one sale for the test variant.");
+        }
+
+        long Scalar(string sql)
+        {
+            using var command = db.CreateCommand();
+            command.CommandText = sql;
+            command.Parameters.AddWithValue("$sale", saleId);
+            command.Parameters.AddWithValue("$variant", variantId);
+            return Convert.ToInt64(command.ExecuteScalar());
+        }
+
+        if (Scalar("SELECT COUNT(*) FROM sale_payments WHERE sale_id=$sale AND method_id='card_transfer' AND amount_toman=" + amountToman) != 1)
+            throw new InvalidOperationException("The card-to-card payment allocation was not persisted exactly as entered.");
+        if (Scalar("SELECT stock_quantity FROM variants WHERE id=$variant") != 6)
+            throw new InvalidOperationException("After the verified two-unit purchase, the seller checkout did not reduce stock from seven to six.");
+        if (Scalar("SELECT COUNT(*) FROM stock_movements WHERE reference_type='sale' AND reference_id=$sale AND variant_id=$variant AND movement_type='sale' AND quantity_delta=-1") != 1)
+            throw new InvalidOperationException("The sale stock movement was not persisted exactly once.");
+        if (Scalar("SELECT COUNT(*) FROM audit_log WHERE action='sale.created' AND entity_type='sale' AND entity_id=$sale") != 1)
+            throw new InvalidOperationException("The immutable sale-created audit event was not persisted exactly once.");
+        Trace("PASS | SQLite verified one seller invoice, exact card-to-card payment, shift link, stock decrement, stock movement and audit event.");
+    }
+
+    private static long FindUiSaleVariantId(PosDatabase database)
+    {
+        using var db = database.OpenConnection();
+        using var command = db.CreateCommand();
+        command.CommandText = "SELECT id FROM variants WHERE barcode LIKE 'STAGE61-UIA-%' ORDER BY id LIMIT 1";
+        return Convert.ToInt64(command.ExecuteScalar());
+    }
+
+    private static void RunSellerCancellationThroughUi(
+        AutomationElement mainWindow,
+        UIA3Automation automation,
+        PosDatabase database,
+        long variantId,
+        long amountToman)
+    {
+        const string reason = "لغو آزمایشی از رابط فروشنده Stage61";
+        long saleId;
+        string invoice;
+        using (var db = database.OpenConnection())
+        using (var sale = db.CreateCommand())
+        {
+            sale.CommandText = """
+                SELECT s.id,s.invoice_number
+                FROM sales s
+                JOIN sale_lines l ON l.sale_id=s.id
+                WHERE l.variant_id=$variant AND s.created_by='stage61seller' AND s.cancelled_at IS NULL
+                ORDER BY s.id DESC LIMIT 1
+                """;
+            sale.Parameters.AddWithValue("$variant", variantId);
+            using var reader = sale.ExecuteReader();
+            if (!reader.Read())
+                throw new InvalidOperationException("The seller checkout invoice could not be found before cancellation.");
+            saleId = reader.GetInt64(0);
+            invoice = reader.GetString(1);
+        }
+
+        long Scalar(string sql)
+        {
+            using var db = database.OpenConnection();
+            using var command = db.CreateCommand();
+            command.CommandText = sql;
+            command.Parameters.AddWithValue("$sale", saleId);
+            command.Parameters.AddWithValue("$variant", variantId);
+            command.Parameters.AddWithValue("$amount", amountToman);
+            command.Parameters.AddWithValue("$reason", reason);
+            return Convert.ToInt64(command.ExecuteScalar());
+        }
+
+        if (Scalar("SELECT stock_quantity FROM variants WHERE id=$variant") != 6)
+            throw new InvalidOperationException("Stock was not six units immediately before seller cancellation.");
+
+        InvokeButton(RequireDescendant(mainWindow, "CancelInvoiceButton"));
+        var emptyReasonDialog = WaitForWindow(automation, "لغو فاکتور", TimeSpan.FromSeconds(5), mainWindow);
+        var emptyReasonEdits = emptyReasonDialog.FindAllDescendants(cf => cf.ByControlType(ControlType.Edit));
+        if (emptyReasonEdits.Length != 2)
+            throw new InvalidOperationException("The cancellation dialog did not expose exactly the invoice and mandatory-reason inputs.");
+        emptyReasonEdits[0].AsTextBox().Text = invoice;
+        emptyReasonEdits[1].AsTextBox().Text = "";
+        InvokeButton(WaitForDescendant(emptyReasonDialog, "تأیید لغو فاکتور", TimeSpan.FromSeconds(5)));
+
+        var validationMessage = WaitForWindow(automation, "لغو فاکتور ناموفق", TimeSpan.FromSeconds(5), mainWindow);
+        var validationText = validationMessage.FindAllDescendants(cf => cf.ByControlType(ControlType.Text))
+            .Select(x => x.Name).FirstOrDefault(x => x.Contains("شرح دلیل لغو الزامی است", StringComparison.Ordinal));
+        if (validationText is null)
+            throw new InvalidOperationException("The WPF cancellation flow did not explain that a reason is mandatory.");
+        if (Scalar("SELECT COUNT(*) FROM sales WHERE id=$sale AND cancelled_at IS NOT NULL") != 0 ||
+            Scalar("SELECT stock_quantity FROM variants WHERE id=$variant") != 6)
+            throw new InvalidOperationException("Submitting a blank cancellation reason changed the invoice or stock.");
+        Keyboard.Press(FlaUI.Core.WindowsAPI.VirtualKeyShort.ENTER);
+        Thread.Sleep(300);
+
+        InvokeButton(RequireDescendant(mainWindow, "CancelInvoiceButton"));
+        var cancellationDialog = WaitForWindow(automation, "لغو فاکتور", TimeSpan.FromSeconds(5), mainWindow);
+        var edits = cancellationDialog.FindAllDescendants(cf => cf.ByControlType(ControlType.Edit));
+        if (edits.Length != 2)
+            throw new InvalidOperationException("The cancellation dialog did not expose both required inputs on retry.");
+        edits[0].AsTextBox().Text = invoice;
+        edits[1].AsTextBox().Text = reason;
+        InvokeButton(WaitForDescendant(cancellationDialog, "تأیید لغو فاکتور", TimeSpan.FromSeconds(5)));
+
+        var successMessage = WaitForWindow(automation, "لغو فاکتور", TimeSpan.FromSeconds(5), mainWindow);
+        if (successMessage.FindAllDescendants(cf => cf.ByControlType(ControlType.Edit)).Length != 0)
+            throw new InvalidOperationException("The cancellation input dialog remained open instead of showing the completion acknowledgement.");
+        if (Scalar("SELECT COUNT(*) FROM sales WHERE id=$sale AND cancelled_at IS NOT NULL AND cancelled_by='stage61seller' AND cancellation_reason=$reason") != 1)
+            throw new InvalidOperationException("The cancelled invoice, seller identity or mandatory reason was not persisted.");
+        if (Scalar("SELECT stock_quantity FROM variants WHERE id=$variant") != 7)
+            throw new InvalidOperationException("Cancelling the seller invoice did not restore stock from six to seven.");
+        if (Scalar("SELECT COUNT(*) FROM stock_movements WHERE reference_type='sale' AND reference_id=$sale AND variant_id=$variant AND movement_type='sale_cancelled' AND quantity_delta=1") != 1)
+            throw new InvalidOperationException("The cancellation stock movement was not persisted exactly once.");
+        if (Scalar("SELECT COUNT(*) FROM audit_log WHERE action='sale.cancelled' AND entity_type='sale' AND entity_id=$sale AND actor='stage61seller'") != 1)
+            throw new InvalidOperationException("The seller cancellation audit event was not persisted exactly once.");
+        if (Scalar("SELECT COUNT(*) FROM sale_payments WHERE sale_id=$sale AND method_id='card_transfer' AND amount_toman=$amount") != 1)
+            throw new InvalidOperationException("The original card-to-card payment history was unexpectedly changed during cancellation.");
+        if (Scalar("SELECT COUNT(*) FROM pragma_table_info('sale_payments') WHERE name IN ('reference','card_number')") != 0)
+            throw new InvalidOperationException("A card reference or card-number field was found in the payment schema.");
+        Keyboard.Press(FlaUI.Core.WindowsAPI.VirtualKeyShort.ENTER);
+        Thread.Sleep(300);
+        Trace("PASS | Seller cancelled the WPF invoice with a mandatory reason; blank reason had no side effects, stock restored once, original payment retained, and audit verified.");
+    }
+
     private static void OpenAndVerifyManagerDialog(
         UIA3Automation automation,
         AutomationElement mainWindow,
@@ -478,7 +836,7 @@ internal static class Program
     }
 
     private static void Pass(int number, string message) =>
-        Console.WriteLine($"PASS {number}/10 | {message}");
+        Console.WriteLine($"PASS {number} | {message}");
 
     private static void Trace(string message)
     {

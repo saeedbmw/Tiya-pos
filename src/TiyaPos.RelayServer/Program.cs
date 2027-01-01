@@ -1,4 +1,6 @@
 using System.Collections.Concurrent;
+using System.Globalization;
+using Microsoft.AspNetCore.RateLimiting;
 using System.Net;
 using System.Net.WebSockets;
 using System.Security.Cryptography;
@@ -20,7 +22,7 @@ var identityEnabled = string.Equals(Environment.GetEnvironmentVariable("TIYA_CEN
 var identityRpId = Environment.GetEnvironmentVariable("TIYA_WEBAUTHN_RP_ID")?.Trim().ToLowerInvariant() ?? "";
 var identityOrigins = (Environment.GetEnvironmentVariable("TIYA_WEBAUTHN_ORIGINS") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 if (identityEnabled) { if (identityRpId.Length is < 1 or > 253 || Uri.CheckHostName(identityRpId) != UriHostNameType.Dns || identityRpId.EndsWith(".", StringComparison.Ordinal) || identityOrigins.Length == 0) throw new InvalidOperationException("Central identity requires a valid RP ID and HTTPS origins."); foreach (var item in identityOrigins) { if (!Uri.TryCreate(item, UriKind.Absolute, out var u) || u.Scheme != "https" || u.AbsolutePath != "/" || !string.IsNullOrEmpty(u.UserInfo) || !string.IsNullOrEmpty(u.Query) || !string.IsNullOrEmpty(u.Fragment) || !(u.Host.Equals(identityRpId, StringComparison.OrdinalIgnoreCase) || u.Host.EndsWith("." + identityRpId, StringComparison.OrdinalIgnoreCase))) throw new InvalidOperationException("Invalid central WebAuthn origin."); } }
-builder.Services.AddFido2(o => { o.ServerDomain = identityEnabled ? identityRpId : "localhost"; o.ServerName = "TIYA POS Central Identity"; o.Origins = new HashSet<string>(identityEnabled ? identityOrigins : new[] { "https://localhost" }, StringComparer.Ordinal); });
+builder.Services.AddFido2(o => { o.RPID = identityEnabled ? identityRpId : "localhost"; o.RPName = "TIYA POS Central Identity"; o.Origins = new HashSet<string>(identityEnabled ? identityOrigins : new[] { "https://localhost" }, StringComparer.Ordinal); });
 var app = builder.Build();
 
 var credentials = RelayCredentials.Load();
@@ -42,9 +44,8 @@ if (deviceSyncSecret.Length != 32) throw new InvalidOperationException("TIYA_REL
 var passkeySyncSecretText = Environment.GetEnvironmentVariable("TIYA_RELAY_PASSKEY_SYNC_SECRET")?.Trim() ?? "";
 byte[] passkeySyncSecret = Array.Empty<byte>();
 if (identityEnabled) { try { passkeySyncSecret = Convert.FromHexString(passkeySyncSecretText); } catch (FormatException) { throw new InvalidOperationException("TIYA_RELAY_PASSKEY_SYNC_SECRET must be 64 hexadecimal characters."); } if (passkeySyncSecret.Length != 32) throw new InvalidOperationException("TIYA_RELAY_PASSKEY_SYNC_SECRET must be exactly 256 bits."); }
-var managerAgentAllowlist = (Environment.GetEnvironmentVariable("TIYA_MANAGER_RELAY_AGENT_IDS") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Where(SafeId).ToHashSet(StringComparer.Ordinal);
+var managerAgentAllowlist = (Environment.GetEnvironmentVariable("TIYA_MANAGER_RELAY_AGENT_IDS") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Where(RelayProtocol.SafeId).ToHashSet(StringComparer.Ordinal);
 var controlSecrets = LoadAgentSecrets("TIYA_RELAY_CONTROL_SECRETS");
-var powerSecrets = LoadAgentSecrets("TIYA_RELAY_POWER_SECRETS");
 app.Use(async (ctx, next) =>
 {
     ctx.Response.Headers["X-Content-Type-Options"] = "nosniff";
@@ -77,7 +78,7 @@ app.MapPost("/internal/devices/sync", async (HttpContext ctx, DeviceSyncRequest 
     return Results.Ok(new { status = "applied" });
 });
 
-// Stage 46: central Passkey identity; remote power-on is intentionally disabled.
+// Stage 46: central Passkey identity; power commands are not part of the Relay protocol.
 app.MapPost("/internal/passkeys/sync", async (HttpContext ctx, CentralPasskeySyncRequest request, CentralPasskeyStore store) =>
 {
     if (!identityEnabled || request.ManagerId.Length is < 1 or > 64 || request.Username.Length is < 1 or > 120 || request.CredentialId.Length is < 16 or > 2048 || request.PublicKey.Length is < 16 or > 8192 || request.UserHandle.Length is < 1 or > 256 || request.IssuedAt <= 0 || request.Nonce.Length is < 32 or > 64 || !request.Nonce.All(Uri.IsHexDigit)) return Results.BadRequest();
@@ -92,11 +93,11 @@ app.MapPost("/internal/passkeys/sync", async (HttpContext ctx, CentralPasskeySyn
     return applied ? Results.Ok(new { status = "synchronized" }) : Results.Conflict();
 });
 
-app.MapGet("/api/identity/status", () => Results.Ok(new { enabled = identityEnabled, service = "TIYA Central Identity", passkeyAuth = identityEnabled, remotePowerOn = false }));
+app.MapGet("/api/identity/status", () => Results.Ok(new { enabled = identityEnabled, service = "TIYA Central Identity", passkeyAuth = identityEnabled }));
 
 app.MapPost("/api/identity/passkeys/auth/options", async (CentralPasskeyOptionsRequest request, IFido2 fido2, CentralPasskeyStore store, HttpContext ctx) =>
 {
-    if (!identityEnabled || string.IsNullOrWhiteSpace(request.Username) || request.Username.Length > 120 || request.DeviceId <= 0 || !SafeId(request.AgentId) || !managerAgentAllowlist.Contains(request.AgentId)) return Results.BadRequest();
+    if (!identityEnabled || string.IsNullOrWhiteSpace(request.Username) || request.Username.Length > 120 || request.DeviceId <= 0 || !RelayProtocol.SafeId(request.AgentId) || !managerAgentAllowlist.Contains(request.AgentId)) return Results.BadRequest();
     var managerId = await store.ResolveManagerAsync(request.Username.Trim(), ctx.RequestAborted);
     if (managerId is null) return Results.Unauthorized();
     var ids = await store.GetCredentialIdsAsync(managerId, ctx.RequestAborted);
@@ -108,7 +109,7 @@ app.MapPost("/api/identity/passkeys/auth/options", async (CentralPasskeyOptionsR
 
 app.MapPost("/api/identity/passkeys/auth/complete", async (CentralPasskeyCompleteRequest request, IFido2 fido2, CentralPasskeyStore store, DeviceAuthorizationStore devices, HttpContext ctx) =>
 {
-    if (!identityEnabled || request.DeviceId <= 0 || !SafeId(request.AgentId) || !managerAgentAllowlist.Contains(request.AgentId) || string.IsNullOrWhiteSpace(request.ChallengeId) || string.IsNullOrWhiteSpace(request.ManagerId)) return Results.BadRequest();
+    if (!identityEnabled || request.DeviceId <= 0 || !RelayProtocol.SafeId(request.AgentId) || !managerAgentAllowlist.Contains(request.AgentId) || string.IsNullOrWhiteSpace(request.ChallengeId) || string.IsNullOrWhiteSpace(request.ManagerId)) return Results.BadRequest();
     var challenge = await store.ConsumeChallengeAsync(request.ChallengeId, request.ManagerId, request.DeviceId, request.AgentId, ctx.RequestAborted);
     if (challenge is null) return Results.Unauthorized();
     var row = await store.FindCredentialAsync(request.ManagerId, request.Response.RawId, ctx.RequestAborted);
@@ -117,10 +118,10 @@ app.MapPost("/api/identity/passkeys/auth/complete", async (CentralPasskeyComplet
     {
         var owner = (IsUserHandleOwnerOfCredentialIdAsync)((args, ct) => Task.FromResult((args.UserHandle is null || args.UserHandle.Length == 0 || CryptographicOperations.FixedTimeEquals(args.UserHandle, row.UserHandle)) && CryptographicOperations.FixedTimeEquals(args.CredentialId, row.CredentialId)));
         var verified = await fido2.MakeAssertionAsync(new MakeAssertionParams { AssertionResponse = request.Response, OriginalOptions = AssertionOptions.FromJson(challenge), StoredPublicKey = row.PublicKey, StoredSignatureCounter = row.SignCount, IsUserHandleOwnerOfCredentialIdCallback = owner });
-        await store.UpdateCounterAsync(row.CredentialId, verified.Counter, ctx.RequestAborted);
+        await store.UpdateCounterAsync(row.CredentialId, verified.SignCount, ctx.RequestAborted);
         if (!await devices.IsActiveAsync(request.DeviceId.ToString(), request.ManagerId, ctx.RequestAborted)) return Results.Unauthorized();
         await store.WriteAuditAsync(request.ManagerId, "central_passkey.authentication_verified", request.AgentId, ctx.RequestAborted);
-        return Results.Ok(new { authenticated = true, managerId = request.ManagerId, deviceId = request.DeviceId, agentId = request.AgentId, purpose = "identity_verification_only", remotePowerOn = false });
+        return Results.Ok(new { authenticated = true, managerId = request.ManagerId, deviceId = request.DeviceId, agentId = request.AgentId, purpose = "identity_verification_only" });
     }
     catch (Exception ex) when (ex is Fido2VerificationException or ArgumentException or FormatException) { return Results.Unauthorized(); }
 }).RequireRateLimiting("central-login");
@@ -129,7 +130,7 @@ app.MapGet("/health", (RelayRegistry registry) => Results.Ok(new
 {
     status = "online", service = "TIYA Relay Server", protocol = "tiya-relay.v1",
     connectedAgents = registry.AgentCount, activeManagerSessions = registry.ManagerCount,
-    remotePowerOn = false, utc = DateTimeOffset.UtcNow
+    utc = DateTimeOffset.UtcNow
 }));
 
 app.Map("/ws/agent", async (HttpContext ctx, RelayRegistry registry, RelayAudit audit) =>
@@ -137,7 +138,7 @@ app.Map("/ws/agent", async (HttpContext ctx, RelayRegistry registry, RelayAudit 
     if (!ctx.WebSockets.IsWebSocketRequest) { ctx.Response.StatusCode = 400; return; }
     if (!Bearer(ctx, out var token) || !credentials.TryAgent(token, out var expectedAgent))
     { ctx.Response.StatusCode = 401; return; }
-    if (!ctx.WebSocketRequestedProtocols.Contains("tiya-relay.v1")) { ctx.Response.StatusCode = 400; return; }
+    if (!ctx.WebSockets.WebSocketRequestedProtocols.Contains("tiya-relay.v1")) { ctx.Response.StatusCode = 400; return; }
     using var socket = await ctx.WebSockets.AcceptWebSocketAsync("tiya-relay.v1");
     try
     {
@@ -193,13 +194,11 @@ app.Map("/ws/agent", async (HttpContext ctx, RelayRegistry registry, RelayAudit 
 
 // Stage 46: Wake-on-LAN endpoints are retired and always return 404.
 app.Map("/ws/wake/{agentId}", (HttpContext ctx) => { ctx.Response.StatusCode = StatusCodes.Status404NotFound; return Task.CompletedTask; });
-app.Map("/ws/wake-manager/{agentId}", (HttpContext ctx) => { ctx.Response.StatusCode = StatusCodes.Status404NotFound; return Task.CompletedTask; });
-
 app.Map("/ws/manager/{agentId}", async (HttpContext ctx, string agentId, RelayRegistry registry, RelayAudit audit) =>
 {
     if (!ctx.WebSockets.IsWebSocketRequest) { ctx.Response.StatusCode = 400; return; }
-    if (!SafeId(agentId) || !ctx.WebSocketRequestedProtocols.Contains("tiya-relay.v1")) { ctx.Response.StatusCode = 400; return; }
-    var ticketProtocol = ctx.WebSocketRequestedProtocols.FirstOrDefault(x => x.StartsWith("tiya-ticket.", StringComparison.Ordinal));
+    if (!RelayProtocol.SafeId(agentId) || !ctx.WebSockets.WebSocketRequestedProtocols.Contains("tiya-relay.v1")) { ctx.Response.StatusCode = 400; return; }
+    var ticketProtocol = ctx.WebSockets.WebSocketRequestedProtocols.FirstOrDefault(x => x.StartsWith("tiya-ticket.", StringComparison.Ordinal));
     if (ticketProtocol is null || !TryValidateTicket(ticketProtocol[12..], agentId, ticketSecret, out var ticket) ||
         !await deviceStore.IsActiveAsync(ticket.DeviceId, ticket.ManagerId, ctx.RequestAborted) ||
         !await replayStore.TryConsumeAsync(ticket.Nonce, agentId, ticket.ExpiresAt, ctx.RequestAborted))
@@ -208,7 +207,7 @@ app.Map("/ws/manager/{agentId}", async (HttpContext ctx, string agentId, RelayRe
     var agent = registry.Find(agentId);
     if (agent is null) { ctx.Response.StatusCode = 409; return; }
     using var socket = await ctx.WebSockets.AcceptWebSocketAsync("tiya-relay.v1");
-    var manager = new ManagerSession(managerId, socket, ticket.DeviceId);
+    var manager = new ManagerSession(managerId, socket, long.Parse(ticket.DeviceId, CultureInfo.InvariantCulture));
     if (!agent.TryAddManager(manager)) { await CloseQuietly(socket, WebSocketCloseStatus.PolicyViolation, "session_limit"); return; }
     registry.Track(manager);
     bool managerStillAuthorized;
@@ -233,7 +232,7 @@ app.Map("/ws/manager/{agentId}", async (HttpContext ctx, string agentId, RelayRe
                 !TryLong(root, "sentAt", out var sentAt) || Math.Abs(DateTimeOffset.UtcNow.ToUnixTimeSeconds() - sentAt) > 120)
                 throw new InvalidDataException("Invalid manager envelope.");
             lastManagerSeq = seq;
-            var signed = SignManagerCommand(bytes, root, type, agentId, controlSecrets, powerSecrets);
+            var signed = SignManagerCommand(bytes, root, type, agentId, controlSecrets);
             var forwarded = ReEnvelope(signed, agent.NextServerSeq());
             await agent.SendAsync(forwarded, ctx.RequestAborted);
             await audit.WriteAsync("manager.command", agentId, type, "manager=" + SafeLogId(managerId));
@@ -279,7 +278,7 @@ static Dictionary<string, byte[]> LoadAgentSecrets(string variable)
     foreach (var item in (Environment.GetEnvironmentVariable(variable) ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
     {
         var parts = item.Split('=', 2);
-        if (parts.Length != 2 || !SafeId(parts[0])) throw new InvalidOperationException($"Invalid {variable} entry.");
+        if (parts.Length != 2 || !RelayProtocol.SafeId(parts[0])) throw new InvalidOperationException($"Invalid {variable} entry.");
         byte[] secret;
         try { secret = Convert.FromHexString(parts[1]); } catch { throw new InvalidOperationException($"{variable} values must be 64 hex characters."); }
         if (secret.Length != 32 || !result.TryAdd(parts[0], secret)) throw new InvalidOperationException($"Invalid or duplicate {variable} entry.");
@@ -287,7 +286,7 @@ static Dictionary<string, byte[]> LoadAgentSecrets(string variable)
     return result;
 }
 static byte[] SignManagerCommand(byte[] original, JsonElement root, string type, string agentId,
-    Dictionary<string, byte[]> controlSecrets, Dictionary<string, byte[]> powerSecrets)
+    Dictionary<string, byte[]> controlSecrets)
 {
     var node = JsonNode.Parse(original) as JsonObject ?? throw new InvalidDataException("Invalid command JSON.");
     var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
@@ -299,11 +298,6 @@ static byte[] SignManagerCommand(byte[] original, JsonElement root, string type,
     long GetLong(string key)
     {
         if (!TryLong(root, key, out var value)) throw new InvalidDataException("Invalid command field: " + key);
-        return value;
-    }
-    int GetInt(string key)
-    {
-        if (!root.TryGetProperty(key, out var el) || !el.TryGetInt32(out var value)) throw new InvalidDataException("Invalid command field: " + key);
         return value;
     }
     string Sign(byte[] secret, string canonical) => Convert.ToHexString(HMACSHA256.HashData(secret, Encoding.UTF8.GetBytes(canonical)));
@@ -330,19 +324,6 @@ static byte[] SignManagerCommand(byte[] original, JsonElement root, string type,
             node["signature"] = Sign(secret, canonical);
         }
     }
-    else if (type is "power.request" or "power.cancel")
-    {
-        if (!powerSecrets.TryGetValue(agentId, out var secret)) throw new InvalidDataException("Remote power is not configured for this agent.");
-        var requestId = GetRequired("requestId"); var issuedAt = GetLong("issuedAt");
-        if ((issuedAt < now - 30 || issuedAt > now + 30)) throw new InvalidDataException("Stale power command.");
-        if (type == "power.request")
-        {
-            var action = GetRequired("action", 16); var delay = GetInt("delaySeconds");
-            if (action is not ("shutdown" or "restart") || delay is < 60 or > 900) throw new InvalidDataException("Invalid power request.");
-            node["signature"] = Sign(secret, FormattableString.Invariant($"power|{agentId}|{requestId}|{action}|{issuedAt}|{delay}"));
-        }
-        else node["signature"] = Sign(secret, FormattableString.Invariant($"power-cancel|{agentId}|{requestId}|{issuedAt}"));
-    }
     return JsonSerializer.SerializeToUtf8Bytes(node);
 }
 
@@ -368,9 +349,7 @@ static bool TryValidateTicket(string raw, string requestedAgent, byte[] secret, 
     }
     catch { return false; }
 }
-static string Base64UrlEncode(byte[] value) => Convert.ToBase64String(value).TrimEnd('=').Replace('+','-').Replace('/','_');
 static byte[] FromBase64Url(string value) => Convert.FromBase64String(value.Replace('-', '+').Replace('_', '/') + new string('=', (4 - value.Length % 4) % 4));
-sealed record RelayTicketPayload(string ManagerId, string DeviceId, string AgentId, long ExpiresAt, string Nonce);
 
 static byte[] ReEnvelope(byte[] bytes, long seq)
 {
@@ -386,7 +365,6 @@ static bool Bearer(HttpContext ctx, out string token)
     token = value[7..].Trim();
     return token.Length is >= 32 and <= 256 && token.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.');
 }
-static bool SafeId(string value) => value.Length is >= 3 and <= 64 && value.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');
 static string SafeLogId(string value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)))[..12];
 static bool TryString(JsonElement e, string key, out string value) { value = ""; return e.ValueKind == JsonValueKind.Object && e.TryGetProperty(key, out var p) && p.ValueKind == JsonValueKind.String && (value = p.GetString() ?? "").Length <= 128; }
 static string? GetString(JsonElement e, string key) => e.TryGetProperty(key, out var p) && p.ValueKind == JsonValueKind.String ? p.GetString() : null;
@@ -409,6 +387,7 @@ static async Task CloseQuietly(WebSocket socket, WebSocketCloseStatus status, st
     try { if (socket.State == WebSocketState.Open) await socket.CloseAsync(status, reason, CancellationToken.None); } catch { }
 }
 
+sealed record RelayTicketPayload(string ManagerId, string DeviceId, string AgentId, long ExpiresAt, string Nonce);
 record DeviceSyncRequest(string ManagerId, long DeviceId, bool Active, long Revision, long IssuedAt, string Nonce);
 
 sealed class DeviceAuthorizationStore(IWebHostEnvironment env)
@@ -538,7 +517,7 @@ sealed class RelayCredentials
         var result = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var item in (raw ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
-            var parts = item.Split('=', 2); if (parts.Length != 2 || !SafeId(parts[0]) || parts[1].Length < 32 || parts[1].Length > 256 || !parts[1].All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.')) throw new InvalidOperationException("Invalid relay credential entry.");
+            var parts = item.Split('=', 2); if (parts.Length != 2 || !RelayProtocol.SafeId(parts[0]) || parts[1].Length < 32 || parts[1].Length > 256 || !parts[1].All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.')) throw new InvalidOperationException("Invalid relay credential entry.");
             if (!result.TryAdd(parts[0], parts[1])) throw new InvalidOperationException("Duplicate relay identity.");
         }
         return result;
@@ -628,7 +607,8 @@ sealed class RelayAudit(IWebHostEnvironment env)
 static class RelayProtocol
 {
     public static readonly HashSet<string> ManagerMessages = new(StringComparer.Ordinal)
-    { "agent.health.request", "screen.view.start", "screen.view.stop", "screen.capture.request", "control.session.start", "control.input", "control.session.stop", "power.request", "power.cancel" };
+    { "agent.health.request", "screen.view.start", "screen.view.stop", "screen.capture.request", "control.session.start", "control.input", "control.session.stop" };
     public static readonly HashSet<string> AgentMessages = new(StringComparer.Ordinal)
-    { "agent.pong", "agent.health.response", "agent.screen.view.started", "agent.screen.view.stopped", "agent.screen.frame", "agent.control.denied", "agent.control.started", "agent.control.ack", "agent.control.stopped", "agent.power.denied", "agent.power.scheduled", "agent.power.cancelled", "agent.power.cancel.denied", "agent.error" };
+    { "agent.pong", "agent.health.response", "agent.screen.view.started", "agent.screen.view.stopped", "agent.screen.frame", "agent.control.denied", "agent.control.started", "agent.control.ack", "agent.control.stopped", "agent.error" };
+    public static bool SafeId(string value) => value.Length is >= 3 and <= 64 && value.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');
 }

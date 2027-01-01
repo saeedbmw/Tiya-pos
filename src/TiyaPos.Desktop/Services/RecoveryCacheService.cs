@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
 
@@ -39,7 +40,7 @@ public sealed class RecoveryCacheService(PosDatabase database)
         cmd.CommandText = "SELECT cache_key,operation_type,payload_json,updated_at FROM recovery_cache WHERE cache_key=$k";
         cmd.Parameters.AddWithValue("$k", cacheKey); using var r = cmd.ExecuteReader();
         if (!r.Read()) return null;
-        DateTime.TryParse(r.GetString(3), out var updated);
+        DateTime.TryParse(r.GetString(3), CultureInfo.InvariantCulture, DateTimeStyles.None, out var updated);
         return new RecoverySnapshot(r.GetString(0), r.GetString(1), r.GetString(2), updated);
     }
 
@@ -50,7 +51,7 @@ public sealed class RecoveryCacheService(PosDatabase database)
         using var db = database.OpenConnection(); using var cmd = db.CreateCommand();
         cmd.CommandText = "SELECT cache_key,operation_type,payload_json,updated_at FROM recovery_cache ORDER BY updated_at DESC";
         using var r = cmd.ExecuteReader(); var items = new List<RecoverySnapshot>();
-        while (r.Read()) { DateTime.TryParse(r.GetString(3), out var updated); items.Add(new(r.GetString(0),r.GetString(1),r.GetString(2),updated)); }
+        while (r.Read()) { DateTime.TryParse(r.GetString(3), CultureInfo.InvariantCulture, DateTimeStyles.None, out var updated); items.Add(new(r.GetString(0),r.GetString(1),r.GetString(2),updated)); }
         return items;
     }
 

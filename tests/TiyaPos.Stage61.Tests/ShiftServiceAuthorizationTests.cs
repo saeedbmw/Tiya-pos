@@ -153,6 +153,32 @@ public sealed class ShiftServiceAuthorizationTests
     }
 
     [Fact]
+    public void Cash_out_cannot_exceed_available_cash_and_rejected_attempt_writes_nothing()
+    {
+        WithDatabase(database =>
+        {
+            var seller = SeedUser(database, "shift-cash-limit-seller", "seller");
+            var service = new ShiftService(database);
+            var shiftId = service.OpenShift(seller, 50000);
+
+            Assert.Throws<InvalidOperationException>(() =>
+                service.AddCashMovement(seller, shiftId, "cash_out", 50001, "برداشت بیش از موجودی"));
+
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM shift_cash_movements WHERE shift_id=" + shiftId + ";"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='shift.cash_movement' AND entity_id='" + shiftId + "';"));
+
+            service.AddCashMovement(seller, shiftId, "cash_out", 50000, "برداشت تمام موجودی");
+            Assert.Throws<InvalidOperationException>(() =>
+                service.AddCashMovement(seller, shiftId, "cash_out", 1, "برداشت پس از اتمام موجودی"));
+
+            var snapshot = Assert.IsType<ShiftSnapshot>(service.GetSnapshot(shiftId, seller));
+            Assert.Equal(0L, snapshot.ExpectedCash);
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM shift_cash_movements WHERE shift_id=" + shiftId + ";"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='shift.cash_movement' AND entity_id='" + shiftId + "';"));
+        });
+    }
+
+    [Fact]
     public void CloseShift_calculates_expected_cash_from_active_cash_sales_and_cash_movements_only()
     {
         WithDatabase(database =>

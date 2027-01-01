@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.Data.Sqlite;
 
 namespace TiyaPos.Services;
@@ -45,7 +46,9 @@ public sealed class CustomerService(PosDatabase database)
     public long Save(string mobile, string fullName, string? note = null)
     {
         mobile = NormalizeMobile(mobile);
-        if (mobile.Length < 10 || mobile.Length > 13 || mobile.Any(c => !char.IsDigit(c) && c != '+')) throw new InvalidOperationException("شماره موبایل معتبر نیست.");
+        if (mobile.Length < 10 || mobile.Length > 13 ||
+            (mobile.StartsWith('+') ? mobile.Skip(1).Any(c => c is < '0' or > '9') : mobile.Any(c => c is < '0' or > '9')))
+            throw new InvalidOperationException("شماره موبایل معتبر نیست.");
         if (string.IsNullOrWhiteSpace(fullName)) throw new InvalidOperationException("نام مشتری را وارد کنید.");
         using var db = database.OpenConnection(); using var cmd = db.CreateCommand();
         cmd.CommandText = "INSERT INTO customers(mobile,full_name,note) VALUES($m,$n,$note) ON CONFLICT(mobile) DO UPDATE SET full_name=excluded.full_name,note=excluded.note RETURNING id";
@@ -126,7 +129,7 @@ public sealed class CustomerService(PosDatabase database)
             """;
         cmd.Parameters.AddWithValue("$id", customerId); cmd.Parameters.AddWithValue("$limit", Math.Clamp(limit, 1, 2000));
         using var r = cmd.ExecuteReader(); var rows = new List<CustomerLedgerEntry>();
-        while (r.Read()) rows.Add(new(r.GetInt64(0), r.GetString(1), r.GetInt64(2), r.IsDBNull(3) ? null : r.GetString(3), DateTime.TryParse(r.GetString(4), out var dt) ? dt : DateTime.MinValue, r.IsDBNull(5) ? null : r.GetString(5)));
+        while (r.Read()) rows.Add(new(r.GetInt64(0), r.GetString(1), r.GetInt64(2), r.IsDBNull(3) ? null : r.GetString(3), DateTime.TryParse(r.GetString(4), CultureInfo.InvariantCulture, DateTimeStyles.None, out var dt) ? dt : DateTime.MinValue, r.IsDBNull(5) ? null : r.GetString(5)));
         return rows;
     }
 
@@ -154,5 +157,34 @@ public sealed class CustomerService(PosDatabase database)
         cmd.Parameters.AddWithValue("$actor", actor); cmd.Parameters.AddWithValue("$action", action); cmd.Parameters.AddWithValue("$id", customerId.ToString()); cmd.Parameters.AddWithValue("$details", System.Text.Json.JsonSerializer.Serialize(details)); cmd.ExecuteNonQuery();
     }
 
-    public static string NormalizeMobile(string mobile) => new string(mobile.Trim().Where(c => char.IsDigit(c) || c == '+').ToArray());
+    public static string NormalizeMobile(string mobile)
+    {
+        if (string.IsNullOrWhiteSpace(mobile)) return string.Empty;
+        var normalized = new System.Text.StringBuilder(mobile.Length);
+        foreach (var source in mobile.Trim())
+        {
+            var digit = source switch
+            {
+                >= '\u06F0' and <= '\u06F9' => (char)('0' + source - '\u06F0'),
+                >= '\u0660' and <= '\u0669' => (char)('0' + source - '\u0660'),
+                _ => source
+            };
+            if (digit is >= '0' and <= '9')
+            {
+                normalized.Append(digit);
+                continue;
+            }
+            if (digit == '+' && normalized.Length == 0)
+            {
+                normalized.Append(digit);
+                continue;
+            }
+            if (char.IsWhiteSpace(digit) || digit is '-' or '(' or ')')
+                continue;
+
+            // Do not silently strip letters or unexpected punctuation into a valid number.
+            return string.Empty;
+        }
+        return normalized.ToString();
+    }
 }
