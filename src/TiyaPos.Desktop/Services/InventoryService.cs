@@ -14,7 +14,22 @@ public sealed record PurchaseLineInput(long VariantId, int Quantity, long UnitCo
 public sealed record StockMovementRow(
     long Id, long VariantId, string ProductName, string Barcode, string? Size, string? Color,
     string MovementType, int QuantityDelta, string? ReferenceType, long? ReferenceId,
-    string? Note, string CreatedAt, string CreatedBy);
+    string? Note, string CreatedAt, string CreatedBy)
+{
+    public string MovementTypeLabel => MovementType switch
+    {
+        "opening" => "موجودی افتتاحیه",
+        "purchase" => "ورود خرید",
+        "sale" => "فروش",
+        "sale_cancelled" => "لغو فاکتور",
+        "adjustment" => "اصلاح موجودی",
+        "stocktake" => "انبارگردانی",
+        "defective_out" => "انتقال به معیوب",
+        _ => MovementType
+    };
+    public string QuantityDisplay => QuantityDelta > 0 ? $"+{QuantityDelta:N0}" : QuantityDelta.ToString("N0");
+    public string ReferenceLabel => ReferenceId is null ? (ReferenceType ?? "-") : $"{ReferenceType ?? "سند"} #{ReferenceId.Value}";
+}
 
 public sealed class InventoryService(PosDatabase database, UserSession actor)
 {
