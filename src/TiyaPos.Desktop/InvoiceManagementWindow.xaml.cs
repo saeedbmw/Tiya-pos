@@ -1,5 +1,7 @@
 using System.Collections.ObjectModel;
 using System.Globalization;
+using System.IO;
+using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -226,7 +228,149 @@ public partial class InvoiceManagementWindow : Window
             grid.Columns.Add(new DataGridTextColumn { Header = "تعداد", Binding = new System.Windows.Data.Binding("Quantity"), Width = 75 });
             grid.Columns.Add(new DataGridTextColumn { Header = "قیمت واحد", Binding = new System.Windows.Data.Binding("UnitPriceToman"), Width = 120 });
             grid.Columns.Add(new DataGridTextColumn { Header = "جمع", Binding = new System.Windows.Data.Binding("LineTotalToman"), Width = 120 });
-            root.Children.Add(grid); dialog.Content = root; dialog.ShowDialog();
+            root.Children.Add(grid);
+            var printableInvoice = new Border { Background = System.Windows.Media.Brushes.White, Child = root };
+            var actions = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                HorizontalAlignment = HorizontalAlignment.Left,
+                FlowDirection = FlowDirection.LeftToRight,
+                Margin = new Thickness(22, 0, 22, 18)
+            };
+            var saveButton = new Button
+            {
+                Content = "ذخیره فاکتور",
+                MinWidth = 125,
+                Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(248, 245, 247)),
+                Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(150, 54, 93)),
+                Margin = new Thickness(0, 0, 8, 0)
+            };
+            saveButton.Click += (_, _) =>
+            {
+                var safeInvoiceNumber = string.Concat(invoice.InvoiceNumber.Select(ch =>
+                    Path.GetInvalidFileNameChars().Contains(ch) ? '_' : ch));
+                var saveDialog = new Microsoft.Win32.SaveFileDialog
+                {
+                    Title = "ذخیره فاکتور",
+                    Filter = "فاکتور قابل چاپ (HTML)|*.html",
+                    DefaultExt = ".html",
+                    AddExtension = true,
+                    FileName = $"Invoice-{safeInvoiceNumber}.html"
+                };
+                if (saveDialog.ShowDialog(dialog) != true) return;
+                try
+                {
+                    var html = InvoiceDocumentExportService.BuildHtml(receipt, invoice.CreatedAtDisplay,
+                        invoice.CreatedBy, invoice.IsCancelled, invoice.CancellationReason);
+                    File.WriteAllText(saveDialog.FileName, html, new UTF8Encoding(true));
+                    MessageBox.Show(dialog, "فاکتور با موفقیت ذخیره شد.", "ذخیره فاکتور",
+                        MessageBoxButton.OK, MessageBoxImage.Information,
+                        MessageBoxResult.OK, MessageBoxOptions.RightAlign | MessageBoxOptions.RtlReading);
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show(dialog, ex.Message, "خطا در ذخیره فاکتور",
+                        MessageBoxButton.OK, MessageBoxImage.Warning,
+                        MessageBoxResult.OK, MessageBoxOptions.RightAlign | MessageBoxOptions.RtlReading);
+                }
+            };
+            var printInvoiceButton = new Button
+            {
+                Content = "چاپ فاکتور",
+                MinWidth = 115,
+                Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(150, 54, 93)),
+                Foreground = System.Windows.Media.Brushes.White
+            };
+            printInvoiceButton.Click += (_, _) =>
+            {
+                try
+                {
+                    var printerChoice = new Window
+                    {
+                        Title = "انتخاب چاپگر فاکتور",
+                        Owner = dialog,
+                        Width = 430,
+                        Height = 190,
+                        ResizeMode = ResizeMode.NoResize,
+                        WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                        Background = System.Windows.Media.Brushes.White,
+                        FlowDirection = FlowDirection.LeftToRight,
+                        FontFamily = FontFamily
+                    };
+                    var choicePanel = new StackPanel
+                    {
+                        Margin = new Thickness(18),
+                        FlowDirection = FlowDirection.RightToLeft
+                    };
+                    choicePanel.Children.Add(new TextBlock
+                    {
+                        Text = "فاکتور با کدام چاپگر چاپ شود؟",
+                        FontSize = 15,
+                        FontWeight = FontWeights.SemiBold,
+                        TextAlignment = TextAlignment.Center,
+                        Margin = new Thickness(0, 0, 0, 18)
+                    });
+                    var choiceButtons = new StackPanel
+                    {
+                        Orientation = Orientation.Horizontal,
+                        HorizontalAlignment = HorizontalAlignment.Center
+                    };
+                    var thermalButton = new Button
+                    {
+                        Content = "چاپگر حرارتی",
+                        MinWidth = 135,
+                        MinHeight = 38,
+                        Margin = new Thickness(5)
+                    };
+                    thermalButton.Click += (_, _) => printerChoice.DialogResult = true;
+                    var standardButton = new Button
+                    {
+                        Content = "چاپگر دوم",
+                        MinWidth = 135,
+                        MinHeight = 38,
+                        Margin = new Thickness(5)
+                    };
+                    standardButton.Click += (_, _) => printerChoice.DialogResult = false;
+                    choiceButtons.Children.Add(thermalButton);
+                    choiceButtons.Children.Add(standardButton);
+                    choicePanel.Children.Add(choiceButtons);
+                    printerChoice.Content = choicePanel;
+
+                    var selectedPrinter = printerChoice.ShowDialog();
+                    if (selectedPrinter is null) return;
+
+                    if (selectedPrinter.Value)
+                    {
+                        _receipts.PrintReceipt(invoice.InvoiceNumber, App.CurrentUser.Username);
+                        MessageBox.Show(dialog, "فاکتور برای چاپگر حرارتی ارسال شد.", "چاپ فاکتور",
+                            MessageBoxButton.OK, MessageBoxImage.Information,
+                            MessageBoxResult.OK, MessageBoxOptions.RightAlign | MessageBoxOptions.RtlReading);
+                    }
+                    else
+                    {
+                        var printDialog = new PrintDialog();
+                        if (printDialog.ShowDialog() == true)
+                            printDialog.PrintVisual(printableInvoice, $"فاکتور {invoice.InvoiceNumberDisplay}");
+                    }
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show(dialog, ex.Message, "خطا در چاپ فاکتور",
+                        MessageBoxButton.OK, MessageBoxImage.Warning,
+                        MessageBoxResult.OK, MessageBoxOptions.RightAlign | MessageBoxOptions.RtlReading);
+                }
+            };
+            var closeButton = new Button { Content = "بستن", MinWidth = 90, Margin = new Thickness(8, 0, 0, 0) };
+            closeButton.Click += (_, _) => dialog.Close();
+            actions.Children.Add(saveButton);
+            actions.Children.Add(printInvoiceButton);
+            actions.Children.Add(closeButton);
+            var previewLayout = new DockPanel();
+            DockPanel.SetDock(actions, Dock.Bottom);
+            previewLayout.Children.Add(actions);
+            previewLayout.Children.Add(printableInvoice);
+            dialog.Content = previewLayout;
+            dialog.ShowDialog();
         }
         catch (Exception ex)
         {
