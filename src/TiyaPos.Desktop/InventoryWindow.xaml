@@ -35,6 +35,23 @@
      <Button Content="انتقال از سالم به معیوب" Click="MoveDefective_Click" Margin="0,5,0,3"/>
      <Button Content="خروج قطعی کالای معیوب" Click="DisposeDefective_Click"/>
     </StackPanel></Border>
+    <Border Background="White" CornerRadius="14" Padding="14" BorderBrush="{StaticResource Line}" BorderThickness="1" Margin="0,0,0,12">
+     <StackPanel>
+      <TextBlock Text="کاردکس و گردش تنوع انتخاب‌شده" FontSize="17" FontWeight="SemiBold" Margin="0,0,0,6"/>
+      <TextBlock x:Name="CardexVariantText" Text="برای مشاهده گردش، یک تنوع از فهرست انتخاب کنید." Foreground="{StaticResource Muted}" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,8"/>
+      <DataGrid x:Name="CardexGrid" AutoGenerateColumns="False" IsReadOnly="True" Height="245" CanUserAddRows="False" HeadersVisibility="Column" GridLinesVisibility="Horizontal" RowHeight="32">
+       <DataGrid.Columns>
+        <DataGridTextColumn Header="تاریخ" Binding="{Binding CreatedAt}" Width="125"/>
+        <DataGridTextColumn Header="عملیات" Binding="{Binding MovementTypeLabel}" Width="105"/>
+        <DataGridTextColumn Header="تغییر" Binding="{Binding QuantityDisplay}" Width="60"/>
+        <DataGridTextColumn Header="سند" Binding="{Binding ReferenceLabel}" Width="90"/>
+        <DataGridTextColumn Header="ثبت‌کننده" Binding="{Binding CreatedBy}" Width="95"/>
+        <DataGridTextColumn Header="شرح" Binding="{Binding Note}" Width="*"/>
+       </DataGrid.Columns>
+      </DataGrid>
+      <Button Content="به‌روزرسانی کاردکس" Click="RefreshCardex_Click" Margin="0,7,0,0"/>
+     </StackPanel>
+    </Border>
    </StackPanel></ScrollViewer>
   </Grid>
   <TextBlock x:Name="StatusText" Grid.Row="2" Foreground="{StaticResource Muted}" Margin="2,12,2,0" Text="آماده"/>
