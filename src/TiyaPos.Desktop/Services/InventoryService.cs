@@ -3,7 +3,7 @@ using System.Globalization;
 
 namespace TiyaPos.Services;
 
-public sealed record InventoryRow(long VariantId, long ProductId, string ProductName, string Barcode,
+public sealed record InventoryRow(long VariantId, long ProductId, string ProductName, string? Category, string Barcode,
     string? Size, string? Color, long SalePrice, long? PurchasePrice, int Stock, int MinimumStock, int DefectiveStock,
     bool IsActive = true)
 {
@@ -52,7 +52,7 @@ public sealed class InventoryService(PosDatabase database, UserSession actor)
     {
         using var db = _database.OpenConnection(); using var tx = db.BeginTransaction(); RequireManager(db, tx); using var cmd = db.CreateCommand(); cmd.Transaction = tx;
         cmd.CommandText = """
-        SELECT v.id,p.id,p.name,v.barcode,v.size,v.color,v.sale_price_toman,v.purchase_price_toman,v.stock_quantity,v.min_stock_quantity,v.defective_quantity,v.is_active
+        SELECT v.id,p.id,p.name,p.category,v.barcode,v.size,v.color,v.sale_price_toman,v.purchase_price_toman,v.stock_quantity,v.min_stock_quantity,v.defective_quantity,v.is_active
         FROM variants v JOIN products p ON p.id=v.product_id
         WHERE ($includeInactive=1 OR (p.is_active=1 AND v.is_active=1))
           AND ($q='' OR p.name LIKE $like OR v.barcode LIKE $like OR COALESCE(v.size,'') LIKE $like OR COALESCE(v.color,'') LIKE $like)
@@ -61,7 +61,7 @@ public sealed class InventoryService(PosDatabase database, UserSession actor)
         cmd.Parameters.AddWithValue("$q", query.Trim()); cmd.Parameters.AddWithValue("$like", $"%{query.Trim()}%");
         cmd.Parameters.AddWithValue("$includeInactive", includeInactive ? 1 : 0);
         using var r=cmd.ExecuteReader(); var rows=new List<InventoryRow>();
-        while(r.Read()) rows.Add(new(r.GetInt64(0),r.GetInt64(1),r.GetString(2),r.GetString(3),r.IsDBNull(4)?null:r.GetString(4),r.IsDBNull(5)?null:r.GetString(5),r.GetInt64(6),r.IsDBNull(7)?null:r.GetInt64(7),r.GetInt32(8),r.GetInt32(9),r.GetInt32(10),r.GetInt32(11)==1));
+        while(r.Read()) rows.Add(new(r.GetInt64(0),r.GetInt64(1),r.GetString(2),r.IsDBNull(3)?null:r.GetString(3),r.GetString(4),r.IsDBNull(5)?null:r.GetString(5),r.IsDBNull(6)?null:r.GetString(6),r.GetInt64(7),r.IsDBNull(8)?null:r.GetInt64(8),r.GetInt32(9),r.GetInt32(10),r.GetInt32(11),r.GetInt32(12)==1));
         return rows;
     }
 
