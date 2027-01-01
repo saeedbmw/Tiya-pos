@@ -185,6 +185,7 @@ public sealed class InventoryAdjustmentTests
     {
         using var db = database.OpenConnection();
         using var cmd = db.CreateCommand();
+        cmd.CommandText = sql;
         return Convert.ToInt64(cmd.ExecuteScalar());
     }
 
