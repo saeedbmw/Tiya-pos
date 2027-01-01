@@ -23,24 +23,26 @@ public partial class InventoryWindow : Window
     private string _stocktakeOperationKey=Guid.NewGuid().ToString("N");
     private string _adjustmentOperationKey=Guid.NewGuid().ToString("N");
     private string _supplierPaymentOperationKey=Guid.NewGuid().ToString("N");
-    private sealed record InventoryDraft(string? ProductName,string? Category,string? Barcode,string? Size,string? Color,string? SalePrice,string? PurchasePrice,string? OpeningStock,string? MinimumStock,long? SelectedVariantId,string? SupplierName,string? SupplierMobile,string? SupplierNote,long? SupplierId,string? SupplierInvoice,string? PurchaseQuantity,string? PurchaseUnitCost,PurchaseDraftRow[] PurchaseLines,string? AdjustmentDelta,string? AdjustmentReason,string? CountedQuantity,string? StocktakeNote,string? DefectiveQuantity,string? DefectiveReason,string? SupplierPaymentAmount,string? SupplierCashPercent,string? SupplierPaymentMethod,string? SupplierPaymentReference,string? SupplierCheckDueDate,string? SupplierCheckImagePath,string PurchaseOperationKey,string StocktakeOperationKey,string SupplierPaymentOperationKey,string AdjustmentOperationKey);
+    private sealed record InventoryDraft(string? ProductName,string? Category,string? Barcode,string? Size,string? Color,string? SalePrice,string? PurchasePrice,string? OpeningStock,string? MinimumStock,long? SelectedVariantId,string? SupplierName,string? SupplierMobile,string? SupplierNote,long? SupplierId,string? SupplierInvoice,string? PurchaseQuantity,string? PurchaseUnitCost,PurchaseDraftRow[] PurchaseLines,string? AdjustmentDelta,string? AdjustmentReason,int AdjustmentDirectionIndex,int AdjustmentCategoryIndex,string? CountedQuantity,string? StocktakeNote,string? DefectiveQuantity,string? DefectiveReason,string? SupplierPaymentAmount,string? SupplierCashPercent,string? SupplierPaymentMethod,string? SupplierPaymentReference,string? SupplierCheckDueDate,string? SupplierCheckImagePath,string PurchaseOperationKey,string StocktakeOperationKey,string SupplierPaymentOperationKey,string AdjustmentOperationKey);
     public InventoryWindow(PosDatabase database)
     {
         InitializeComponent(); _service=new InventoryService(database,App.CurrentUser); _recovery=new RecoveryCacheService(database); _recoveryKey=$"inventory-draft-user-{App.CurrentUser.UserId}"; PurchaseDraftGrid.ItemsSource=_purchaseLines; LoadSuppliers(); RefreshRows();
         foreach(var box in new[]{ProductName,Category,Barcode,Size,Color,SalePrice,PurchasePrice,OpeningStock,MinimumStock,SupplierName,SupplierMobile,SupplierNote,PurchaseQuantity,PurchaseUnitCost,SupplierInvoice,AdjustmentDelta,AdjustmentReason,CountedQuantity,StocktakeNote,DefectiveQuantity,DefectiveReason,SupplierPaymentAmount,SupplierCashPercent,SupplierPaymentReference,SupplierCheckDueDate,SupplierCheckImagePath}) box.TextChanged += DraftField_Changed;
         _purchaseLines.CollectionChanged += (_,_) => SaveRecovery();
         SupplierCombo.SelectionChanged += (_,_)=>SaveRecovery();
+        AdjustmentDirection.SelectionChanged += (_,_)=>SaveRecovery();
+        AdjustmentReasonCategory.SelectionChanged += (_,_)=>SaveRecovery();
         _recoveryTimer=new DispatcherTimer { Interval=_recovery.CheckpointInterval }; _recoveryTimer.Tick += (_,_)=>SaveRecovery(); _recoveryTimer.Start();
         RestoreRecovery();
         Closed += (_,_)=>{SaveRecovery();_recoveryTimer.Stop();};
     }
     private void DraftField_Changed(object sender,TextChangedEventArgs e){if(IsLoaded && !_restoring) SaveRecovery();}
-    private InventoryDraft CaptureDraft() => new(ProductName.Text,Category.Text,Barcode.Text,Size.Text,Color.Text,SalePrice.Text,PurchasePrice.Text,OpeningStock.Text,MinimumStock.Text,_selected?.VariantId,SupplierName.Text,SupplierMobile.Text,SupplierNote.Text,SupplierCombo.SelectedValue is long sid?sid:null,SupplierInvoice.Text,PurchaseQuantity.Text,PurchaseUnitCost.Text,_purchaseLines.ToArray(),AdjustmentDelta.Text,AdjustmentReason.Text,CountedQuantity.Text,StocktakeNote.Text,DefectiveQuantity.Text,DefectiveReason.Text,SupplierPaymentAmount.Text,SupplierCashPercent.Text,null,SupplierPaymentReference.Text,SupplierCheckDueDate.Text,SupplierCheckImagePath.Text,_purchaseOperationKey,_stocktakeOperationKey,_supplierPaymentOperationKey,_adjustmentOperationKey);
+    private InventoryDraft CaptureDraft() => new(ProductName.Text,Category.Text,Barcode.Text,Size.Text,Color.Text,SalePrice.Text,PurchasePrice.Text,OpeningStock.Text,MinimumStock.Text,_selected?.VariantId,SupplierName.Text,SupplierMobile.Text,SupplierNote.Text,SupplierCombo.SelectedValue is long sid?sid:null,SupplierInvoice.Text,PurchaseQuantity.Text,PurchaseUnitCost.Text,_purchaseLines.ToArray(),AdjustmentDelta.Text,AdjustmentReason.Text,AdjustmentDirection.SelectedIndex,AdjustmentReasonCategory.SelectedIndex,CountedQuantity.Text,StocktakeNote.Text,DefectiveQuantity.Text,DefectiveReason.Text,SupplierPaymentAmount.Text,SupplierCashPercent.Text,null,SupplierPaymentReference.Text,SupplierCheckDueDate.Text,SupplierCheckImagePath.Text,_purchaseOperationKey,_stocktakeOperationKey,_supplierPaymentOperationKey,_adjustmentOperationKey);
     private void SaveRecovery(){if(_restoring || !IsLoaded)return; try{var draft=CaptureDraft();var hasData=_purchaseLines.Count>0 || new[]{draft.ProductName,draft.Category,draft.Barcode,draft.Size,draft.Color,draft.SalePrice,draft.PurchasePrice,draft.SupplierName,draft.SupplierMobile,draft.SupplierNote,draft.SupplierInvoice,draft.PurchaseUnitCost,draft.AdjustmentDelta,draft.AdjustmentReason,draft.CountedQuantity,draft.StocktakeNote,draft.DefectiveQuantity,draft.DefectiveReason,draft.SupplierPaymentAmount,draft.SupplierCashPercent,draft.SupplierPaymentReference,draft.SupplierCheckDueDate,draft.SupplierCheckImagePath}.Any(x=>!string.IsNullOrWhiteSpace(x));if(hasData)_recovery.Save(_recoveryKey,"inventory-workflow",draft);else _recovery.Clear(_recoveryKey);}catch(Exception ex){StatusText.Text="ذخیره موقت انجام نشد: "+ex.Message;}}
     private void RestoreRecovery(){var snapshot=_recovery.Get(_recoveryKey);if(snapshot is null)return;var draft=_recovery.Deserialize<InventoryDraft>(snapshot);if(draft is null)return;var answer=MessageBox.Show($"اطلاعات نیمه‌تمام انبار از {snapshot.UpdatedAt.ToLocalTime():yyyy/MM/dd HH:mm} پیدا شد. بازیابی شود؟","بازیابی عملیات انبار",MessageBoxButton.YesNo,MessageBoxImage.Question);if(answer!=MessageBoxResult.Yes){_recovery.Clear(_recoveryKey);return;} _restoring=true;try{
         if(draft.SelectedVariantId is long selectedId){var index=_service.Search("").ToList().FindIndex(x=>x.VariantId==selectedId);if(index>=0)InventoryGrid.SelectedIndex=index;} ProductName.Text=draft.ProductName??"";Category.Text=draft.Category??"";Barcode.Text=draft.Barcode??"";Size.Text=draft.Size??"";Color.Text=draft.Color??"";SalePrice.Text=draft.SalePrice??"";PurchasePrice.Text=draft.PurchasePrice??"";OpeningStock.Text=draft.OpeningStock??"0";MinimumStock.Text=draft.MinimumStock??"0";SupplierName.Text=draft.SupplierName??"";SupplierMobile.Text=draft.SupplierMobile??"";SupplierNote.Text=draft.SupplierNote??"";
         SupplierInvoice.Text=draft.SupplierInvoice??"";PurchaseQuantity.Text=draft.PurchaseQuantity??"1";PurchaseUnitCost.Text=draft.PurchaseUnitCost??"";_purchaseLines.Clear();foreach(var line in draft.PurchaseLines??[])_purchaseLines.Add(line);if(draft.SupplierId is long supplierId)SupplierCombo.SelectedValue=supplierId;
-        AdjustmentDelta.Text=draft.AdjustmentDelta??"";AdjustmentReason.Text=draft.AdjustmentReason??"";CountedQuantity.Text=draft.CountedQuantity??"";StocktakeNote.Text=draft.StocktakeNote??"";DefectiveQuantity.Text=draft.DefectiveQuantity??"";DefectiveReason.Text=draft.DefectiveReason??"";SupplierPaymentAmount.Text=draft.SupplierPaymentAmount??"";SupplierCashPercent.Text=draft.SupplierCashPercent??"90";SupplierPaymentReference.Text=draft.SupplierPaymentReference??"";SupplierCheckDueDate.Text=draft.SupplierCheckDueDate??"";SupplierCheckImagePath.Text=draft.SupplierCheckImagePath??"";_purchaseOperationKey=string.IsNullOrWhiteSpace(draft.PurchaseOperationKey)?Guid.NewGuid().ToString("N"):draft.PurchaseOperationKey;_stocktakeOperationKey=string.IsNullOrWhiteSpace(draft.StocktakeOperationKey)?Guid.NewGuid().ToString("N"):draft.StocktakeOperationKey;_supplierPaymentOperationKey=string.IsNullOrWhiteSpace(draft.SupplierPaymentOperationKey)?Guid.NewGuid().ToString("N"):draft.SupplierPaymentOperationKey;_adjustmentOperationKey=string.IsNullOrWhiteSpace(draft.AdjustmentOperationKey)?Guid.NewGuid().ToString("N"):draft.AdjustmentOperationKey;
+        AdjustmentDelta.Text=draft.AdjustmentDelta??"";AdjustmentReason.Text=draft.AdjustmentReason??"";AdjustmentDirection.SelectedIndex=draft.AdjustmentDirectionIndex is >=0 and <=1?draft.AdjustmentDirectionIndex:0;AdjustmentReasonCategory.SelectedIndex=draft.AdjustmentCategoryIndex is >=0 and <=5?draft.AdjustmentCategoryIndex:0;CountedQuantity.Text=draft.CountedQuantity??"";StocktakeNote.Text=draft.StocktakeNote??"";DefectiveQuantity.Text=draft.DefectiveQuantity??"";DefectiveReason.Text=draft.DefectiveReason??"";SupplierPaymentAmount.Text=draft.SupplierPaymentAmount??"";SupplierCashPercent.Text=draft.SupplierCashPercent??"90";SupplierPaymentReference.Text=draft.SupplierPaymentReference??"";SupplierCheckDueDate.Text=draft.SupplierCheckDueDate??"";SupplierCheckImagePath.Text=draft.SupplierCheckImagePath??"";_purchaseOperationKey=string.IsNullOrWhiteSpace(draft.PurchaseOperationKey)?Guid.NewGuid().ToString("N"):draft.PurchaseOperationKey;_stocktakeOperationKey=string.IsNullOrWhiteSpace(draft.StocktakeOperationKey)?Guid.NewGuid().ToString("N"):draft.StocktakeOperationKey;_supplierPaymentOperationKey=string.IsNullOrWhiteSpace(draft.SupplierPaymentOperationKey)?Guid.NewGuid().ToString("N"):draft.SupplierPaymentOperationKey;_adjustmentOperationKey=string.IsNullOrWhiteSpace(draft.AdjustmentOperationKey)?Guid.NewGuid().ToString("N"):draft.AdjustmentOperationKey;
 
         StatusText.Text="اطلاعات نیمه‌تمام انبار بازیابی شد؛ پیش از ثبت نهایی مقادیر را بررسی کنید.";
     }finally{_restoring=false;}}
@@ -168,7 +170,34 @@ public partial class InventoryWindow : Window
         catch(Exception ex){MessageBox.Show(ex.Message,"ثبت رسید خرید",MessageBoxButton.OK,MessageBoxImage.Warning);}
     }
     private void AdjustStock_Click(object sender,RoutedEventArgs e)
-    { try { if(_selected is null)throw new InvalidOperationException("ابتدا تنوع موردنظر را انتخاب کنید.");_service.AdjustStock(_selected.VariantId,Int(AdjustmentDelta,"مقدار اصلاح"),AdjustmentReason.Text,_adjustmentOperationKey);StatusText.Text="اصلاح موجودی ثبت شد.";_restoring=true;try{_adjustmentOperationKey=Guid.NewGuid().ToString("N");AdjustmentDelta.Clear();AdjustmentReason.Clear();}finally{_restoring=false;}RefreshRows();SaveRecovery();}catch(Exception ex){MessageBox.Show(ex.Message,"اصلاح موجودی",MessageBoxButton.OK,MessageBoxImage.Warning);} }
+    {
+        try
+        {
+            if (_selected is null) throw new InvalidOperationException("ابتدا تنوع موردنظر را انتخاب کنید.");
+            var quantity = Int(AdjustmentDelta, "تعداد اصلاح");
+            var direction = AdjustmentDirection.SelectedIndex switch
+            {
+                0 => StockAdjustmentDirection.Increase,
+                1 => StockAdjustmentDirection.Decrease,
+                _ => throw new InvalidOperationException("نوع عملیات افزایش یا کاهش را انتخاب کنید.")
+            };
+            var category = (AdjustmentReasonCategory.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? string.Empty;
+            _service.AdjustStock(_selected.VariantId, quantity, direction, category, AdjustmentReason.Text, _adjustmentOperationKey);
+            StatusText.Text = "اصلاح موجودی ثبت شد.";
+            _restoring = true;
+            try
+            {
+                _adjustmentOperationKey = Guid.NewGuid().ToString("N");
+                AdjustmentDelta.Clear();
+                AdjustmentReason.Clear();
+                AdjustmentDirection.SelectedIndex = 0;
+            }
+            finally { _restoring = false; }
+            RefreshRows();
+            SaveRecovery();
+        }
+        catch (Exception ex) { MessageBox.Show(ex.Message, "اصلاح موجودی", MessageBoxButton.OK, MessageBoxImage.Warning); }
+    }
     private void Supplier_Changed(object sender,SelectionChangedEventArgs e)
     {
         if(!IsLoaded || SupplierCombo.SelectedValue is not long id) return;
