@@ -227,6 +227,43 @@ public sealed class InventoryServiceAuthorizationTests
 
 
     [Fact]
+    public void Supplier_check_due_date_rejects_invalid_persian_date_without_side_effects()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+            var supplierId = service.AddSupplier("تأمین‌کننده تاریخ نامعتبر", null, null);
+
+            Assert.Throws<InvalidOperationException>(() => service.RecordSupplierPaymentSplit(
+                supplierId, 1000, 0, "CHK-INVALID-DATE", "1405/13/01", null, null, "supplier-invalid-persian-date"));
+
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM supplier_payments"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM supplier_ledger WHERE entry_type='payment'"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM supplier_payment_batches"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='supplier_payment_recorded'"));
+        });
+    }
+
+    [Fact]
+    public void Supplier_check_due_date_normalizes_persian_digits_and_validates_calendar_date()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+            var supplierId = service.AddSupplier("تأمین‌کننده تاریخ شمسی", null, null);
+            service.ReceivePurchase(supplierId, "INV-PERSIAN-DATE", [new PurchaseLineInput(1, 1, 1000)],
+                null, "supplier-persian-date-purchase");
+
+            service.RecordSupplierPaymentSplit(supplierId, 1000, 0, "CHK-PERSIAN-DATE",
+                "۱۴۰۵/۱۲/۲۹", null, null, "supplier-valid-persian-date");
+
+            Assert.Equal(1L, Scalar(database, $"SELECT COUNT(*) FROM supplier_payments WHERE supplier_id={supplierId} AND method='چک' AND check_due_date='1405/12/29'"));
+            Assert.Equal(0L, service.SupplierBalance(supplierId));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='supplier_payment_recorded'"));
+        });
+    }
+
+    [Fact]
     public void Supplier_split_payment_defaults_to_ninety_percent_cash_and_ten_percent_check_and_replays_atomically()
     {
         WithDatabase((database, _, manager) =>
