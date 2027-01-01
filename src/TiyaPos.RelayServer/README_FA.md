@@ -54,11 +54,9 @@ dotnet run --project src/TiyaPos.RelayServer
 ## مرحله ۳۵ — امضای فرمان کنترل و برق در Broker
 برای هر Agent که قابلیت کنترل/برق آن فعال است، کلیدهای ۳۲ بایتی مستقل را در سرور تنظیم کنید:
 - `TIYA_RELAY_CONTROL_SECRETS`: فهرست `agentId=64_HEX`؛ باید با `TIYA_REMOTE_CONTROL_SECRET` همان Agent برابر باشد.
-- `TIYA_RELAY_POWER_SECRETS`: فهرست `agentId=64_HEX`؛ باید با `TIYA_REMOTE_POWER_SECRET` همان Agent برابر باشد.
 
 Broker پس از اعتبارسنجی نشست مدیر، امضای HMAC فرمان‌ها را سمت سرور تولید می‌کند. این کلیدها هرگز به PWA/مرورگر ارسال نمی‌شوند. نشست کنترل حداکثر ۵ دقیقه است و هنگام قطع WebSocket مدیر، Broker فرمان توقف کنترل را به Agent می‌فرستد. Agent نیز هم‌زمان فقط یک نشست کنترل فعال می‌پذیرد.
 
-فرمان خاموشی/Restart با تأخیر حداقل ۶۰ ثانیه انجام می‌شود و تا پیش از اجرا قابل لغو است. Power-on توسط Agent خاموش انجام نمی‌شود و به Wake-on-LAN جداگانه نیاز دارد.
 
 ## مرحله ۳۹ — دوام nonceهای Ticket
 - فایل `data/relay-security.db` برای ثبت nonceهای مصرف‌شده ایجاد می‌شود.

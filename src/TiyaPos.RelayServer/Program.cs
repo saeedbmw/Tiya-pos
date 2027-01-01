@@ -46,7 +46,6 @@ byte[] passkeySyncSecret = Array.Empty<byte>();
 if (identityEnabled) { try { passkeySyncSecret = Convert.FromHexString(passkeySyncSecretText); } catch (FormatException) { throw new InvalidOperationException("TIYA_RELAY_PASSKEY_SYNC_SECRET must be 64 hexadecimal characters."); } if (passkeySyncSecret.Length != 32) throw new InvalidOperationException("TIYA_RELAY_PASSKEY_SYNC_SECRET must be exactly 256 bits."); }
 var managerAgentAllowlist = (Environment.GetEnvironmentVariable("TIYA_MANAGER_RELAY_AGENT_IDS") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Where(RelayProtocol.SafeId).ToHashSet(StringComparer.Ordinal);
 var controlSecrets = LoadAgentSecrets("TIYA_RELAY_CONTROL_SECRETS");
-var powerSecrets = LoadAgentSecrets("TIYA_RELAY_POWER_SECRETS");
 app.Use(async (ctx, next) =>
 {
     ctx.Response.Headers["X-Content-Type-Options"] = "nosniff";
@@ -94,7 +93,7 @@ app.MapPost("/internal/passkeys/sync", async (HttpContext ctx, CentralPasskeySyn
     return applied ? Results.Ok(new { status = "synchronized" }) : Results.Conflict();
 });
 
-app.MapGet("/api/identity/status", () => Results.Ok(new { enabled = identityEnabled, service = "TIYA Central Identity", passkeyAuth = identityEnabled, remotePowerOn = false }));
+app.MapGet("/api/identity/status", () => Results.Ok(new { enabled = identityEnabled, service = "TIYA Central Identity", passkeyAuth = identityEnabled }));
 
 app.MapPost("/api/identity/passkeys/auth/options", async (CentralPasskeyOptionsRequest request, IFido2 fido2, CentralPasskeyStore store, HttpContext ctx) =>
 {
@@ -122,7 +121,7 @@ app.MapPost("/api/identity/passkeys/auth/complete", async (CentralPasskeyComplet
         await store.UpdateCounterAsync(row.CredentialId, verified.SignCount, ctx.RequestAborted);
         if (!await devices.IsActiveAsync(request.DeviceId.ToString(), request.ManagerId, ctx.RequestAborted)) return Results.Unauthorized();
         await store.WriteAuditAsync(request.ManagerId, "central_passkey.authentication_verified", request.AgentId, ctx.RequestAborted);
-        return Results.Ok(new { authenticated = true, managerId = request.ManagerId, deviceId = request.DeviceId, agentId = request.AgentId, purpose = "identity_verification_only", remotePowerOn = false });
+        return Results.Ok(new { authenticated = true, managerId = request.ManagerId, deviceId = request.DeviceId, agentId = request.AgentId, purpose = "identity_verification_only" });
     }
     catch (Exception ex) when (ex is Fido2VerificationException or ArgumentException or FormatException) { return Results.Unauthorized(); }
 }).RequireRateLimiting("central-login");
@@ -195,8 +194,6 @@ app.Map("/ws/agent", async (HttpContext ctx, RelayRegistry registry, RelayAudit 
 
 // Stage 46: Wake-on-LAN endpoints are retired and always return 404.
 app.Map("/ws/wake/{agentId}", (HttpContext ctx) => { ctx.Response.StatusCode = StatusCodes.Status404NotFound; return Task.CompletedTask; });
-app.Map("/ws/wake-manager/{agentId}", (HttpContext ctx) => { ctx.Response.StatusCode = StatusCodes.Status404NotFound; return Task.CompletedTask; });
-
 app.Map("/ws/manager/{agentId}", async (HttpContext ctx, string agentId, RelayRegistry registry, RelayAudit audit) =>
 {
     if (!ctx.WebSockets.IsWebSocketRequest) { ctx.Response.StatusCode = 400; return; }
@@ -235,7 +232,7 @@ app.Map("/ws/manager/{agentId}", async (HttpContext ctx, string agentId, RelayRe
                 !TryLong(root, "sentAt", out var sentAt) || Math.Abs(DateTimeOffset.UtcNow.ToUnixTimeSeconds() - sentAt) > 120)
                 throw new InvalidDataException("Invalid manager envelope.");
             lastManagerSeq = seq;
-            var signed = SignManagerCommand(bytes, root, type, agentId, controlSecrets, powerSecrets);
+            var signed = SignManagerCommand(bytes, root, type, agentId, controlSecrets);
             var forwarded = ReEnvelope(signed, agent.NextServerSeq());
             await agent.SendAsync(forwarded, ctx.RequestAborted);
             await audit.WriteAsync("manager.command", agentId, type, "manager=" + SafeLogId(managerId));
@@ -289,7 +286,7 @@ static Dictionary<string, byte[]> LoadAgentSecrets(string variable)
     return result;
 }
 static byte[] SignManagerCommand(byte[] original, JsonElement root, string type, string agentId,
-    Dictionary<string, byte[]> controlSecrets, Dictionary<string, byte[]> powerSecrets)
+    Dictionary<string, byte[]> controlSecrets)
 {
     var node = JsonNode.Parse(original) as JsonObject ?? throw new InvalidDataException("Invalid command JSON.");
     var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
@@ -331,19 +328,6 @@ static byte[] SignManagerCommand(byte[] original, JsonElement root, string type,
             var canonical = FormattableString.Invariant($"cmd|{agentId}|{session}|{sequence}|{at}|{action}|{x:R}|{y:R}|{value}|{key ?? ""}");
             node["signature"] = Sign(secret, canonical);
         }
-    }
-    else if (type is "power.request" or "power.cancel")
-    {
-        if (!powerSecrets.TryGetValue(agentId, out var secret)) throw new InvalidDataException("Remote power is not configured for this agent.");
-        var requestId = GetRequired("requestId"); var issuedAt = GetLong("issuedAt");
-        if ((issuedAt < now - 30 || issuedAt > now + 30)) throw new InvalidDataException("Stale power command.");
-        if (type == "power.request")
-        {
-            var action = GetRequired("action", 16); var delay = GetInt("delaySeconds");
-            if (action is not ("shutdown" or "restart") || delay is < 60 or > 900) throw new InvalidDataException("Invalid power request.");
-            node["signature"] = Sign(secret, FormattableString.Invariant($"power|{agentId}|{requestId}|{action}|{issuedAt}|{delay}"));
-        }
-        else node["signature"] = Sign(secret, FormattableString.Invariant($"power-cancel|{agentId}|{requestId}|{issuedAt}"));
     }
     return JsonSerializer.SerializeToUtf8Bytes(node);
 }
@@ -628,8 +612,8 @@ sealed class RelayAudit(IWebHostEnvironment env)
 static class RelayProtocol
 {
     public static readonly HashSet<string> ManagerMessages = new(StringComparer.Ordinal)
-    { "agent.health.request", "screen.view.start", "screen.view.stop", "screen.capture.request", "control.session.start", "control.input", "control.session.stop", "power.request", "power.cancel" };
+    { "agent.health.request", "screen.view.start", "screen.view.stop", "screen.capture.request", "control.session.start", "control.input", "control.session.stop" };
     public static readonly HashSet<string> AgentMessages = new(StringComparer.Ordinal)
-    { "agent.pong", "agent.health.response", "agent.screen.view.started", "agent.screen.view.stopped", "agent.screen.frame", "agent.control.denied", "agent.control.started", "agent.control.ack", "agent.control.stopped", "agent.power.denied", "agent.power.scheduled", "agent.power.cancelled", "agent.power.cancel.denied", "agent.error" };
+    { "agent.pong", "agent.health.response", "agent.screen.view.started", "agent.screen.view.stopped", "agent.screen.frame", "agent.control.denied", "agent.control.started", "agent.control.ack", "agent.control.stopped", "agent.error" };
     public static bool SafeId(string value) => value.Length is >= 3 and <= 64 && value.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');
 }

@@ -417,7 +417,7 @@ app.MapPost("/api/manager/store-settings", async Task<IResult> (StoreSettingsSyn
 }).RequireAuthorization(policy => policy.RequireRole("manager"));
 
 app.MapGet("/api/health", () => Results.Ok(new { status = "online", service = "TIYA Manager API" }));
-app.MapGet("/api/app/features", () => Results.Ok(new { profile = "tiya-pos-single-store-v1", remoteAccessEnabled = v1RemoteAccessEnabled, passkeysEnabled = webAuthnEnabled, remotePowerOn = false }));
+app.MapGet("/api/app/features", () => Results.Ok(new { profile = "tiya-pos-single-store-v1", remoteAccessEnabled = v1RemoteAccessEnabled, passkeysEnabled = webAuthnEnabled }));
 // Exposes readiness only; it never exposes credential material or challenge values.
 app.MapGet("/api/security/passkeys/status", async (ClaimsPrincipal user) =>
 {

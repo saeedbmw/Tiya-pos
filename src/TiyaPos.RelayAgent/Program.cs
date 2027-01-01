@@ -7,7 +7,6 @@ using System.Text.Json;
 
 var config = RelayAgentConfig.Load();
 using var remoteInput = config.RemoteControlEnabled ? new RemoteInputService(config.AgentId, config.RemoteControlSecret!) : null;
-using var powerManagement = config.RemotePowerEnabled ? new PowerManagementService(config.AgentId, config.RemotePowerSecret!) : null;
 if (!config.Enabled)
 {
     Console.WriteLine("TIYA Relay Agent is not configured. Set TIYA_RELAY_URL, TIYA_RELAY_AGENT_ID and TIYA_RELAY_TOKEN.");
@@ -65,7 +64,7 @@ static async Task RunConnectionAsync(RelayAgentConfig config, HttpClient localHt
         sentAt = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
         agentId = config.AgentId, protocol = "tiya-relay.v1",
         nonce = Convert.ToHexString(RandomNumberGenerator.GetBytes(16)),
-        capabilities = new[] { "heartbeat", "health-check", "screen-view", remoteInput is null ? "remote-input-disabled" : "remote-input", powerManagement is null ? "remote-power-disabled" : "remote-power" }
+        capabilities = new[] { "heartbeat", "health-check", "screen-view", remoteInput is null ? "remote-input-disabled" : "remote-input" }
     };
     await SendJsonAsync(socket, hello, cancellationToken);
 
@@ -154,25 +153,6 @@ static async Task RunConnectionAsync(RelayAgentConfig config, HttpClient localHt
                 if (!isViewing) ScreenViewIndicator.Hide();
                 await SendJsonAsync(socket, new { type = "agent.control.stopped", seq = ++outboundSequence, sentAt = DateTimeOffset.UtcNow.ToUnixTimeSeconds(), requestSeq = inboundSequence }, cancellationToken);
                 break;
-            case "power.request":
-                if (powerManagement is null || !TryString(root, "requestId", out var powerRequestId) || !TryString(root, "action", out var powerAction) || !TryLong(root, "issuedAt", out var powerIssuedAt) || !TryString(root, "signature", out var powerSignature) || !root.TryGetProperty("delaySeconds", out var delayElement) || !delayElement.TryGetInt32(out var delaySeconds))
-                    await SendJsonAsync(socket, new { type = "agent.power.denied", seq = ++outboundSequence, sentAt = DateTimeOffset.UtcNow.ToUnixTimeSeconds(), requestSeq = inboundSequence, code = "power_not_configured_or_invalid" }, cancellationToken);
-                else
-                {
-                    var localHealth = await GetLocalHealthAsync(localHttp, config.LocalApiUri, cancellationToken);
-                    var accepted = localHealth == "online" && powerManagement.Request(powerRequestId, powerAction, powerIssuedAt, delaySeconds, powerSignature);
-                    await SendJsonAsync(socket, new { type = accepted ? "agent.power.scheduled" : "agent.power.denied", seq = ++outboundSequence, sentAt = DateTimeOffset.UtcNow.ToUnixTimeSeconds(), requestSeq = inboundSequence, requestId = powerRequestId, delaySeconds = accepted ? delaySeconds : 0, code = localHealth == "online" ? (accepted ? "scheduled" : "request_rejected") : "pos_api_unavailable" }, cancellationToken);
-                }
-                break;
-            case "power.cancel":
-                if (powerManagement is null || !TryString(root, "requestId", out var cancelRequestId) || !TryLong(root, "issuedAt", out var cancelIssuedAt) || !TryString(root, "signature", out var cancelSignature))
-                    await SendJsonAsync(socket, new { type = "agent.power.cancel.denied", seq = ++outboundSequence, sentAt = DateTimeOffset.UtcNow.ToUnixTimeSeconds(), requestSeq = inboundSequence, code = "power_not_configured_or_invalid" }, cancellationToken);
-                else
-                {
-                    var cancelled = powerManagement.Cancel(cancelRequestId, cancelIssuedAt, cancelSignature);
-                    await SendJsonAsync(socket, new { type = cancelled ? "agent.power.cancelled" : "agent.power.cancel.denied", seq = ++outboundSequence, sentAt = DateTimeOffset.UtcNow.ToUnixTimeSeconds(), requestSeq = inboundSequence, requestId = cancelRequestId }, cancellationToken);
-                }
-                break;
             default:
                 await SendJsonAsync(socket, new { type = "agent.error", seq = ++outboundSequence, sentAt = DateTimeOffset.UtcNow.ToUnixTimeSeconds(), requestSeq = inboundSequence, code = "unsupported_message" }, cancellationToken);
                 break;
@@ -231,10 +211,9 @@ static async Task<byte[]> ReceiveMessageAsync(ClientWebSocket socket, Cancellati
     return output.ToArray();
 }
 
-sealed record RelayAgentConfig(Uri RelayUri, Uri LocalApiUri, string AgentId, string Token, bool Enabled, string? RemoteControlSecret, string? RemotePowerSecret)
+sealed record RelayAgentConfig(Uri RelayUri, Uri LocalApiUri, string AgentId, string Token, bool Enabled, string? RemoteControlSecret)
 {
     public bool RemoteControlEnabled => !string.IsNullOrEmpty(RemoteControlSecret);
-    public bool RemotePowerEnabled => !string.IsNullOrEmpty(RemotePowerSecret);
 
     public static RelayAgentConfig Load()
     {
@@ -243,7 +222,7 @@ sealed record RelayAgentConfig(Uri RelayUri, Uri LocalApiUri, string AgentId, st
         var token = Environment.GetEnvironmentVariable("TIYA_RELAY_TOKEN") ?? "";
         var localText = Environment.GetEnvironmentVariable("TIYA_LOCAL_API_URL")?.Trim() ?? "http://127.0.0.1:5187";
         if (string.IsNullOrWhiteSpace(relayText) || string.IsNullOrWhiteSpace(agentId) || string.IsNullOrWhiteSpace(token))
-            return new(new Uri("wss://invalid.invalid"), new Uri("http://127.0.0.1:5187"), agentId, token, false, null, null);
+            return new(new Uri("wss://invalid.invalid"), new Uri("http://127.0.0.1:5187"), agentId, token, false, null);
         if (token.Length < 32) throw new InvalidOperationException("TIYA_RELAY_TOKEN must contain at least 32 characters.");
         if (agentId.Length is < 3 or > 80 || agentId.Any(ch => !(char.IsAsciiLetterOrDigit(ch) || ch is '-' or '_')))
             throw new InvalidOperationException("TIYA_RELAY_AGENT_ID must be 3-80 ASCII letters, digits, hyphens or underscores.");
@@ -258,9 +237,6 @@ sealed record RelayAgentConfig(Uri RelayUri, Uri LocalApiUri, string AgentId, st
         var controlSecret = Environment.GetEnvironmentVariable("TIYA_REMOTE_CONTROL_SECRET")?.Trim();
         if (!string.IsNullOrEmpty(controlSecret) && (controlSecret.Length != 64 || controlSecret.Any(c => !Uri.IsHexDigit(c))))
             throw new InvalidOperationException("TIYA_REMOTE_CONTROL_SECRET must be exactly 64 hexadecimal characters (32 random bytes).");
-        var powerSecret = Environment.GetEnvironmentVariable("TIYA_REMOTE_POWER_SECRET")?.Trim();
-        if (!string.IsNullOrEmpty(powerSecret) && (powerSecret.Length != 64 || powerSecret.Any(c => !Uri.IsHexDigit(c))))
-            throw new InvalidOperationException("TIYA_REMOTE_POWER_SECRET must be exactly 64 hexadecimal characters (32 random bytes).");
-        return new(relay, local, agentId, token, true, controlSecret, powerSecret);
+        return new(relay, local, agentId, token, true, controlSecret);
     }
 }
