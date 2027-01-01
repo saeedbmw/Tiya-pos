@@ -307,6 +307,14 @@ public sealed class InventoryService(PosDatabase database, UserSession actor)
             !int.TryParse(parts[2], out var day))
             throw new InvalidOperationException("قالب تاریخ سررسید معتبر نیست؛ نمونه: ۱۴۰۵/۱۰/۱۱.");
 
+        if (year >= 1700)
+        {
+            if (!DateOnly.TryParseExact($"{year:0000}-{month:00}-{day:00}", "yyyy-MM-dd",
+                    CultureInfo.InvariantCulture, DateTimeStyles.None, out var gregorianDate))
+                throw new InvalidOperationException("تاریخ میلادی واردشده معتبر نیست.");
+            return gregorianDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        }
+
         try
         {
             _ = new PersianCalendar().ToDateTime(year, month, day, 0, 0, 0, 0);

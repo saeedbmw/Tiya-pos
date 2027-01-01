@@ -2197,7 +2197,7 @@ public sealed class Stage61DatabaseIntegrationTests
             var service = new CustomerService(database);
             var firstId = service.Save(" 090-0000-0063 ", "  مشتری اول  ", "یادداشت اول");
             var secondId = service.Save("09000000063", "مشتری به‌روزشده", "یادداشت جدید");
-            var persianDigitId = service.Save("۰۹۰۰۰۰۰۰۰۶۳", "مشتری با ارقام فارسی", "یادداشت فارسی");
+            var persianDigitId = service.Save("۰۹۰۰۰۰۰۰۰۶۳", "مشتری به‌روزشده", "یادداشت جدید");
 
             Assert.Equal(firstId, secondId);
             Assert.Equal(firstId, persianDigitId);

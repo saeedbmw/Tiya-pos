@@ -29,13 +29,19 @@ public sealed class BackupService(PosDatabase database)
             return CreateBackupCore(destinationPath, actor, automatic, systemActor: false);
     }
 
+    internal string CreateMigrationBackup(string destinationPath)
+    {
+        lock (BackupOperationLock)
+            return CreateBackupCore(destinationPath, new UserSession(0, "system", "System", "manager"), automatic: false, systemActor: true);
+    }
+
     private string CreateBackupCore(string destinationPath, UserSession actor, bool automatic, bool systemActor)
     {
         if (systemActor)
         {
-            if (!automatic || actor is null || actor.UserId != 0 ||
+            if (actor is null || actor.UserId != 0 ||
                 actor.Username != "system" || actor.Role != "manager")
-                throw new UnauthorizedAccessException("هویت سرویس پشتیبان‌گیری خودکار معتبر نیست.");
+                throw new UnauthorizedAccessException("هویت سرویس داخلی پشتیبان‌گیری معتبر نیست.");
         }
         else
         {
@@ -76,7 +82,7 @@ public sealed class BackupService(PosDatabase database)
             // never a discoverable database snapshot without its matching manifest.
             File.Move(manifestTemp, manifestPath);
             File.Move(temp, fullPath);
-            WriteAudit(actor.Username, automatic ? "backup.automatic" : "backup.manual", fullPath);
+            WriteAudit(actor.Username, automatic ? "backup.automatic" : systemActor ? "backup.migration" : "backup.manual", fullPath);
             return fullPath;
         }
         finally

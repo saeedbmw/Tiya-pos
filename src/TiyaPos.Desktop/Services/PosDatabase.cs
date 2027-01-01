@@ -457,8 +457,7 @@ public sealed class PosDatabase
         var backupDirectory = Path.Combine(Path.GetDirectoryName(DatabasePath)!, "Backups");
         Directory.CreateDirectory(backupDirectory);
         var backupPath = Path.Combine(backupDirectory, "TIYA_PRE_REMOVE_RETURNS_" + DateTime.Now.ToString("yyyyMMdd_HHmmss") + "_" + Guid.NewGuid().ToString("N") + ".db");
-        var systemActor = new UserSession(0, "system", "System", "manager");
-        new BackupService(this).CreateBackup(backupPath, systemActor, automatic: true);
+        new BackupService(this).CreateMigrationBackup(backupPath);
 
         using var tx = db.BeginTransaction();
         foreach (var table in dropOrder)
