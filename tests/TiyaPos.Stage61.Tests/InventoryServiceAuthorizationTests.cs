@@ -847,6 +847,23 @@ public sealed class InventoryServiceAuthorizationTests
 
 
     [Fact]
+    public void Purchase_receipt_rejects_null_line_without_writes()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+            var beforeStock = Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1");
+            Assert.Throws<InvalidOperationException>(() => service.ReceivePurchase(
+                null, null, new PurchaseLineInput[] { null! }, null, "purchase-null-line"));
+            Assert.Equal(beforeStock, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM purchase_receipts WHERE operation_key='purchase-null-line'"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM purchase_receipt_lines"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE reference_type='purchase'"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='purchase_received'"));
+        });
+    }
+
+    [Fact]
     public void Purchase_receipt_rejects_empty_lines_without_writes()
     {
         WithDatabase((database, _, manager) =>
@@ -2064,9 +2081,11 @@ public sealed class InventoryServiceAuthorizationTests
         {
             var service = new InventoryService(database, manager);
             var beforeStock = Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1");
-            Assert.Throws<OverflowException>(() => service.ReceivePurchase(
+            var exception = Assert.Throws<InvalidOperationException>(() => service.ReceivePurchase(
                 null, "OVERFLOW-LINE", [new PurchaseLineInput(1, 2, long.MaxValue)],
                 "overflow", "stage61-purchase-line-overflow"));
+            Assert.Contains("رسید خرید", exception.Message);
+            Assert.IsType<OverflowException>(exception.InnerException);
             Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM purchase_receipts WHERE operation_key='stage61-purchase-line-overflow'"));
             Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM purchase_receipt_lines"));
             Assert.Equal(beforeStock, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1"));
@@ -2082,10 +2101,12 @@ public sealed class InventoryServiceAuthorizationTests
             var service = new InventoryService(database, manager);
             var beforeOne = Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1");
             var beforeTwo = Scalar(database, "SELECT stock_quantity FROM variants WHERE id=2");
-            Assert.Throws<OverflowException>(() => service.ReceivePurchase(
+            var exception = Assert.Throws<InvalidOperationException>(() => service.ReceivePurchase(
                 null, "OVERFLOW-TOTAL",
                 [new PurchaseLineInput(1, 1, long.MaxValue), new PurchaseLineInput(2, 1, 1)],
                 "overflow", "stage61-purchase-total-overflow"));
+            Assert.Contains("رسید خرید", exception.Message);
+            Assert.IsType<OverflowException>(exception.InnerException);
             Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM purchase_receipts WHERE operation_key='stage61-purchase-total-overflow'"));
             Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM purchase_receipt_lines"));
             Assert.Equal(beforeOne, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1"));

@@ -300,6 +300,8 @@ public sealed class InventoryService(PosDatabase database, UserSession actor)
             throw new InvalidOperationException("شناسه یکتای رسید خرید الزامی است و نباید بیشتر از ۱۲۸ نویسه باشد.");
         if (lines is null || lines.Count == 0)
             throw new InvalidOperationException("رسید خرید باید حداقل یک قلم داشته باشد.");
+        if (lines.Any(x => x is null))
+            throw new InvalidOperationException("رسید خرید شامل قلم نامعتبر است.");
         if (lines.Any(x => x.VariantId <= 0 || x.Quantity < 1 || x.UnitCostToman < 0))
             throw new InvalidOperationException("تنوع، تعداد یا قیمت خرید یکی از اقلام معتبر نیست.");
         if (lines.GroupBy(x => x.VariantId).Any(g => g.Count() > 1))
@@ -308,8 +310,15 @@ public sealed class InventoryService(PosDatabase database, UserSession actor)
         var normalizedInvoice = string.IsNullOrWhiteSpace(invoiceNumber) ? null : invoiceNumber.Trim();
         var normalizedNote = string.IsNullOrWhiteSpace(note) ? null : note.Trim();
         long total = 0;
-        foreach (var line in lines)
-            total = checked(total + checked((long)line.Quantity * line.UnitCostToman));
+        try
+        {
+            foreach (var line in lines)
+                total = checked(total + checked((long)line.Quantity * line.UnitCostToman));
+        }
+        catch (OverflowException ex)
+        {
+            throw new InvalidOperationException("مبلغ کل رسید خرید از محدوده مجاز بیشتر است.", ex);
+        }
         var requestedLines = lines.OrderBy(x => x.VariantId).ToArray();
 
         using var db = _database.OpenConnection();
