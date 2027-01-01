@@ -39,7 +39,8 @@ public sealed class BackupService(PosDatabase database)
         }
         else
         {
-            actor = actor with { Username = RequireManager(actor) };
+            var managerName = RequireManager(actor);
+            actor = actor with { Username = managerName };
         }
         if (string.IsNullOrWhiteSpace(destinationPath)) throw new ArgumentException("مسیر فایل پشتیبان مشخص نشده است.");
         var fullPath = Path.GetFullPath(destinationPath);
@@ -105,7 +106,8 @@ public sealed class BackupService(PosDatabase database)
         foreach (var candidate in Directory.GetFiles(folder, prefix + "_*.db").OrderByDescending(File.GetLastWriteTimeUtc))
             if (IsValidBackup(candidate)) return candidate;
         var path = Path.Combine(folder, $"{prefix}_{now:HHmmss}_{Guid.NewGuid():N}.db");
-        CreateBackupCore(path, new UserSession(0, "system", "System", "manager"), automatic: true, systemActor: true);
+        lock (BackupOperationLock)
+            CreateBackupCore(path, new UserSession(0, "system", "System", "manager"), automatic: true, systemActor: true);
         PruneAutomaticBackups(folder);
         return path;
     }
@@ -129,7 +131,8 @@ public sealed class BackupService(PosDatabase database)
 
     public void Restore(string backupPath, UserSession actor)
     {
-        actor = actor with { Username = RequireManager(actor) };
+        var managerName = RequireManager(actor);
+        actor = actor with { Username = managerName };
         var fullPath = Path.GetFullPath(backupPath);
         if (!File.Exists(fullPath)) throw new FileNotFoundException("فایل پشتیبان پیدا نشد.", fullPath);
         if (string.Equals(fullPath, database.DatabasePath, StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException("فایل انتخاب‌شده پایگاه داده فعال است، نه نسخه پشتیبان.");
@@ -142,7 +145,8 @@ public sealed class BackupService(PosDatabase database)
         // Always create an emergency snapshot of the current database before restore.
         var restoreTime = DateTime.Now;
         var emergency = Path.Combine(DefaultBackupDirectory, $"TIYA_BEFORE_RESTORE_{PersianDateStamp(restoreTime)}_{restoreTime:HHmmss}_{Guid.NewGuid():N}.db");
-        CreateBackupCore(emergency, actor, automatic: true, systemActor: false);
+        lock (BackupOperationLock)
+            CreateBackupCore(emergency, actor, automatic: true, systemActor: false);
         using var backup = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = fullPath, Mode = SqliteOpenMode.ReadOnly, Pooling = false }.ToString());
         backup.Open();
         using var live = database.OpenConnection();
