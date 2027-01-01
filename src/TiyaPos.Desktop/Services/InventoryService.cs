@@ -431,6 +431,8 @@ public sealed class InventoryService(PosDatabase database, UserSession actor)
         if(amount<=0) throw new InvalidOperationException("مبلغ پرداخت باید بیشتر از صفر باشد.");
         if(method is not ("نقدی" or "کارت‌به‌کارت" or "چک")) throw new InvalidOperationException("روش پرداخت معتبر نیست.");
         if(method=="چک" && (string.IsNullOrWhiteSpace(reference)||string.IsNullOrWhiteSpace(checkDueDate))) throw new InvalidOperationException("شماره چک و تاریخ سررسید الزامی است.");
+        if(method!="چک" && (!string.IsNullOrWhiteSpace(checkDueDate)||!string.IsNullOrWhiteSpace(checkImagePath)))
+            throw new InvalidOperationException("تاریخ سررسید و تصویر چک فقط برای روش پرداخت چک مجاز است.");
         var normalizedReference=string.IsNullOrWhiteSpace(reference)?null:reference.Trim();
         var normalizedDueDate=NormalizePersianCheckDueDate(checkDueDate);
         var normalizedImage=string.IsNullOrWhiteSpace(checkImagePath)?null:checkImagePath.Trim();
