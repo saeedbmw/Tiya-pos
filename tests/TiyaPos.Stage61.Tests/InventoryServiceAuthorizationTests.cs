@@ -1362,6 +1362,27 @@ public sealed class InventoryServiceAuthorizationTests
     }
 
     [Fact]
+    public void Supplier_non_check_payment_rejects_check_due_date_or_image_without_writes()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+            var supplierId = service.AddSupplier("تأمین‌کننده پرداخت بدون چک", null, null);
+            service.ReceivePurchase(supplierId, "INV-NON-CHECK-METADATA",
+                [new PurchaseLineInput(1, 1, 1000)], null, "non-check-metadata-setup");
+
+            Assert.Throws<InvalidOperationException>(() => service.RecordSupplierPayment(
+                supplierId, 100, "نقدی", null, "1405/12/29", null, null));
+            Assert.Throws<InvalidOperationException>(() => service.RecordSupplierPayment(
+                supplierId, 100, "کارت‌به‌کارت", "TRX-100", null, "/checks/unused.jpg", null));
+
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM supplier_payments"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM supplier_ledger WHERE entry_type='payment'"));
+            Assert.Equal(1000L, service.SupplierBalance(supplierId));
+        });
+    }
+
+    [Fact]
     public void Supplier_payment_rejects_amount_above_outstanding_balance_without_writes()
     {
         WithDatabase((database, _, manager) =>
