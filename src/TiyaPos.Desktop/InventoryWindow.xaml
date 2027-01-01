@@ -39,6 +39,11 @@
      <StackPanel>
       <TextBlock Text="کاردکس و گردش تنوع انتخاب‌شده" FontSize="17" FontWeight="SemiBold" Margin="0,0,0,6"/>
       <TextBlock x:Name="CardexVariantText" Text="برای مشاهده گردش، یک تنوع از فهرست انتخاب کنید." Foreground="{StaticResource Muted}" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,8"/>
+      <Grid Margin="0,0,0,6">
+       <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="6"/><ColumnDefinition/></Grid.ColumnDefinitions>
+       <TextBox x:Name="CardexFromDate" Grid.Column="0" ToolTip="از تاریخ شمسی یا میلادی؛ نمونه: ۱۴۰۵/۱۰/۱۱"/>
+       <TextBox x:Name="CardexToDate" Grid.Column="2" ToolTip="تا تاریخ شمسی یا میلادی؛ نمونه: ۱۴۰۵/۱۰/۳۰"/>
+      </Grid>
       <DataGrid x:Name="CardexGrid" AutoGenerateColumns="False" IsReadOnly="True" Height="245" CanUserAddRows="False" HeadersVisibility="Column" GridLinesVisibility="Horizontal" RowHeight="32">
        <DataGrid.Columns>
         <DataGridTextColumn Header="تاریخ" Binding="{Binding CreatedAt}" Width="125"/>
