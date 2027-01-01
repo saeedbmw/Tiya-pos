@@ -32,6 +32,7 @@ public sealed class InventoryAdjustmentTests
             Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM stock_adjustments WHERE reason_category='کسری انبار'"));
             Assert.Equal(2L, Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE movement_type='adjustment'"));
             Assert.Equal(2L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='stock_adjusted'"));
+            Assert.Equal(2L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='stock_adjusted' AND details_json LIKE '%reasonCategory%'"));
             Assert.All(service.GetStockCardex(variantId).Where(x => x.MovementType == "adjustment"),
                 row => Assert.Equal("qa-adjust-manager", row.CreatedBy));
         });
