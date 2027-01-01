@@ -29,6 +29,12 @@ public sealed class PaymentMethodService(PosDatabase database)
 
     public PaymentMethod Resolve(PaymentAllocation allocation)
     {
+        if (allocation is null) throw new ArgumentNullException(nameof(allocation));
+        if (string.IsNullOrWhiteSpace(allocation.Method) || allocation.Method.Trim().Length > 60)
+            throw new InvalidOperationException("عنوان روش پرداخت معتبر نیست.");
+        if (allocation.MethodId is not null &&
+            (string.IsNullOrWhiteSpace(allocation.MethodId) || allocation.MethodId.Length > 128))
+            throw new InvalidOperationException("شناسه روش پرداخت معتبر نیست.");
         using var db = _database.OpenConnection(); using var cmd = db.CreateCommand();
         cmd.CommandText = allocation.MethodId is null
             ? "SELECT method_id,title,method_group,is_active,sort_order,is_system FROM payment_methods WHERE title=$title COLLATE NOCASE"
