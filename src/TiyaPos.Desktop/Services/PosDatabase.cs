@@ -126,7 +126,18 @@ public sealed class PosDatabase
           payment_method TEXT NOT NULL, received_toman INTEGER NOT NULL DEFAULT 0,
           created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, created_by TEXT NOT NULL DEFAULT 'local-operator', shift_id INTEGER REFERENCES shift_sessions(id)
         );
-        CREATE TABLE IF NOT EXISTS sale_lines (
+        CREATE TABLE IF NOT EXISTS invoice_number_sequence (
+          id INTEGER PRIMARY KEY CHECK(id=1), next_number INTEGER NOT NULL CHECK(next_number BETWEEN 1 AND 1000000)
+        );
+        INSERT OR IGNORE INTO invoice_number_sequence(id,next_number) VALUES(1,1);
+        CREATE TABLE IF NOT EXISTS invoice_number_reservations (
+          operation_key TEXT PRIMARY KEY, invoice_number TEXT NOT NULL UNIQUE CHECK(length(invoice_number)=6)
+        );
+        UPDATE invoice_number_sequence SET next_number=MAX(
+          next_number,
+          COALESCE((SELECT MAX(CAST(invoice_number AS INTEGER))+1 FROM sales WHERE length(invoice_number)=6 AND invoice_number NOT GLOB '*[^0-9]*'),1),
+          COALESCE((SELECT MAX(CAST(invoice_number AS INTEGER))+1 FROM invoice_number_reservations WHERE length(invoice_number)=6 AND invoice_number NOT GLOB '*[^0-9]*'),1)
+        ) WHERE id=1;        CREATE TABLE IF NOT EXISTS sale_lines (
           id INTEGER PRIMARY KEY, sale_id INTEGER NOT NULL REFERENCES sales(id), variant_id INTEGER NOT NULL REFERENCES variants(id),
           product_name_snapshot TEXT NOT NULL, barcode_snapshot TEXT NOT NULL, size_snapshot TEXT, color_snapshot TEXT,
           quantity INTEGER NOT NULL CHECK(quantity > 0), unit_price_toman INTEGER NOT NULL, line_total_toman INTEGER NOT NULL
@@ -246,7 +257,17 @@ public sealed class PosDatabase
             stockMovementIndexes.ExecuteNonQuery();
         }
         // Preserve the customer attached to suspended carts on databases created by earlier builds.
-        using (var openCartColumns = db.CreateCommand())
+        // Preserve invoice reservations on suspended carts created by earlier builds.
+        using (var openCartInvoiceColumns = db.CreateCommand())
+        {
+            openCartInvoiceColumns.CommandText = "PRAGMA table_info(open_carts)";
+            using var reader = openCartInvoiceColumns.ExecuteReader();
+            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            while (reader.Read()) names.Add(reader.GetString(1));
+            reader.Close();
+            if (!names.Contains("invoice_number")) { using var alter = db.CreateCommand(); alter.CommandText = "ALTER TABLE open_carts ADD COLUMN invoice_number TEXT"; alter.ExecuteNonQuery(); }
+            if (!names.Contains("operation_key")) { using var alter = db.CreateCommand(); alter.CommandText = "ALTER TABLE open_carts ADD COLUMN operation_key TEXT"; alter.ExecuteNonQuery(); }
+        }        using (var openCartColumns = db.CreateCommand())
         {
             openCartColumns.CommandText = "PRAGMA table_info(open_carts)";
             using var reader = openCartColumns.ExecuteReader();

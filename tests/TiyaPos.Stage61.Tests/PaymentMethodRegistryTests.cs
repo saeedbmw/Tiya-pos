@@ -1,4 +1,4 @@
-using Microsoft.Data.Sqlite;
+﻿using Microsoft.Data.Sqlite;
 using TiyaPos;
 using TiyaPos.Models;
 using TiyaPos.Services;
@@ -106,6 +106,90 @@ public sealed class PaymentMethodRegistryTests
     }
 
     [Fact]
+    public void Store_credit_deduction_uses_one_payment_method_in_fixed_priority_order()
+    {
+        var allMethods = new[]
+        {
+            ("cash", "cash", 9000L), ("card_transfer", "card", 8000L), ("card", "card", 10000L)
+        };
+        Assert.True(PaymentWindow.TryCalculateCreditOffset(allMethods, 5000, out var source, out var remaining));
+        Assert.Equal("card", source);
+        Assert.Equal(5000L, remaining);
+
+        var withoutEnoughCardReader = new[]
+        {
+            ("cash", "cash", 9000L), ("card_transfer", "card", 8000L), ("card", "card", 1000L)
+        };
+        Assert.True(PaymentWindow.TryCalculateCreditOffset(withoutEnoughCardReader, 5000, out source, out remaining));
+        Assert.Equal("card_transfer", source);
+        Assert.Equal(3000L, remaining);
+
+        var cashOnlyCanCover = new[]
+        {
+            ("cash", "cash", 9000L), ("card_transfer", "card", 1000L), ("card", "card", 500L)
+        };
+        Assert.True(PaymentWindow.TryCalculateCreditOffset(cashOnlyCanCover, 5000, out source, out remaining));
+        Assert.Equal("cash", source);
+        Assert.Equal(4000L, remaining);
+
+        var noSingleMethodCanCover = new[]
+        {
+            ("cash", "cash", 1000L), ("card_transfer", "card", 2000L), ("card", "card", 3000L)
+        };
+        Assert.False(PaymentWindow.TryCalculateCreditOffset(noSingleMethodCanCover, 5000, out source, out remaining));
+        Assert.Null(source);
+        Assert.Equal(0L, remaining);
+
+        var manuallyEditedSource = new[]
+        {
+            ("card", "card", 7000L), ("card_transfer", "card", 8000L), ("cash", "cash", 9000L)
+        };
+        Assert.True(PaymentWindow.TryCalculateCreditOffsetDelta(manuallyEditedSource, 1000, "card", out source, out remaining));
+        Assert.Equal("card", source);
+        Assert.Equal(6000L, remaining);
+
+        var selectedSourceCannotCoverDelta = new[]
+        {
+            ("card", "card", 500L), ("card_transfer", "card", 8000L), ("cash", "cash", 9000L)
+        };
+        Assert.False(PaymentWindow.TryCalculateCreditOffsetDelta(selectedSourceCannotCoverDelta, 1000, "card", out source, out remaining));
+        Assert.Equal("card", source);
+        Assert.Equal(0L, remaining);
+    }
+
+    [Fact]
+    public void Invoice_numbers_are_six_digit_sequential_idempotent_and_reusable_when_last_reservation_is_released()
+    {
+        WithDatabase(database =>
+        {
+            var service = new InvoiceNumberService(database);
+            Assert.Equal("000001", service.Reserve("cart-one"));
+            Assert.Equal("000001", service.Reserve("cart-one"));
+            Assert.Equal("000002", service.Reserve("cart-two"));
+            service.Release("cart-two");
+            Assert.Equal("000002", service.Reserve("cart-three"));
+        });
+    }
+
+    [Fact]
+    public void Invoice_sequence_migrates_forward_past_existing_numeric_invoices()
+    {
+        WithDatabase(database =>
+        {
+            using (var db = database.OpenConnection())
+            using (var insert = db.CreateCommand())
+            {
+                insert.CommandText = "INSERT INTO sales(operation_key,invoice_number,subtotal_toman,discount_toman,total_toman,payment_method,received_toman) VALUES('legacy-number-7','000007',0,0,0,'legacy',0)";
+                insert.ExecuteNonQuery();
+            }
+
+            database.Initialize();
+
+            Assert.Equal("000008", new InvoiceNumberService(database).Reserve("new-cart-after-upgrade"));
+        });
+    }
+
+    [Fact]
     public void Provider_credit_sale_does_not_create_store_customer_debt()
     {
         WithDatabase(database =>
@@ -141,11 +225,12 @@ public sealed class PaymentMethodRegistryTests
                     r.IsDBNull(4)?null:r.GetString(4),r.IsDBNull(5)?null:r.GetString(5),r.GetInt64(6),r.GetInt32(7));
             }
             var line = new CartLine { Variant = variant };
+            Assert.Equal("000001", new InvoiceNumberService(database).Reserve("provider-credit-test"));
             var invoice = new SalesService(database).CommitSale(
                 new[] { line }, 0,
                 new[] { new PaymentAllocation(method.Title, variant.SalePriceToman, method.MethodId) },
                 "provider-credit-test", customerId, shiftId, "seller-pay");
-            Assert.StartsWith("T", invoice);
+            Assert.Equal("000001", invoice);
 
             using var verify = database.OpenConnection();
             using var debt = verify.CreateCommand();
@@ -162,6 +247,40 @@ public sealed class PaymentMethodRegistryTests
         });
     }
 
+    [Theory]
+    [InlineData("0", 1, 0, "500000", 315000L, true, 500000L)]
+    [InlineData("0", 1, 0, "50000", 315000L, false, 50000L)]
+    [InlineData("315000", 0, 6, "2000000", 315000L, true, 2000000L)]
+    [InlineData("0", 1, 0, "200000", 315000L, false, 200000L)]
+    [InlineData("0", 1, 0, "999999999999999999999", 315000L, true, long.MaxValue)]
+    public void Payment_input_is_rejected_before_it_changes_the_text(
+        string current, int selectionStart, int selectionLength, string incoming,
+        long maximum, bool expectedReject, long expectedAmount)
+    {
+        var rejected = PaymentWindow.WouldExceedAmountLimit(
+            current, selectionStart, selectionLength, incoming, maximum, out var proposed);
+        Assert.Equal(expectedReject, rejected);
+        Assert.Equal(expectedAmount, proposed);
+    }
+    [Fact]
+    public void Payment_remaining_amount_rejects_overallocation_and_returns_exact_residual()
+    {
+        Assert.True(PaymentWindow.TryCalculateRemainingAmount(315000, new[] { 200000L }, out var remaining));
+        Assert.Equal(115000L, remaining);
+        Assert.True(PaymentWindow.TryCalculateRemainingAmount(315000, new[] { 50000L, 20000L }, out remaining));
+        Assert.Equal(245000L, remaining);
+        Assert.False(PaymentWindow.TryCalculateRemainingAmount(315000, new[] { 315001L }, out remaining));
+        Assert.Equal(0L, remaining);
+    }
+    [Theory]
+    [InlineData(500000L, 315000L, 315000L)]
+    [InlineData(50000L, 315000L, 50000L)]
+    [InlineData(50000L, 0L, 0L)]
+    [InlineData(-1L, 315000L, 0L)]
+    public void Payment_amount_is_clamped_to_the_remaining_invoice_limit(long requested, long maximum, long expected)
+    {
+        Assert.Equal(expected, PaymentWindow.ClampAmountToMaximum(requested, maximum));
+    }
     [Theory]
     [InlineData("۱۲۳٬۴۵۶", 123456L)]
     [InlineData("١٢٣٬٤٥٦", 123456L)]

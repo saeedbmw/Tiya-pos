@@ -1,4 +1,4 @@
-using System.Windows;
+﻿using System.Windows;
 using System.Windows.Controls;
 using TiyaPos.Services;
 
@@ -14,7 +14,8 @@ public partial class CustomerWindow : Window
     public CustomerRecord? SelectedCustomer { get; private set; }
     public CustomerWindow(CustomerService customers, UserSession actor, RecoveryCacheService recovery)
     {
-        InitializeComponent(); _customers = customers; _actor = actor; _recovery = recovery;
+        InitializeComponent();
+        WindowLayoutService.ApplyFixed(this, 960, 800); _customers = customers; _actor = actor; _recovery = recovery;
         AddDepositButton.IsEnabled = ReceiveDebtButton.IsEnabled = ApplyDepositButton.IsEnabled = StatementButton.IsEnabled = actor.IsManager; SearchBox.TextChanged += (_, _) => Refresh(); Refresh(); UpdatePendingStatus();
     }
     private void UpdatePendingStatus()

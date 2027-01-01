@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -12,13 +12,15 @@ public partial class ReportsWindow : Window
     private readonly UserSession _actor;
     public ReportsWindow(PosDatabase database, UserSession actor)
     {
-        InitializeComponent(); _reports=new ReportsService(database); _actor=actor;
+        InitializeComponent();
+        WindowLayoutService.ApplyFixed(this, 1320, 820); _reports=new ReportsService(database); _actor=actor;
         var today=DateTime.Today; _from=today.AddDays(-29); _to=today; UpdateDateLabels();
         RefreshData();
     }
     private DateTime _from, _to;
     private static readonly PersianCalendar Pc = new();
-    private static string Persian(DateTime d) => $"{Pc.GetYear(d):0000}/{Pc.GetMonth(d):00}/{Pc.GetDayOfMonth(d):00}";
+    private static string PersianDigits(string value)=>string.Concat(value.Select(ch=>ch >= '0' && ch <= '9' ? (char)('۰' + ch - '0') : ch));
+    private static string Persian(DateTime d) => PersianDigits($"{Pc.GetYear(d):0000}/{Pc.GetMonth(d):00}/{Pc.GetDayOfMonth(d):00}");
     private void UpdateDateLabels(){FromDate.Content=Persian(_from);ToDate.Content=Persian(_to);}
     private void PersianDate_Click(object sender,RoutedEventArgs e)
     {
@@ -28,7 +30,7 @@ public partial class ReportsWindow : Window
         var panel=new DockPanel{Margin=new Thickness(12)}; var nav=new Grid{Margin=new Thickness(0,0,0,8)};nav.ColumnDefinitions.Add(new ColumnDefinition());nav.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(140)});nav.ColumnDefinitions.Add(new ColumnDefinition());
         var prev=new Button{Content="‹"};var next=new Button{Content="›"};var title=new TextBlock{HorizontalAlignment=HorizontalAlignment.Center,FontWeight=FontWeights.Bold};Grid.SetColumn(title,1);Grid.SetColumn(next,2);nav.Children.Add(prev);nav.Children.Add(title);nav.Children.Add(next);DockPanel.SetDock(nav,Dock.Top);panel.Children.Add(nav);
         var days=new UniformGrid{Columns=7};panel.Children.Add(days);
-        void Render(){days.Children.Clear();title.Text=$"{year:0000}/{month:00}";foreach(var d in new[]{"ش","ی","د","س","چ","پ","ج"})days.Children.Add(new TextBlock{Text=d,HorizontalAlignment=HorizontalAlignment.Center});var first=Pc.ToDateTime(year,month,1,0,0,0,0);int offset=((int)first.DayOfWeek+1)%7;for(int j=0;j<offset;j++)days.Children.Add(new TextBlock());for(int j=1;j<=Pc.GetDaysInMonth(year,month);j++){int day=j;var btn=new Button{Content=j.ToString(),Margin=new Thickness(2)};btn.Click+=(_,_)=>{var selected=Pc.ToDateTime(year,month,day,0,0,0,0);if(from)_from=selected;else _to=selected;UpdateDateLabels();win.Close();};days.Children.Add(btn);}}
+        void Render(){days.Children.Clear();title.Text=PersianDigits($"{year:0000}/{month:00}");foreach(var d in new[]{"ش","ی","د","س","چ","پ","ج"})days.Children.Add(new TextBlock{Text=d,HorizontalAlignment=HorizontalAlignment.Center});var first=Pc.ToDateTime(year,month,1,0,0,0,0);int offset=((int)first.DayOfWeek+1)%7;for(int j=0;j<offset;j++)days.Children.Add(new TextBlock());for(int j=1;j<=Pc.GetDaysInMonth(year,month);j++){int day=j;var btn=new Button{Content=PersianDigits(j.ToString()),Margin=new Thickness(2)};btn.Click+=(_,_)=>{var selected=Pc.ToDateTime(year,month,day,0,0,0,0);if(from)_from=selected;else _to=selected;UpdateDateLabels();win.Close();};days.Children.Add(btn);}}
         prev.Click+=(_,_)=>{if(--month==0){month=12;year--;}Render();};next.Click+=(_,_)=>{if(++month==13){month=1;year++;}Render();};win.Content=panel;Render();win.ShowDialog();
     }
     private void Refresh_Click(object sender,RoutedEventArgs e)=>RefreshData();

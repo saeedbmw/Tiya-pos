@@ -3297,6 +3297,42 @@ public sealed class Stage61DatabaseIntegrationTests
         });
     }
 
+    [Fact]
+    public void Invoice_management_search_lists_active_and_cancelled_sales_with_audit_details()
+    {
+        WithDatabase(database =>
+        {
+            var (_, customerId, shiftId) = CreateContext(database);
+            var manager = LoadSession(database, "qa-manager");
+            var variant = LoadVariant(database, 1);
+            var invoice = new SalesService(database).CommitSale(
+                [new CartLine { Variant = variant, Quantity = 1 }], 0,
+                [new PaymentAllocation("cash", variant.SalePriceToman, "cash")],
+                "stage61-invoice-management-history", customerId, shiftId, "qa-stage61");
+
+            var service = new InvoiceManagementService(database);
+            var active = Assert.Single(service.Search(invoice, "active"));
+            Assert.Equal(invoice, active.InvoiceNumber);
+            Assert.False(active.IsCancelled);
+            Assert.Equal("QA Stage61 Customer", active.CustomerName);
+            Assert.Equal(1, active.ItemCount);
+            Assert.All(active.InvoiceNumberDisplay, ch => Assert.InRange(ch, '\u06F0', '\u06F9'));
+            Assert.Matches(@"^[\u06F0-\u06F9]{4}/[\u06F0-\u06F9]{2}/[\u06F0-\u06F9]{2} [\u06F0-\u06F9]{2}:[\u06F0-\u06F9]{2}$", active.CreatedAtDisplay);
+            Assert.Contains(active.TotalTomanDisplay, ch => ch >= '\u06F0' && ch <= '\u06F9');
+            var persianInvoice = string.Concat(invoice.Select(ch => (char)('\u06F0' + ch - '0')));
+            Assert.Single(service.Search(persianInvoice, "active"));
+
+            Assert.Equal(invoice, new SalesService(database).CancelInvoice(invoice, manager, "invoice management test cancellation"));
+            Assert.Empty(service.Search(invoice, "active"));
+            var cancelled = Assert.Single(service.Search(invoice, "cancelled"));
+            Assert.True(cancelled.IsCancelled);
+            Assert.Equal("qa-manager", cancelled.CancelledBy);
+            Assert.Equal("invoice management test cancellation", cancelled.CancellationReason);
+            Assert.Single(service.Search("QA Stage61 Customer", "all"));
+        });
+    }
+
+
     private static (long UserId, long CustomerId, long ShiftId) CreateContext(PosDatabase database)
     {
         using var db = database.OpenConnection();

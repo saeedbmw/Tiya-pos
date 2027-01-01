@@ -47,6 +47,26 @@ public sealed class OpenCartServiceTests
     }
 
     [Fact]
+    public void Suspended_cart_preserves_reserved_invoice_number_and_operation_key()
+    {
+        WithDatabase(database =>
+        {
+            SeedVariant(database, 1, 101, 5);
+            var service = new OpenCartService(database);
+            var id = service.Save([Line(1, 5, 1)], 0, invoiceNumber: "000007", operationKey: "cart-operation-7");
+
+            var summary = Assert.Single(service.ListOpen());
+            Assert.Equal("000007", summary.InvoiceNumber);
+            Assert.Equal("cart-operation-7", summary.OperationKey);
+
+            var loaded = Assert.IsType<(string Id, List<CartLine> Lines, long Discount, long? CustomerId, string? InvoiceNumber, string? OperationKey)>(service.LoadWithInvoiceDetails(id));
+            Assert.Equal("000007", loaded.InvoiceNumber);
+            Assert.Equal("cart-operation-7", loaded.OperationKey);
+            Assert.Single(loaded.Lines);
+        });
+    }
+
+    [Fact]
     public void Save_with_existing_id_updates_cart_without_creating_duplicate_rows()
     {
         WithDatabase(database =>

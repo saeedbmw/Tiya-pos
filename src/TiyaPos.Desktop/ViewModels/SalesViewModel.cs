@@ -30,8 +30,12 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
     private bool _discountInputValid = true;
     private string _status = "آماده ثبت فروش";
     private string _operationKey = Guid.NewGuid().ToString("N");
+    private string? _invoiceNumber;
+    private bool _preserveInvoiceOnEmpty;
     private CustomerRecord? _selectedCustomer;
     public CustomerRecord? SelectedCustomer { get => _selectedCustomer; private set { _selectedCustomer = value; OnPropertyChanged(); OnPropertyChanged(nameof(CustomerDisplay)); SaveRecoverySnapshot(); } }
+    public string? InvoiceNumber { get => _invoiceNumber; private set { if (_invoiceNumber == value) return; _invoiceNumber = value; OnPropertyChanged(); OnPropertyChanged(nameof(InvoiceNumberDisplay)); } }
+    public string InvoiceNumberDisplay => InvoiceNumber ?? "—";
     public string CustomerDisplay => SelectedCustomer is null ? "بدون مشتری انتخاب‌شده" : $"{SelectedCustomer.FullName} | {SelectedCustomer.Mobile}";
     private readonly CustomerService _customerService;
     private readonly ShiftService _shiftService;
@@ -76,7 +80,16 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
         ResumeCartCommand = new RelayCommand(_ => ResumeSelectedCart());
         SelectCustomerCommand = new RelayCommand(_ => SelectCustomer());
         CheckoutCardCommand = new RelayCommand(_ => OpenPaymentDialog());
-        Cart.CollectionChanged += (_, _) => { RefreshTotals(); SaveRecoverySnapshot(); };
+        Cart.CollectionChanged += (_, _) =>
+        {
+            if (Cart.Count == 0 && !_preserveInvoiceOnEmpty && InvoiceNumber is not null)
+            {
+                new InvoiceNumberService(_database).Release(_operationKey);
+                InvoiceNumber = null;
+                _operationKey = Guid.NewGuid().ToString("N");
+            }
+            RefreshTotals(); SaveRecoverySnapshot();
+        };
         _recoveryTimer = new DispatcherTimer { Interval = _recovery.CheckpointInterval };
         _recoveryTimer.Tick += (_, _) => SaveRecoverySnapshot();
         _recoveryTimer.Start();
@@ -159,6 +172,11 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
     private void Add(ProductVariant variant)
     {
         if (variant.StockQuantity < 1) { Status = "این تنوع موجودی ندارد."; return; }
+        if (Cart.Count == 0 && InvoiceNumber is null)
+        {
+            try { InvoiceNumber = new InvoiceNumberService(_database).Reserve(_operationKey); }
+            catch (Exception ex) { Status = "تخصیص شماره فاکتور ناموفق بود: " + ex.Message; return; }
+        }
         var existing = Cart.FirstOrDefault(x => x.Variant.Id == variant.Id);
         if (existing is not null) { if (existing.Quantity < variant.StockQuantity) existing.Quantity++; else Status = "بیشتر از موجودی قابل افزودن نیست."; }
         else Cart.Add(new CartLine { Variant = variant });
@@ -178,8 +196,11 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
     {
         try
         {
-            _openCartId = _openCarts.Save(Cart.ToArray(), Discount, _openCartId, SelectedCustomer?.Id);
-            Cart.Clear(); Discount = 0; SelectedCustomer = null; _openCartId = null; _recovery.Clear(_recoveryKey);
+            _openCartId = _openCarts.Save(Cart.ToArray(), Discount, _openCartId, SelectedCustomer?.Id, InvoiceNumber, _operationKey);
+            _preserveInvoiceOnEmpty = true;
+            try { Cart.Clear(); } finally { _preserveInvoiceOnEmpty = false; }
+            InvoiceNumber = null; _operationKey = Guid.NewGuid().ToString("N");
+            Discount = 0; SelectedCustomer = null; _openCartId = null; _recovery.Clear(_recoveryKey);
             RefreshOpenCarts(); Status = "فاکتور باز ذخیره شد؛ هر زمان می‌توانید آن را بازیابی کنید.";
         }
         catch (Exception ex) { Status = ex.Message; }
@@ -200,11 +221,25 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
             if (Cart.Count > 0)
             {
                 if (_openCartId is null) { Status = "ابتدا فاکتور جاری را ذخیره کنید تا اطلاعات آن از بین نرود."; return; }
-                _openCartId = _openCarts.Save(Cart.ToArray(), Discount, _openCartId, SelectedCustomer?.Id);
+                _openCartId = _openCarts.Save(Cart.ToArray(), Discount, _openCartId, SelectedCustomer?.Id, InvoiceNumber, _operationKey);
+                if (SelectedOpenCart.Id == _openCartId)
+                {
+                    Status = "همین فاکتور در حال استفاده است و شماره آن حفظ شد.";
+                    return;
+                }
+                _preserveInvoiceOnEmpty = true;
+                try { Cart.Clear(); } finally { _preserveInvoiceOnEmpty = false; }
+                InvoiceNumber = null;
+                _operationKey = Guid.NewGuid().ToString("N");
+                Discount = 0;
+                SelectedCustomer = null;
+                _openCartId = null;
             }
-            var saved = _openCarts.LoadWithCustomer(SelectedOpenCart.Id);
+            var saved = _openCarts.LoadWithInvoiceDetails(SelectedOpenCart.Id);
             if (saved is null) { RefreshOpenCarts(); Status = "فاکتور انتخاب‌شده دیگر وجود ندارد."; return; }
             _openCartId = saved.Value.Id;
+            _operationKey = ResolveRecoveryOperationKey(saved.Value.OperationKey);
+            InvoiceNumber = saved.Value.InvoiceNumber ?? new InvoiceNumberService(_database).Reserve(_operationKey);
             foreach (var line in saved.Value.Lines) Cart.Add(line);
             Discount = Math.Min(saved.Value.Discount, Subtotal);
             SelectedCustomer = saved.Value.CustomerId is long customerId ? _customerService.GetById(customerId) : null;
@@ -250,7 +285,7 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
     }
 
     internal sealed record RecoveryLine(long VariantId, int Quantity);
-    internal sealed record SalesRecoveryPayload(List<RecoveryLine> Lines, long DiscountToman, string? OperationKey = null, long? CustomerId = null, string? OpenCartId = null);
+    internal sealed record SalesRecoveryPayload(List<RecoveryLine> Lines, long DiscountToman, string? OperationKey = null, long? CustomerId = null, string? OpenCartId = null, string? InvoiceNumber = null);
 
     internal static string ResolveRecoveryOperationKey(string? operationKey) =>
         !string.IsNullOrWhiteSpace(operationKey) && operationKey.Length <= 128
@@ -263,7 +298,7 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
         try
         {
             if (Cart.Count == 0) { _recovery.Clear(_recoveryKey); return; }
-            var payload = new SalesRecoveryPayload(Cart.Select(x => new RecoveryLine(x.Variant.Id, x.Quantity)).ToList(), Discount, _operationKey, SelectedCustomer?.Id, _openCartId);
+            var payload = new SalesRecoveryPayload(Cart.Select(x => new RecoveryLine(x.Variant.Id, x.Quantity)).ToList(), Discount, _operationKey, SelectedCustomer?.Id, _openCartId, InvoiceNumber);
             _recovery.Save(_recoveryKey, "sales-cart", payload);
         }
         catch (Exception ex) { Status = "ذخیره موقت عملیات ناموفق بود: " + ex.Message; }
@@ -276,7 +311,7 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
         try
         {
             var payload = _recovery.Deserialize<SalesRecoveryPayload>(snapshot);
-            if (payload is null || payload.Lines.Count == 0) { _recovery.Clear(_recoveryKey); _operationKey = ResolveRecoveryOperationKey(null); return; }
+            if (payload is null || payload.Lines.Count == 0) { if (payload?.OperationKey is not null) new InvoiceNumberService(_database).Release(payload.OperationKey); _recovery.Clear(_recoveryKey); _operationKey = ResolveRecoveryOperationKey(null); return; }
             var committedInvoice = _sales.FindCommittedInvoiceByOperationKey(payload.OperationKey);
             if (committedInvoice is not null)
             {
@@ -287,8 +322,9 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
                 return;
             }
             var answer = MessageBox.Show("یک سبد فروش نیمه‌تمام از اجرای قبلی پیدا شد. آیا بازیابی شود؟", "بازیابی عملیات نیمه‌تمام", MessageBoxButton.YesNo, MessageBoxImage.Question);
-            if (answer != MessageBoxResult.Yes) { _recovery.Clear(_recoveryKey); _operationKey = ResolveRecoveryOperationKey(null); return; }
+            if (answer != MessageBoxResult.Yes) { if (payload.OperationKey is not null) new InvoiceNumberService(_database).Release(payload.OperationKey); _recovery.Clear(_recoveryKey); _operationKey = ResolveRecoveryOperationKey(null); return; }
             _operationKey = ResolveRecoveryOperationKey(payload.OperationKey);
+            InvoiceNumber = payload.InvoiceNumber ?? new InvoiceNumberService(_database).Reserve(_operationKey);
             _openCartId = payload.OpenCartId;
             _restoringRecovery = true;
             SelectedCustomer = payload.CustomerId is long customerId ? _customerService.GetById(customerId) : null;
@@ -304,7 +340,7 @@ public sealed class SalesViewModel : INotifyPropertyChanged, IDisposable
             }
             Discount = Math.Min(payload.DiscountToman, Subtotal);
             _restoringRecovery = false;
-            if (Cart.Count == 0) { _recovery.Clear(_recoveryKey); _operationKey = ResolveRecoveryOperationKey(null); Status = "سبد قبلی قابل بازیابی نبود؛ کالاها ممکن است غیرفعال یا ناموجود شده باشند."; }
+            if (Cart.Count == 0) { new InvoiceNumberService(_database).Release(_operationKey); InvoiceNumber = null; _recovery.Clear(_recoveryKey); _operationKey = ResolveRecoveryOperationKey(null); Status = "سبد قبلی قابل بازیابی نبود؛ کالاها ممکن است غیرفعال یا ناموجود شده باشند."; }
             else { Status = $"سبد نیمه‌تمام بازیابی شد ({Cart.Count} ردیف)."; SaveRecoverySnapshot(); }
         }
         catch (Exception ex) { _restoringRecovery = false; Status = "بازیابی سبد نیمه‌تمام ناموفق بود: " + ex.Message; }

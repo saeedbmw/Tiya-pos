@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Collections.ObjectModel;
@@ -26,7 +26,8 @@ public partial class InventoryWindow : Window
     private sealed record InventoryDraft(string? ProductName,string? Category,string? Barcode,string? Size,string? Color,string? SalePrice,string? PurchasePrice,string? OpeningStock,string? MinimumStock,long? SelectedVariantId,string? SupplierName,string? SupplierMobile,string? SupplierNote,long? SupplierId,string? SupplierInvoice,string? PurchaseQuantity,string? PurchaseUnitCost,PurchaseDraftRow[] PurchaseLines,string? AdjustmentDelta,string? AdjustmentReason,int AdjustmentDirectionIndex,int AdjustmentCategoryIndex,string? CountedQuantity,string? StocktakeNote,string? DefectiveQuantity,string? DefectiveReason,string? SupplierPaymentAmount,string? SupplierCashPercent,string? SupplierPaymentMethod,string? SupplierPaymentReference,string? SupplierCheckDueDate,string? SupplierCheckImagePath,string PurchaseOperationKey,string StocktakeOperationKey,string SupplierPaymentOperationKey,string AdjustmentOperationKey);
     public InventoryWindow(PosDatabase database)
     {
-        InitializeComponent(); _service=new InventoryService(database,App.CurrentUser); _recovery=new RecoveryCacheService(database); _recoveryKey=$"inventory-draft-user-{App.CurrentUser.UserId}"; PurchaseDraftGrid.ItemsSource=_purchaseLines; LoadSuppliers(); RefreshRows();
+        InitializeComponent();
+        WindowLayoutService.ApplyFixed(this, 1480, 900); _service=new InventoryService(database,App.CurrentUser); _recovery=new RecoveryCacheService(database); _recoveryKey=$"inventory-draft-user-{App.CurrentUser.UserId}"; PurchaseDraftGrid.ItemsSource=_purchaseLines; LoadSuppliers(); RefreshRows();
         foreach(var box in new[]{ProductName,Category,Barcode,Size,Color,SalePrice,PurchasePrice,OpeningStock,MinimumStock,SupplierName,SupplierMobile,SupplierNote,PurchaseQuantity,PurchaseUnitCost,SupplierInvoice,AdjustmentDelta,AdjustmentReason,CountedQuantity,StocktakeNote,DefectiveQuantity,DefectiveReason,SupplierPaymentAmount,SupplierCashPercent,SupplierPaymentReference,SupplierCheckDueDate,SupplierCheckImagePath}) box.TextChanged += DraftField_Changed;
         _purchaseLines.CollectionChanged += (_,_) => SaveRecovery();
         SupplierCombo.SelectionChanged += (_,_)=>SaveRecovery();

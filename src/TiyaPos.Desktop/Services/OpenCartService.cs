@@ -7,22 +7,22 @@ namespace TiyaPos.Services;
 public sealed class OpenCartService(PosDatabase database)
 {
     private sealed record SavedLine(long VariantId, int Quantity);
-    public sealed record OpenCartSummary(string Id, string Label, int LineCount, long DiscountToman, string UpdatedAt);
+    public sealed record OpenCartSummary(string Id, string Label, int LineCount, long DiscountToman, string UpdatedAt, string? InvoiceNumber, string? OperationKey);
 
     public List<OpenCartSummary> ListOpen()
     {
         using var db = database.OpenConnection(); using var cmd = db.CreateCommand();
-        cmd.CommandText = "SELECT id,label,cart_json,discount_toman,updated_at FROM open_carts ORDER BY updated_at DESC";
+        cmd.CommandText = "SELECT id,label,cart_json,discount_toman,updated_at,invoice_number,operation_key FROM open_carts ORDER BY updated_at DESC";
         using var reader = cmd.ExecuteReader(); var result = new List<OpenCartSummary>();
         while (reader.Read())
         {
             var saved = JsonSerializer.Deserialize<List<SavedLine>>(reader.GetString(2)) ?? [];
-            result.Add(new OpenCartSummary(reader.GetString(0), reader.GetString(1), saved.Count, reader.GetInt64(3), reader.GetString(4)));
+            result.Add(new OpenCartSummary(reader.GetString(0), reader.GetString(1), saved.Count, reader.GetInt64(3), reader.GetString(4), reader.IsDBNull(5) ? null : reader.GetString(5), reader.IsDBNull(6) ? null : reader.GetString(6)));
         }
         return result;
     }
 
-    public string Save(IReadOnlyCollection<CartLine> lines, long discountToman, string? existingId = null, long? customerId = null)
+    public string Save(IReadOnlyCollection<CartLine> lines, long discountToman, string? existingId = null, long? customerId = null, string? invoiceNumber = null, string? operationKey = null)
     {
         ArgumentNullException.ThrowIfNull(lines);
         if (lines.Count == 0) throw new InvalidOperationException("سبد خالی را نمی‌توان به‌عنوان فاکتور باز ذخیره کرد.");
@@ -69,9 +69,9 @@ public sealed class OpenCartService(PosDatabase database)
                 throw new InvalidOperationException("مشتری انتخاب‌شده معتبر یا فعال نیست.");
         }
         using var cmd = db.CreateCommand(); cmd.Transaction = tx;
-        cmd.CommandText = "INSERT INTO open_carts(id,label,cart_json,discount_toman,customer_id,updated_at) VALUES($id,$label,$json,$discount,$customer,CURRENT_TIMESTAMP) ON CONFLICT(id) DO UPDATE SET cart_json=excluded.cart_json,discount_toman=excluded.discount_toman,customer_id=excluded.customer_id,updated_at=CURRENT_TIMESTAMP";
+        cmd.CommandText = "INSERT INTO open_carts(id,label,cart_json,discount_toman,customer_id,updated_at,invoice_number,operation_key) VALUES($id,$label,$json,$discount,$customer,CURRENT_TIMESTAMP,$invoice,$operation) ON CONFLICT(id) DO UPDATE SET cart_json=excluded.cart_json,discount_toman=excluded.discount_toman,customer_id=excluded.customer_id,updated_at=CURRENT_TIMESTAMP,invoice_number=excluded.invoice_number,operation_key=excluded.operation_key";
         cmd.Parameters.AddWithValue("$id", id); cmd.Parameters.AddWithValue("$label", $"فاکتور باز {DateTime.Now:HH:mm}");
-        cmd.Parameters.AddWithValue("$json", json); cmd.Parameters.AddWithValue("$discount", discountToman); cmd.Parameters.AddWithValue("$customer", (object?)customerId ?? DBNull.Value); cmd.ExecuteNonQuery();
+        cmd.Parameters.AddWithValue("$json", json); cmd.Parameters.AddWithValue("$discount", discountToman); cmd.Parameters.AddWithValue("$customer", (object?)customerId ?? DBNull.Value); cmd.Parameters.AddWithValue("$invoice", (object?)invoiceNumber ?? DBNull.Value); cmd.Parameters.AddWithValue("$operation", (object?)operationKey ?? DBNull.Value); cmd.ExecuteNonQuery();
         using var audit = db.CreateCommand(); audit.Transaction = tx;
         audit.CommandText = "INSERT INTO audit_log(actor,action,entity_type,entity_id,details_json) VALUES('local-operator','cart.saved','open_cart',$id,$details)";
         audit.Parameters.AddWithValue("$id", id); audit.Parameters.AddWithValue("$details", "{\"lineCount\":" + lines.Count + "}"); audit.ExecuteNonQuery();
@@ -92,14 +92,21 @@ public sealed class OpenCartService(PosDatabase database)
 
     public (string Id, List<CartLine> Lines, long Discount, long? CustomerId)? LoadWithCustomer(string id)
     {
+        var detailed = LoadWithInvoiceDetails(id);
+        return detailed is null ? null : (detailed.Value.Id, detailed.Value.Lines, detailed.Value.Discount, detailed.Value.CustomerId);
+    }
+
+    public (string Id, List<CartLine> Lines, long Discount, long? CustomerId, string? InvoiceNumber, string? OperationKey)? LoadWithInvoiceDetails(string id)
+    {
         if (string.IsNullOrWhiteSpace(id))
             throw new ArgumentException("شناسه سبد باز الزامی است.", nameof(id));
         using var db = database.OpenConnection(); using var cmd = db.CreateCommand();
-        cmd.CommandText = "SELECT id,cart_json,discount_toman,customer_id FROM open_carts WHERE id=$id";
+        cmd.CommandText = "SELECT id,cart_json,discount_toman,customer_id,invoice_number,operation_key FROM open_carts WHERE id=$id";
         cmd.Parameters.AddWithValue("$id", id);
         using var reader = cmd.ExecuteReader(); if (!reader.Read()) return null;
         var savedId = reader.GetString(0); var saved = JsonSerializer.Deserialize<List<SavedLine>>(reader.GetString(1)) ?? [];
-        var discount = reader.GetInt64(2); var customerId = reader.IsDBNull(3) ? (long?)null : reader.GetInt64(3); reader.Close();
+        var discount = reader.GetInt64(2); var customerId = reader.IsDBNull(3) ? (long?)null : reader.GetInt64(3);
+        var invoiceNumber = reader.IsDBNull(4) ? null : reader.GetString(4); var operationKey = reader.IsDBNull(5) ? null : reader.GetString(5); reader.Close();
         var lines = new List<CartLine>();
         foreach (var item in saved)
         {
@@ -111,7 +118,7 @@ public sealed class OpenCartService(PosDatabase database)
             var variant = new ProductVariant(r.GetInt64(0), r.GetInt64(1), r.GetString(2), r.GetString(3), r.IsDBNull(4) ? null : r.GetString(4), r.IsDBNull(5) ? null : r.GetString(5), r.GetInt64(6), r.GetInt32(7));
             if (variant.StockQuantity > 0) lines.Add(new CartLine { Variant = variant, Quantity = Math.Min(item.Quantity, variant.StockQuantity) });
         }
-        return (savedId, lines, discount, customerId);
+        return (savedId, lines, discount, customerId, invoiceNumber, operationKey);
     }
 
     public void Delete(string id)

@@ -1,4 +1,4 @@
-using System.Windows;
+﻿using System.Windows;
 using TiyaPos.Services;
 
 namespace TiyaPos;
@@ -6,7 +6,8 @@ namespace TiyaPos;
 public partial class UserManagementWindow : Window
 {
     private readonly AuthService _auth; private readonly UserSession _actor;
-    public UserManagementWindow(AuthService auth,UserSession actor) { InitializeComponent(); _auth=auth; _actor=actor; Refresh(); }
+    public UserManagementWindow(AuthService auth,UserSession actor) { InitializeComponent();
+        WindowLayoutService.ApplyFixed(this, 900, 720); _auth=auth; _actor=actor; Refresh(); }
     private void Refresh() { UsersGrid.ItemsSource=_auth.ListUsers(_actor).Select(x=>new UserRow(x.Username,x.DisplayName,x.Role=="manager"?"مدیر":"فروشنده",x.Active)).ToList(); }
     private void Create_Click(object sender,RoutedEventArgs e) { try { _auth.CreateSeller(_actor,NewUsername.Text,NewDisplayName.Text,NewPassword.Password); NewUsername.Clear();NewDisplayName.Clear();NewPassword.Clear();Refresh();MessageBox.Show("حساب فروشنده ایجاد شد."); } catch(Exception ex) { MessageBox.Show(ex.Message,"خطا",MessageBoxButton.OK,MessageBoxImage.Warning); } }
     private void Activate_Click(object sender,RoutedEventArgs e) => ChangeSelectedStatus(true);

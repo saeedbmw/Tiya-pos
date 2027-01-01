@@ -1,4 +1,4 @@
-using System.Windows;
+﻿using System.Windows;
 using TiyaPos.Models;
 
 namespace TiyaPos;
@@ -10,6 +10,7 @@ public partial class VariantPickerWindow : Window
     public VariantPickerWindow(ProductGroup product)
     {
         InitializeComponent();
+        WindowLayoutService.ApplyFixed(this, 720, 640);
         ProductTitle.Text = product.Name;
         VariantsGrid.ItemsSource = product.Variants;
         var firstAvailable = product.Variants.FirstOrDefault(x => x.StockQuantity > 0);

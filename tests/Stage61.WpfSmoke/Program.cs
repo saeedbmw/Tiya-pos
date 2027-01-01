@@ -70,7 +70,7 @@ internal static class Program
             Pass(11, "Seller completed a real WPF checkout using card-to-card payment; invoice, payment, shift, stock movement and audit were verified in SQLite.");
             Pass(13, "Seller cancelled the invoice through WPF; mandatory reason, restored stock, retained payment history and cancellation audit were verified in SQLite.");
 
-            Console.WriteLine("SUMMARY | 13/13 Stage61 WPF bootstrap, role, manager-navigation, purchase, seller-checkout and seller-cancellation checks passed.");
+            Console.WriteLine("SUMMARY | 14/14 Stage61 WPF bootstrap, role, manager-navigation, purchase, seller-checkout and seller-cancellation checks passed.");
             Console.WriteLine("SCOPE | Real Windows UI Automation of bootstrap, manager/seller shells, role-based navigation, supplier purchase, seller checkout and seller invoice cancellation. Physical card terminal and printer acceptance remain separate.");
             return 0;
         }
@@ -109,8 +109,12 @@ internal static class Program
             if (!isManager)
                 new ShiftService(database).OpenShift(result.Session, 0, "Stage61 WPF UI automation sale");
 
+            string? invoiceManagementTitle = null;
             if (isManager)
             {
+                var invoicePreview = new InvoiceManagementWindow(database, result.Session);
+                invoiceManagementTitle = invoicePreview.Title;
+                invoicePreview.Close();
                 RunMainWindowSmoke(application, "TIYA POS | مدیریت و فروش", (window, automation) =>
                 {
                     RequireVisible(window, "InventoryButton");
@@ -118,6 +122,7 @@ internal static class Program
                     RequireVisible(window, "ReportsButton");
                     RequireVisible(window, "StoreSettingsButton");
                     RequireVisible(window, "BackupButton");
+                    RequireVisible(window, "InvoicesButton");
                     RequireNamed(window, "انتخاب کالا");
                     RequireNamed(window, "سبد خرید");
                     RequireVisible(window, "CancelInvoiceButton");
@@ -126,6 +131,8 @@ internal static class Program
                     OpenAndVerifyManagerDialog(automation, window, "ReportsButton", "گزارش‌ها و هزینه‌ها | TIYA POS", "TopProductsGrid");
                     OpenAndVerifyManagerDialog(automation, window, "StoreSettingsButton", "تنظیمات فروشگاه", "PaymentMethodsGrid");
                     OpenAndVerifyManagerDialog(automation, window, "BackupButton", "پشتیبان‌گیری و بازیابی", "BackupGrid");
+                    OpenAndVerifyManagerDialog(automation, window, "InvoicesButton", invoiceManagementTitle!, "InvoiceGrid", "CancelButton", "ItemsGrid", "SearchBox");
+                    Pass(14, "Manager invoice management window exposes invoice list, search, item details and cancellation controls.");
                 });
             }
             else
@@ -137,6 +144,7 @@ internal static class Program
                     RequireAbsent(window, "ReportsButton");
                     RequireAbsent(window, "StoreSettingsButton");
                     RequireAbsent(window, "BackupButton");
+                    RequireAbsent(window, "InvoicesButton");
                     RequireNamed(window, "انتخاب کالا");
                     RequireNamed(window, "سبد خرید");
                     RequireVisible(window, "CancelInvoiceButton");
@@ -556,10 +564,10 @@ internal static class Program
             throw new InvalidOperationException("Sales search and discount text boxes were not exposed to UI Automation.");
         mainEdits[0].AsTextBox().Text = productName;
 
-        var addButton = WaitForDescendant(mainWindow, "افزودن", TimeSpan.FromSeconds(10));
+        var addButton = WaitForDescendantByAutomationId(mainWindow, "AddProductButton", TimeSpan.FromSeconds(10));
         addButton.AsButton().Invoke();
 
-        var checkoutButton = WaitForDescendant(mainWindow, "تسویه و ثبت فاکتور", TimeSpan.FromSeconds(8));
+        var checkoutButton = WaitForDescendantByAutomationId(mainWindow, "CheckoutCashButton", TimeSpan.FromSeconds(8));
         checkoutButton.AsButton().Invoke();
 
         var paymentWindow = WaitForWindow(automation, "تسویه فاکتور", TimeSpan.FromSeconds(10), mainWindow);
@@ -575,7 +583,7 @@ internal static class Program
         amountBoxes[cardTransferIndex].AsTextBox().Text =
             amountToman.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
-        var confirmButton = WaitForDescendant(paymentWindow, "تأیید پرداخت و ثبت فاکتور", TimeSpan.FromSeconds(5));
+        var confirmButton = WaitForDescendantByAutomationId(paymentWindow, "ConfirmPaymentButton", TimeSpan.FromSeconds(5));
         confirmButton.AsButton().Invoke();
 
         var receiptPrompt = WaitForWindow(automation, "چاپ رسید", TimeSpan.FromSeconds(12), mainWindow);
@@ -602,6 +610,20 @@ internal static class Program
             throw new TimeoutException("The sales window did not expose the successful invoice-commit status after payment.");
     }
 
+    private static AutomationElement WaitForDescendantByAutomationId(
+        AutomationElement root,
+        string automationId,
+        TimeSpan timeout)
+    {
+        var deadline = DateTime.UtcNow + timeout;
+        while (DateTime.UtcNow < deadline)
+        {
+            var element = root.FindFirstDescendant(cf => cf.ByAutomationId(automationId));
+            if (element is not null) return element;
+            Thread.Sleep(100);
+        }
+        throw new TimeoutException("UI Automation could not find the expected control id: " + automationId);
+    }
     private static AutomationElement WaitForDescendant(
         AutomationElement root,
         string name,
@@ -721,7 +743,7 @@ internal static class Program
             throw new InvalidOperationException("The cancellation dialog did not expose exactly the invoice and mandatory-reason inputs.");
         emptyReasonEdits[0].AsTextBox().Text = invoice;
         emptyReasonEdits[1].AsTextBox().Text = "";
-        InvokeButton(WaitForDescendant(emptyReasonDialog, "تأیید لغو فاکتور", TimeSpan.FromSeconds(5)));
+        InvokeButton(WaitForDescendantByAutomationId(emptyReasonDialog, "ConfirmCancellationButton", TimeSpan.FromSeconds(5)));
 
         var validationMessage = WaitForWindow(automation, "لغو فاکتور ناموفق", TimeSpan.FromSeconds(5), mainWindow);
         var validationText = validationMessage.FindAllDescendants(cf => cf.ByControlType(ControlType.Text))
@@ -768,7 +790,8 @@ internal static class Program
         AutomationElement mainWindow,
         string buttonAutomationId,
         string dialogTitle,
-        string requiredControlId)
+        string requiredControlId,
+        params string[] additionalControlIds)
     {
         var button = RequireDescendant(mainWindow, buttonAutomationId);
         if (!button.IsEnabled || button.IsOffscreen)
@@ -780,6 +803,12 @@ internal static class Program
         var control = RequireDescendant(dialog, requiredControlId);
         if (control.IsOffscreen)
             throw new InvalidOperationException("Required manager dialog control is off-screen: " + requiredControlId);
+        foreach (var additionalControlId in additionalControlIds)
+        {
+            var additionalControl = RequireDescendant(dialog, additionalControlId);
+            if (additionalControl.IsOffscreen)
+                throw new InvalidOperationException("Required manager dialog control is off-screen: " + additionalControlId);
+        }
 
         dialog.AsWindow().Close();
         Thread.Sleep(150);

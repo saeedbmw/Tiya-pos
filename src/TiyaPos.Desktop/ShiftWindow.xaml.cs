@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.Windows;
 using TiyaPos.Services;
 
@@ -11,7 +11,8 @@ public partial class ShiftWindow : Window
     private long? _shiftId;
     public ShiftWindow(ShiftService service, UserSession user)
     {
-        InitializeComponent(); _service=service;_user=user;UserText.Text=$"کاربر: {user.DisplayName} ({user.Username})";Refresh();
+        InitializeComponent();
+        WindowLayoutService.ApplyFixed(this, 920, 760); _service=service;_user=user;UserText.Text=$"کاربر: {user.DisplayName} ({user.Username})";Refresh();
     }
     private static bool TryAmount(string text,out long amount)=>long.TryParse(text.Replace(",","").Replace("٬","").Trim(),NumberStyles.Integer,CultureInfo.InvariantCulture,out amount)&&amount>=0;
     private void Refresh()

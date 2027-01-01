@@ -1,8 +1,8 @@
-<Window x:Class="TiyaPos.VariantPickerWindow"
+﻿<Window x:Class="TiyaPos.VariantPickerWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="انتخاب رنگ و سایز" Width="560" Height="520" MinWidth="500" MinHeight="420"
-        WindowStartupLocation="CenterOwner" ResizeMode="CanResize" FlowDirection="LeftToRight"
+        WindowStartupLocation="CenterOwner" ResizeMode="NoResize" FlowDirection="LeftToRight"
         Background="#FFF9F6F2" FontFamily="Vazirmatn">
     <Grid Margin="20">
         <Grid.RowDefinitions>

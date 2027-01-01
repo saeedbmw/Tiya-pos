@@ -9,7 +9,7 @@
   <Window.Resources>
     <local:PlusVisibilityConverter x:Key="PlusVisibility"/>
     <local:EmptyVisibilityConverter x:Key="EmptyVisibility"/>
-    <local:AspectHeightConverter x:Key="AspectHeight"/>
+    <local:AspectHeightConverter x:Key="AspectHeight"/><local:PersianNumberConverter x:Key="PersianNumber"/>
     <Style x:Key="CategoryTab" TargetType="Button">
       <Setter Property="FlowDirection" Value="RightToLeft"/>
       <Setter Property="Height" Value="34"/><Setter Property="Padding" Value="16,0"/><Setter Property="Margin" Value="0,0,8,0"/>
@@ -94,7 +94,7 @@
     </Style>
     <Style x:Key="NavAction" TargetType="Button">
       <Setter Property="FlowDirection" Value="RightToLeft"/>
-      <Setter Property="Height" Value="58"/><Setter Property="Margin" Value="2,2"/>
+      <Setter Property="Height" Value="58"/><Setter Property="Margin" Value="2,2"/><Setter Property="ContentTemplate"><Setter.Value><DataTemplate><TextBlock Text="{Binding}" TextAlignment="Center" TextWrapping="Wrap" FontSize="11.5" HorizontalAlignment="Center" VerticalAlignment="Center"/></DataTemplate></Setter.Value></Setter>
       <Setter Property="Background" Value="Transparent"/><Setter Property="Foreground" Value="#FFF4F7"/>
       <Setter Property="FontSize" Value="11.5"/><Setter Property="FontWeight" Value="Medium"/>
       <Setter Property="BorderThickness" Value="0"/><Setter Property="Padding" Value="3"/>
@@ -141,7 +141,7 @@
     </Style>
   </Window.Resources>
 
-  <Viewbox x:Name="DashboardViewbox" Stretch="Uniform" StretchDirection="DownOnly" HorizontalAlignment="Center" VerticalAlignment="Center">
+  <Viewbox x:Name="DashboardViewbox" Stretch="Uniform" StretchDirection="Both" HorizontalAlignment="Center" VerticalAlignment="Center">
   <Grid x:Name="DashboardRoot" Width="1600" Height="900" Background="{StaticResource Canvas}" ClipToBounds="True">
     <Grid.ColumnDefinitions><ColumnDefinition x:Name="SidebarColumn" Width="108"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
 
@@ -163,16 +163,16 @@
             </Button>
           </Grid>
           <Button x:Name="SalesNavButton" Style="{StaticResource NavAction}" Width="88" Height="68" Margin="0,2,0,4" Tag="&#xE80F;" Content="فروش" FontSize="12" FontWeight="Bold"><Button.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#D95384"/><GradientStop Color="#B33966" Offset="1"/></LinearGradientBrush></Button.Background><Button.Effect><DropShadowEffect Color="#772D4E" Opacity="0.28" BlurRadius="20" ShadowDepth="8"/></Button.Effect></Button>
-          <Button Style="{StaticResource NavAction}" Tag="&#xE7B8;" Content="کالا و انبار" x:Name="InventoryButton" Click="Inventory_Click"/>
-          <Button Style="{StaticResource NavAction}" Tag="&#xE8C7;" Content="صندوق و شیفت" Click="Shift_Click"/>
-          <Button Style="{StaticResource NavAction}" Tag="&#xE9D2;" Content="گزارش‌ها" x:Name="ReportsButton" Click="Reports_Click"/>
-          <Button Style="{StaticResource NavAction}" Tag="&#xE713;" Content="تنظیمات" x:Name="StoreSettingsButton" Click="StoreSettings_Click"/>
-          <Button Style="{StaticResource NavAction}" Tag="&#xE716;" Content="کاربران" x:Name="UserManagementButton" Click="Users_Click"/>
-          <Button Style="{StaticResource NavAction}" Tag="&#xE749;" Content="چاپ رسید" Click="PrintReceiptAgain_Click"/>
-          <Button Style="{StaticResource NavAction}" Tag="&#xE74E;" Content="پشتیبان" x:Name="BackupButton" Click="Backup_Click"/>
+          <Button Style="{StaticResource NavAction}" Tag="&#xE7B8;" Content="کالا و انبار" x:Name="InventoryButton" Click="Inventory_Click" AutomationProperties.AutomationId="InventoryButton"/>
+          <Button x:Name="ShiftButton" Style="{StaticResource NavAction}" Tag="&#xE8C7;" Content="صندوق و شیفت" Click="Shift_Click"/>
+          <Button Style="{StaticResource NavAction}" Tag="&#xE9D2;" Content="گزارش‌ها" x:Name="ReportsButton" Click="Reports_Click" AutomationProperties.AutomationId="ReportsButton"/>
+          <Button Style="{StaticResource NavAction}" Tag="&#xE8A5;" Content="فاکتورها" x:Name="InvoicesButton" Click="Invoices_Click" AutomationProperties.AutomationId="InvoicesButton"/>
+          <Button Style="{StaticResource NavAction}" Tag="&#xE711;" Content="لغو فاکتور" x:Name="CancelInvoiceButton" Click="CancelInvoice_Click" AutomationProperties.AutomationId="CancelInvoiceButton"/>
+          <Button Style="{StaticResource NavAction}" Tag="&#xE713;" Content="تنظیمات" x:Name="StoreSettingsButton" Click="StoreSettings_Click" AutomationProperties.AutomationId="StoreSettingsButton"/>
+          <Button Style="{StaticResource NavAction}" Tag="&#xE716;" Content="کاربران" x:Name="UserManagementButton" Click="Users_Click" AutomationProperties.AutomationId="UserManagementButton"/>
+          <Button Style="{StaticResource NavAction}" Tag="&#xE74E;" Content="پشتیبان" x:Name="BackupButton" Click="Backup_Click" AutomationProperties.AutomationId="BackupButton"/>
         </StackPanel>
         <StackPanel DockPanel.Dock="Bottom">
-          <Button Style="{StaticResource NavAction}" Tag="&#xE8BB;" Content="لغو فاکتور" x:Name="CancelInvoiceButton" Click="CancelInvoice_Click"/>
           <Button x:Name="SidebarBottomToggle" Height="30" Margin="2,6,2,0" Padding="3,0" Background="Transparent" Foreground="#FFF4F7" BorderThickness="0" ToolTip="تغییر اندازه منو" Click="ToggleSidebar_Click">
             <Button.Template><ControlTemplate TargetType="Button">
               <Border x:Name="ToggleFace" Background="{TemplateBinding Background}" CornerRadius="9" Padding="{TemplateBinding Padding}">
@@ -205,7 +205,7 @@
           </Border>
           <StackPanel VerticalAlignment="Center">
             <TextBlock Text="TIYA POS" FontSize="20" FontWeight="Bold" Foreground="#1F242D" TextAlignment="Left"/>
-            <TextBlock Text="مدیریت آسان، فروش بیشتر" FontSize="11.5" Foreground="#6B7280" TextAlignment="Left" Margin="0,3,0,0"/>
+            <TextBlock Text="حَسْبُنَاالله‌وَنِعْمَ‌الْوَکیٖلْ❤️" FontSize="11.5" Foreground="#6B7280" TextAlignment="Left" Margin="0,3,0,0"/>
           </StackPanel>
         </StackPanel>
         <Border Grid.Column="1" MaxWidth="560" Height="56" CornerRadius="16" BorderBrush="#F6C8DD" BorderThickness="1" Padding="14,5" HorizontalAlignment="Center">
@@ -222,7 +222,7 @@
         </Border>
         <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Right" FlowDirection="LeftToRight">
           <Button Width="40" Height="40" Margin="0,0,7,0" Background="White" BorderBrush="#EDF0F5" BorderThickness="1" ToolTip="اعلان‌ها" Click="OpenInvoicePicker_Click">
-            <Grid><TextBlock Text="&#xE7F4;" FontFamily="Segoe MDL2 Assets" FontSize="18" Foreground="#374151" FlowDirection="LeftToRight"/><Ellipse Width="8" Height="8" Fill="#EF4444" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,5,4,0"/></Grid>
+            <Grid><TextBlock Text="&#xE7ED;" FontFamily="Segoe MDL2 Assets" FontSize="18" Foreground="#374151" FlowDirection="LeftToRight"/><Ellipse Width="8" Height="8" Fill="#EF4444" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,5,4,0"/></Grid>
           </Button>
           <Button Width="40" Height="40" Margin="0,0,8,0" Background="White" BorderBrush="#EDF0F5" BorderThickness="1" ToolTip="تنظیمات" Click="StoreSettings_Click">
             <TextBlock Text="&#xE713;" FontFamily="Segoe MDL2 Assets" FontSize="18" Foreground="#4B5563" FlowDirection="LeftToRight"/>
@@ -240,8 +240,6 @@
           </Border>
         </StackPanel>
         <StackPanel Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Top" Orientation="Horizontal" Margin="0,-7,4,0" FlowDirection="LeftToRight" Panel.ZIndex="20">
-          <Button Width="24" Height="18" Background="Transparent" BorderThickness="0" Foreground="#6B7280" FontSize="13" Content="—" ToolTip="کوچک‌کردن پنجره" Click="MinimizeWindow_Click"/>
-          <Button Width="24" Height="18" Background="Transparent" BorderThickness="0" Foreground="#6B7280" FontSize="12" Content="□" ToolTip="تمام‌صفحه" Click="MaximizeWindow_Click"/>
           <Button Width="24" Height="18" Background="Transparent" BorderThickness="0" Foreground="#EF4444" FontSize="13" Content="×" ToolTip="بستن برنامه" Click="CloseWindow_Click"/>
         </StackPanel>
       </Grid>
@@ -264,21 +262,21 @@
           <Border.Effect><DropShadowEffect Color="#823C5F" Opacity="0.05" BlurRadius="20" ShadowDepth="4"/></Border.Effect>
           <Grid FlowDirection="LeftToRight"><Grid.ColumnDefinitions><ColumnDefinition Width="50"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
             <Border Width="50" Height="50" CornerRadius="14" Background="#FDECF3" VerticalAlignment="Center"><Image Source="Assets/cube-3d.png" Width="26" Height="26" Stretch="Uniform"/></Border>
-            <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="10,0,0,0"><TextBlock Text="{Binding TotalProductsCount}" FontSize="22" FontWeight="Bold" Foreground="#1F242D"/><TextBlock Text="تعداد کالاها" FontSize="11.5" Foreground="#6B7280" Margin="0,4,0,0"/></StackPanel>
+            <StackPanel Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="2,0"><TextBlock Text="{Binding TotalProductsCount, Converter={StaticResource PersianNumber}}" FontSize="22" FontWeight="Bold" Foreground="#1F242D"/><TextBlock Text="تعداد کالاها" FontSize="10.5" Foreground="#6B7280" Margin="0,4,0,0" TextAlignment="Center" TextWrapping="Wrap"/></StackPanel>
           </Grid>
         </Border>
         <Border Grid.Column="2" Margin="7,0,7,0" CornerRadius="18" Background="#F2FFFFFF" BorderBrush="#F7FFFFFF" BorderThickness="1" Padding="14">
           <Border.Effect><DropShadowEffect Color="#823C5F" Opacity="0.05" BlurRadius="20" ShadowDepth="4"/></Border.Effect>
           <Grid FlowDirection="LeftToRight"><Grid.ColumnDefinitions><ColumnDefinition Width="50"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
             <Border Width="50" Height="50" CornerRadius="14" Background="#FFF3E6" VerticalAlignment="Center"><Image Source="Assets/orange-basket.png" Width="26" Height="26" Stretch="Uniform"/></Border>
-            <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="10,0,0,0"><TextBlock Text="{Binding LowStockCount}" FontSize="22" FontWeight="Bold" Foreground="#1F242D"/><TextBlock Text="موجودی کم" FontSize="11.5" Foreground="#6B7280" Margin="0,4,0,0"/></StackPanel>
+            <StackPanel Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="2,0"><TextBlock Text="{Binding LowStockCount, Converter={StaticResource PersianNumber}}" FontSize="22" FontWeight="Bold" Foreground="#1F242D"/><TextBlock Text="موجودی کم" FontSize="10.5" Foreground="#6B7280" Margin="0,4,0,0" TextAlignment="Center" TextWrapping="Wrap"/></StackPanel>
           </Grid>
         </Border>
         <Border Grid.Column="3" Margin="7,0,7,0" CornerRadius="18" Background="#F2FFFFFF" BorderBrush="#F7FFFFFF" BorderThickness="1" Padding="14">
           <Border.Effect><DropShadowEffect Color="#823C5F" Opacity="0.05" BlurRadius="20" ShadowDepth="4"/></Border.Effect>
           <Grid FlowDirection="LeftToRight"><Grid.ColumnDefinitions><ColumnDefinition Width="50"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
             <Border Width="50" Height="50" CornerRadius="14" Background="#EAF3FF" VerticalAlignment="Center"><Image Source="Assets/blue-bars.png" Width="25" Height="25" Stretch="Uniform"/></Border>
-            <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="10,0,0,0"><TextBlock Text="امروز" FontSize="18" FontWeight="Bold" Foreground="#1F242D"/><TextBlock Text="گزارش فروش" FontSize="11.5" Foreground="#6B7280" Margin="0,4,0,0"/></StackPanel>
+            <StackPanel Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="2,0"><TextBlock Text="امروز" FontSize="18" FontWeight="Bold" Foreground="#1F242D"/><TextBlock Text="گزارش فروش" FontSize="10.5" Foreground="#6B7280" Margin="0,4,0,0" TextAlignment="Center" TextWrapping="Wrap"/></StackPanel>
           </Grid>
         </Border>
         <Border Grid.Column="4" Margin="7,0,0,0" CornerRadius="18" Background="#F2FFFFFF" BorderBrush="#F7FFFFFF" BorderThickness="1" Padding="14">
@@ -298,8 +296,8 @@
       </Grid>
 
       <!-- Product catalogue and cart -->
-      <Grid x:Name="CatalogCartGrid" Grid.Row="2" FlowDirection="LeftToRight">
-        <Grid.ColumnDefinitions><ColumnDefinition Width="63*"/><ColumnDefinition Width="16"/><ColumnDefinition Width="37*"/></Grid.ColumnDefinitions>
+      <Grid x:Name="CatalogCartGrid" Grid.Row="2" FlowDirection="LeftToRight" ClipToBounds="True">
+        <Grid.ColumnDefinitions><ColumnDefinition Width="60*"/><ColumnDefinition Width="14"/><ColumnDefinition Width="40*" MinWidth="390"/></Grid.ColumnDefinitions>
         <Border x:Name="CataloguePanel" Grid.Column="0" Style="{StaticResource PanelCard}" FlowDirection="LeftToRight">
           <DockPanel LastChildFill="True">
             <StackPanel DockPanel.Dock="Top" Margin="0,0,0,14">
@@ -309,7 +307,7 @@
                   <Button Style="{StaticResource CategoryTab}" Tag="همه" Content="همه" Padding="20,0" Background="#A23B65" Foreground="White" Click="CategoryFilter_Click"/>
                   <Button Style="{StaticResource CategoryTab}" Tag="اکسسوری" Content="اکسسوری" Click="CategoryFilter_Click"/>
                   <Button Style="{StaticResource CategoryTab}" Tag="لباس کودک" Content="لباس کودک" Click="CategoryFilter_Click"/>
-                  <Button Style="{StaticResource CategoryTab}" Tag="لباس مردانه" Content="لباس مردانه" Click="CategoryFilter_Click"/>
+
                   <Button Style="{StaticResource CategoryTab}" Tag="لباس زنانه" Content="لباس زنانه" Margin="0" Click="CategoryFilter_Click"/>
                 </WrapPanel>
                 <TextBlock Grid.Column="1" FlowDirection="RightToLeft" Text="انتخاب کالا" FontSize="18" FontWeight="Bold" Foreground="#1F242D" VerticalAlignment="Center" Margin="12,0,0,0"/>
@@ -336,7 +334,7 @@
                   </Grid>
                 </Border>
                 <Button Grid.Column="1" Width="42" Height="42" Margin="8,0,0,0" Background="#F5F6F8" BorderBrush="#E5E7EB" BorderThickness="1" ToolTip="اسکن بارکد" Click="BarcodeScan_Click">
-                  <TextBlock Text="&#xE1D1;" FontFamily="Segoe MDL2 Assets" FontSize="20" Foreground="#374151" FlowDirection="LeftToRight"/>
+                  <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center"><Rectangle Width="2" Height="19" Fill="#374151" Margin="1,0"/><Rectangle Width="1" Height="19" Fill="#374151" Margin="1,0"/><Rectangle Width="3" Height="19" Fill="#374151" Margin="1,0"/><Rectangle Width="1" Height="19" Fill="#374151" Margin="1,0"/><Rectangle Width="2" Height="19" Fill="#374151" Margin="1,0"/><Rectangle Width="1" Height="19" Fill="#374151" Margin="1,0"/><Rectangle Width="3" Height="19" Fill="#374151" Margin="1,0"/></StackPanel>
                 </Button>
               </Grid>
             </StackPanel>
@@ -359,8 +357,8 @@
                     </Border>
                     <TextBlock FlowDirection="RightToLeft" Text="{Binding Name}" FontSize="14" FontWeight="Bold" Foreground="#1F242D" TextAlignment="Center" Margin="0,8,0,3" TextTrimming="CharacterEllipsis"/>
                     <TextBlock FlowDirection="RightToLeft" Text="{Binding VariantSummary}" FontSize="10.5" Foreground="#6B7280" TextAlignment="Center" TextTrimming="CharacterEllipsis"/>
-                    <TextBlock FlowDirection="RightToLeft" Text="{Binding SalePriceToman, StringFormat={}{0:N0} تومان}" Foreground="#A22C5B" FontSize="15" FontWeight="ExtraBold" TextAlignment="Center" Margin="0,6,0,7"/>
-                    <Button Style="{StaticResource PrimaryAction}" Height="36" Command="{Binding DataContext.AddProductCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}">
+                    <TextBlock FlowDirection="RightToLeft" Text="{Binding SalePriceToman, Converter={StaticResource PersianNumber}, StringFormat={}{0} تومان}" Foreground="#A22C5B" FontSize="15" FontWeight="ExtraBold" TextAlignment="Center" Margin="0,6,0,7"/>
+                    <Button Style="{StaticResource PrimaryAction}" Height="36" AutomationProperties.AutomationId="AddProductButton" Command="{Binding DataContext.AddProductCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}">
                       <Button.Content><StackPanel Orientation="Horizontal" FlowDirection="LeftToRight" HorizontalAlignment="Center">
                         <TextBlock Text="افزودن به سبد" FontSize="12" FontWeight="Medium" VerticalAlignment="Center"/>
                         <TextBlock Text="&#xE7BF;" FontFamily="Segoe MDL2 Assets" FontSize="15" VerticalAlignment="Center" Margin="6,0,0,0" FlowDirection="LeftToRight"/>
@@ -369,7 +367,7 @@
                       <Button.Effect><DropShadowEffect Color="#98315A" Opacity="0.22" BlurRadius="12" ShadowDepth="4"/></Button.Effect>
                     </Button>
                     <StackPanel Orientation="Horizontal" FlowDirection="LeftToRight" HorizontalAlignment="Center" Margin="0,5,0,0">
-                      <TextBlock FlowDirection="RightToLeft" Text="{Binding StockQuantity, StringFormat=موجودی: {0}}" Foreground="#16A34A" FontSize="10.5" TextAlignment="Center" VerticalAlignment="Center"/>
+                      <TextBlock FlowDirection="RightToLeft" Text="{Binding StockQuantity, Converter={StaticResource PersianNumber}, StringFormat=موجودی: {0}}" Foreground="{Binding StockQuantity, Converter={StaticResource StockForeground}}" FontSize="10.5" TextAlignment="Center" VerticalAlignment="Center"/>
                       <Image Source="Assets/cube-3d.png" Width="14" Height="14" Stretch="Uniform" Margin="5,0,0,0" VerticalAlignment="Center"/>
                     </StackPanel>
                   </StackPanel>
@@ -399,13 +397,24 @@
           <Grid>
             <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
             <Grid Grid.Row="0" Margin="0,0,0,10" FlowDirection="LeftToRight">
+              <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
               <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="38"/></Grid.ColumnDefinitions>
               <Border Grid.Column="2" Width="38" Height="38" CornerRadius="12">
                 <Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#C44D7D"/><GradientStop Color="#9E325D" Offset="1"/></LinearGradientBrush></Border.Background>
                 <TextBlock Text="&#xE7BF;" FontFamily="Segoe MDL2 Assets" FontSize="20" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" FlowDirection="LeftToRight"/>
               </Border>
               <TextBlock Grid.Column="1" FlowDirection="RightToLeft" TextAlignment="Right" Text="سبد خرید" FontSize="17" FontWeight="Bold" Foreground="#1F242D" VerticalAlignment="Center" Margin="10,0,0,0"/>
-              <TextBlock Grid.Column="0" FlowDirection="RightToLeft" TextAlignment="Left" Text="{Binding Cart.Count, StringFormat=تعداد اقلام: {0}}" FontSize="13.5" FontWeight="Bold" Foreground="#1F242D" VerticalAlignment="Center"/>
+              <TextBlock Grid.Column="0" FlowDirection="RightToLeft" TextAlignment="Left" Text="{Binding Cart.Count, Converter={StaticResource PersianNumber}, StringFormat=تعداد اقلام: {0}}" FontSize="13.5" FontWeight="Bold" Foreground="#1F242D" VerticalAlignment="Center"/>
+              <TextBlock Grid.Row="1" Grid.ColumnSpan="3" Margin="0,5,0,0" FlowDirection="RightToLeft" TextAlignment="Right" Text="{Binding InvoiceNumberDisplay, StringFormat='شماره فاکتور: {0}'}" FontSize="11.5" FontWeight="SemiBold" Foreground="#A23B65">
+                <TextBlock.Style>
+                  <Style TargetType="TextBlock">
+                    <Setter Property="Visibility" Value="Visible"/>
+                    <Style.Triggers>
+                      <DataTrigger Binding="{Binding InvoiceNumber}" Value="{x:Null}"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+                    </Style.Triggers>
+                  </Style>
+                </TextBlock.Style>
+              </TextBlock>
             </Grid>
 
             <ListBox Grid.Row="1" ItemsSource="{Binding Cart}" BorderThickness="0" Background="Transparent" Padding="0,2"
@@ -426,13 +435,13 @@
                         <Button Style="{x:Null}" Width="16" Height="24" Padding="0" Background="Transparent" BorderThickness="0" Command="{Binding DataContext.DecreaseCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}">
                           <TextBlock Text="−" FontSize="15" Foreground="#1F242D" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Button>
-                        <TextBlock Width="16" Text="{Binding Quantity}" FontSize="13" FontWeight="SemiBold" Foreground="#1F242D" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        <TextBlock Width="16" Text="{Binding Quantity, Converter={StaticResource PersianNumber}}" FontSize="13" FontWeight="SemiBold" Foreground="#1F242D" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         <Button Style="{x:Null}" Width="16" Height="24" Padding="0" Background="Transparent" BorderThickness="0" Command="{Binding DataContext.IncreaseCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}">
                           <TextBlock Text="+" FontSize="15" FontWeight="Bold" Foreground="#DC2626" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Button>
                       </StackPanel>
                     </Border>
-                    <TextBlock Grid.Column="1" Text="{Binding LineTotal, StringFormat={}{0:N0}}" FontSize="13.5" FontWeight="Bold" Foreground="#1F242D" VerticalAlignment="Center" Margin="5,0"/>
+                    <TextBlock Grid.Column="1" Text="{Binding LineTotal, Converter={StaticResource PersianNumber}}" FontSize="13.5" FontWeight="Bold" Foreground="#1F242D" VerticalAlignment="Center" Margin="5,0"/>
                     <Button Grid.Column="0" Background="Transparent" BorderThickness="0" Padding="0" ToolTip="حذف از سبد" Command="{Binding DataContext.RemoveCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}">
                       <TextBlock Text="&#xE74D;" FontFamily="Segoe MDL2 Assets" FontSize="15" Foreground="#EF4444" HorizontalAlignment="Center" VerticalAlignment="Center" FlowDirection="LeftToRight"/>
                     </Button>
@@ -466,7 +475,7 @@
               </Border>
               <Grid FlowDirection="LeftToRight"><Grid.ColumnDefinitions><ColumnDefinition Width="5*"/><ColumnDefinition Width="10"/><ColumnDefinition Width="7*"/></Grid.ColumnDefinitions>
                 <Button Grid.Column="0" Style="{StaticResource CheckoutSoft}" Content="پرداخت ترکیبی" Height="44" Command="{Binding CheckoutCardCommand}"/>
-                <Button Grid.Column="2" Style="{StaticResource CheckoutPrimary}" Content="تسویه و ثبت فاکتور" Height="44" Command="{Binding CheckoutCashCommand}"/>
+                <Button Grid.Column="2" Style="{StaticResource CheckoutPrimary}" Content="تسویه و ثبت فاکتور" Height="44" AutomationProperties.AutomationId="CheckoutCashButton" Command="{Binding CheckoutCashCommand}"/>
               </Grid>
               <Grid Margin="0,8,0,0"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
                 <ComboBox x:Name="InvoicePicker" Grid.Column="0" Height="28" FontSize="10" ItemsSource="{Binding OpenCarts}" SelectedItem="{Binding SelectedOpenCart}" DisplayMemberPath="Label" ToolTip="انتخاب فاکتور باز"/>

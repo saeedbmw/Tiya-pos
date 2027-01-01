@@ -12,7 +12,12 @@ public partial class LoginWindow : Window
     private void ApplyMode()
     {
         if (!ShowBootstrap) return;
-        Heading.Text="راه‌اندازی اولیه | ساخت مدیر اصلی"; DisplayNameLabel.Visibility=DisplayNameBox.Visibility=ConfirmLabel.Visibility=ConfirmBox.Visibility=Visibility.Visible; SubmitButton.Content="ساخت حساب مدیر";
+        Heading.Text="راه‌اندازی اولیه | ساخت مدیر اصلی"; DisplayNameLabel.Visibility=DisplayNameBox.Visibility=ConfirmLabel.Visibility=ConfirmBox.Visibility=Visibility.Visible; RecoveryButton.Visibility=Visibility.Collapsed; SubmitButton.Content="ساخت حساب مدیر";
+    }
+    private void Close_Click(object sender,RoutedEventArgs e) => Close();
+    private void Recovery_Click(object sender,RoutedEventArgs e)
+    {
+        MessageText.Text="این قابلیت در نسخه‌های بعدی فعال می‌شود.";
     }
     private void Submit_Click(object sender,RoutedEventArgs e)
     {

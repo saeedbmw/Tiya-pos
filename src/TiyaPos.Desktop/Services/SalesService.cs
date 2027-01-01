@@ -182,7 +182,6 @@ public sealed class SalesService(PosDatabase database)
         if (!TrySumAmounts(resolvedPayments.Where(x => x.Definition.MethodGroup != "store_credit").Select(x => x.Payment.AmountToman), out var receivedAmount) ||
             !TrySumAmounts(resolvedPayments.Where(x => x.Definition.MethodGroup == "store_credit").Select(x => x.Payment.AmountToman), out var creditAmount))
             throw new InvalidOperationException("جمع مبالغ پرداخت از محدوده مجاز بیشتر است.");
-        var invoice = $"T{DateTime.Now:yyMMddHHmmssfff}";
         using var db = database.OpenConnection(); using var tx = db.BeginTransaction();
         // Idempotent retry: if the previous commit succeeded but the caller did not receive
         // the response, return the original invoice only when the submitted sale is identical.
@@ -229,6 +228,7 @@ public sealed class SalesService(PosDatabase database)
             if (currentPrice != line.UnitPrice)
                 throw new InvalidOperationException("قیمت یکی از کالاها پس از افزودن به سبد تغییر کرده است؛ سبد را به‌روزرسانی و مبلغ را دوباره بررسی کنید.");
         }
+        var invoice = InvoiceNumberService.Reserve(db, tx, operationKey);
         if (shiftId is null) throw new InvalidOperationException("برای ثبت فروش باید شیفت خود را باز کنید.");
         EnsurePaymentMethodsActive(db, tx, resolvedPayments);
         using (var shiftCheck = db.CreateCommand())
@@ -246,6 +246,13 @@ public sealed class SalesService(PosDatabase database)
             sale.Parameters.AddWithValue("$method", string.Join("+", resolvedPayments.Select(x => x.Definition.Title))); sale.Parameters.AddWithValue("$received", receivedAmount); sale.Parameters.AddWithValue("$customer", (object?)customerId ?? DBNull.Value); sale.Parameters.AddWithValue("$shift", (object?)shiftId ?? DBNull.Value); sale.Parameters.AddWithValue("$actor", createdBy); saleId = Convert.ToInt64(sale.ExecuteScalar());
         }
 
+        using (var consumeReservation = db.CreateCommand())
+        {
+            consumeReservation.Transaction = tx;
+            consumeReservation.CommandText = "DELETE FROM invoice_number_reservations WHERE operation_key=$key";
+            consumeReservation.Parameters.AddWithValue("$key", operationKey);
+            consumeReservation.ExecuteNonQuery();
+        }
         if (creditAmount > 0 && customerId is null) throw new InvalidOperationException("برای ثبت نسیه، ابتدا مشتری را انتخاب کنید یا بسازید.");
         if (customerId is not null)
         {

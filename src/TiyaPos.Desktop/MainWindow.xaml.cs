@@ -7,7 +7,7 @@ public partial class MainWindow : Window
 {
     public MainWindow()
     {
-        InitializeComponent(); System.Windows.Media.Animation.Storyboard.SetTargetProperty(_warningPulse, new PropertyPath(UIElement.OpacityProperty));
+        InitializeComponent(); WindowLayoutService.ApplyDashboard(this); System.Windows.Media.Animation.Storyboard.SetTargetProperty(_warningPulse, new PropertyPath(UIElement.OpacityProperty));
         _statusTimer.Tick += (_, _) => { _statusTimer.Stop(); _warningPulse.Stop(StatusBar); StatusBar.Opacity=1; StatusBar.Visibility = Visibility.Collapsed; };
         SellerName.Text = App.CurrentUser.Username;
         var clock = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
@@ -50,17 +50,12 @@ public partial class MainWindow : Window
         }
 
         SalesNavButton.Width = _sidebarCollapsed ? 50 : 88;
-        CancelInvoiceButton.Width = _sidebarCollapsed ? 50 : double.NaN;
-        CancelInvoiceButton.Height = _sidebarCollapsed ? 50 : 58;
         SidebarBottomToggle.Width = _sidebarCollapsed ? 50 : 88;
         SidebarBottomLabel.Visibility = _sidebarCollapsed ? Visibility.Collapsed : Visibility.Visible;
         SidebarTopChevron.Text = _sidebarCollapsed ? "\uE76C" : "\uE76B";
         SidebarBottomChevron.Text = _sidebarCollapsed ? "\uE76B" : "\uE76C";
         SidebarBottomToggle.ToolTip = _sidebarCollapsed ? "باز کردن منو" : "جمع کردن منو";
     }
-
-    private void MinimizeWindow_Click(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
-    private void MaximizeWindow_Click(object sender, RoutedEventArgs e) => WindowState = WindowState.Maximized;
     private void CloseWindow_Click(object sender, RoutedEventArgs e) => Close();
 
     private bool _discountFormatting;
@@ -112,6 +107,7 @@ public partial class MainWindow : Window
             ReportsButton.Visibility = Visibility.Collapsed;
             StoreSettingsButton.Visibility = Visibility.Collapsed;
             BackupButton.Visibility = Visibility.Collapsed;
+            InvoicesButton.Visibility = Visibility.Collapsed;
         }
         else Title = "TIYA POS | مدیریت و فروش";
     }
@@ -172,6 +168,7 @@ public partial class MainWindow : Window
         var invoiceBox = new System.Windows.Controls.TextBox { Margin = new Thickness(0, 6, 0, 12), Height = 34, Padding = new Thickness(8), FlowDirection = FlowDirection.LeftToRight, TextAlignment = System.Windows.TextAlignment.Left, HorizontalContentAlignment = System.Windows.HorizontalAlignment.Left, ToolTip = "شماره فاکتور" };
         var reasonBox = new System.Windows.Controls.TextBox { Margin = new Thickness(0, 6, 0, 14), Height = 78, Padding = new Thickness(8), AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, FlowDirection = FlowDirection.RightToLeft, TextAlignment = System.Windows.TextAlignment.Right, HorizontalContentAlignment = System.Windows.HorizontalAlignment.Stretch, VerticalScrollBarVisibility = System.Windows.Controls.ScrollBarVisibility.Auto, ToolTip = "شرح دلیل لغو الزامی است" };
         var cancelButton = new System.Windows.Controls.Button { Content = "تأیید لغو فاکتور", Width = 140, Height = 36, IsDefault = true, HorizontalAlignment = HorizontalAlignment.Center };
+        System.Windows.Automation.AutomationProperties.SetAutomationId(cancelButton, "ConfirmCancellationButton");
         cancelButton.Click += (_, _) => prompt.DialogResult = true;
         var panel = new System.Windows.Controls.StackPanel { Margin = new Thickness(18) };
         panel.Children.Add(new System.Windows.Controls.TextBlock { Text = "شماره فاکتور:" });
@@ -235,6 +232,12 @@ public partial class MainWindow : Window
     {
         if (!App.CurrentUser.IsManager) { MessageBox.Show("پشتیبان‌گیری و بازیابی فقط برای مدیر مجاز است."); return; }
         new BackupWindow(new TiyaPos.Services.BackupService(App.Database), App.CurrentUser) { Owner = this }.ShowDialog();
+    }
+
+    private void Invoices_Click(object sender, RoutedEventArgs e)
+    {
+        if (!App.CurrentUser.IsManager) { MessageBox.Show("دسترسی به مرکز فاکتورها فقط برای مدیر مجاز است."); return; }
+        new InvoiceManagementWindow(App.Database, App.CurrentUser) { Owner = this }.ShowDialog();
     }
 
     private void Reports_Click(object sender, RoutedEventArgs e)

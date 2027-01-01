@@ -12,7 +12,7 @@ public partial class BackupWindow : Window
     private readonly UserSession _actor;
     public BackupWindow(BackupService service, UserSession actor)
     {
-        InitializeComponent(); _service = service; _actor = actor; FolderText.Text = "پوشه پشتیبان: " + GetBackupDirectory(); RefreshList();
+        InitializeComponent(); WindowLayoutService.ApplyFixed(this, 1040, 760); _service = service; _actor = actor; FolderText.Text = "پوشه پشتیبان: " + GetBackupDirectory(); RefreshList();
     }
     private void RefreshList()
     {
