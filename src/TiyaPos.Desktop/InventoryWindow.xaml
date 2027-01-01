@@ -15,7 +15,8 @@
       <Grid Margin="0,3"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="6"/><ColumnDefinition/></Grid.ColumnDefinitions><TextBox x:Name="EditSize" Grid.Column="0" ToolTip="سایز"/><TextBox x:Name="EditColor" Grid.Column="2" ToolTip="رنگ"/></Grid>
       <Grid Margin="0,3"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="6"/><ColumnDefinition/></Grid.ColumnDefinitions><TextBox x:Name="EditSalePrice" Grid.Column="0" ToolTip="قیمت فروش به تومان"/><TextBox x:Name="EditPurchasePrice" Grid.Column="2" ToolTip="قیمت خرید به تومان"/></Grid>
       <TextBox x:Name="EditMinimumStock" Margin="0,3" ToolTip="حداقل موجودی هشدار"/>
-      <Button Content="ذخیره تغییرات کالا و تنوع" Click="UpdateSelected_Click" Margin="0,6,0,3"/>
+      <Button Content="ذخیره نام و دسته‌بندی کالا" Click="UpdateProduct_Click" Margin="0,6,0,3"/>
+      <Button Content="ذخیره مشخصات تنوع" Click="UpdateVariant_Click" Margin="0,3"/>
       <Button x:Name="ToggleVariantActiveButton" Content="غیرفعال‌سازی تنوع" Click="ToggleVariantActive_Click"/>
      </StackPanel>
     </Border>
