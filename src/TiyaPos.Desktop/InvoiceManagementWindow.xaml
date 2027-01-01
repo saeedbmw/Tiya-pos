@@ -172,7 +172,7 @@
             <TextBlock Grid.Row="2" x:Name="DetailMeta" Text="" FontSize="11" Foreground="#667085" Margin="0,5,0,0" TextWrapping="Wrap" TextAlignment="Left" HorizontalAlignment="Stretch" FlowDirection="RightToLeft"/>
           </Grid>
           <Border Grid.Row="1" Background="#F8F5F7" CornerRadius="10" Padding="12" Margin="0,12,0,10">
-            <Grid FlowDirection="LeftToRight" HorizontalAlignment="Stretch">
+            <Grid FlowDirection="RightToLeft" HorizontalAlignment="Stretch">
               <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
               <TextBlock Grid.Row="0" x:Name="DetailTotals" Text="" FontSize="12" TextWrapping="Wrap" TextAlignment="Left" HorizontalAlignment="Stretch" FlowDirection="RightToLeft"/>
               <TextBlock Grid.Row="1" x:Name="DetailPayments" Text="" FontSize="11" Foreground="#667085" TextWrapping="Wrap" Margin="0,7,0,0" TextAlignment="Left" HorizontalAlignment="Stretch" FlowDirection="RightToLeft"/>
@@ -191,7 +191,7 @@
             </DataGrid.Columns>
           </DataGrid>
           <TextBlock Grid.Row="4" x:Name="CancellationInfo" Text="" Foreground="#B42318" FontSize="11" TextWrapping="Wrap" Margin="0,10,0,4" FlowDirection="RightToLeft" TextAlignment="Left" HorizontalAlignment="Stretch"/>
-          <StackPanel Grid.Row="5" Orientation="Horizontal" HorizontalAlignment="Left" FlowDirection="LeftToRight" Margin="0,8,0,0">
+          <StackPanel Grid.Row="5" Orientation="Horizontal" HorizontalAlignment="Right" FlowDirection="RightToLeft" Margin="0,8,0,0">
             <Button x:Name="CancelButton" Content="لغو فاکتور" Background="#FEE4E2" Foreground="#B42318" Click="Cancel_Click" IsEnabled="False" Margin="0,0,8,0"/>
             <Button x:Name="PrintButton" Content="چاپ مجدد رسید" Background="#96365D" Foreground="White" Click="Print_Click" IsEnabled="False"/>
           </StackPanel>
