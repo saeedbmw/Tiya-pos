@@ -4510,6 +4510,31 @@ public sealed class Stage61DatabaseIntegrationTests
         cmd.ExecuteNonQuery();
     }
 
+    [Fact]
+    public void CommitSale_rejects_null_collections_and_null_items_before_any_database_write()
+    {
+        WithDatabase(database =>
+        {
+            var sales = new SalesService(database);
+            var validVariant = new ProductVariant(1, 1, "محصول آزمون", "BAR-1", null, null, 1000, 5);
+            var validLines = new[] { new CartLine { Variant = validVariant } };
+            var validPayments = new[] { new PaymentAllocation("نقدی", 1000, "cash") };
+
+            Assert.Throws<ArgumentNullException>(() =>
+                sales.CommitSale(null!, 0, validPayments, "null-lines"));
+            Assert.Throws<ArgumentNullException>(() =>
+                sales.CommitSale(validLines, 0, null!, "null-payments"));
+            Assert.Throws<InvalidOperationException>(() =>
+                sales.CommitSale(new CartLine[] { null! }, 0, validPayments, "null-line-item"));
+            Assert.Throws<InvalidOperationException>(() =>
+                sales.CommitSale(validLines, 0, new PaymentAllocation[] { null! }, "null-payment-item"));
+
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM sales"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM sale_payments"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE reference_type='sale'"));
+        });
+    }
+
     private static void WithDatabase(Action<PosDatabase> action)
     {
         var path = Path.Combine(Path.GetTempPath(), $"tiya-stage61-integration-{Guid.NewGuid():N}.db");
