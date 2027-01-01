@@ -2809,6 +2809,59 @@ public sealed class Stage61DatabaseIntegrationTests
     }
 
     [Fact]
+    public void Sales_rejects_stale_catalog_price_without_persisting_any_effects()
+    {
+        WithDatabase(database =>
+        {
+            var (_, customerId, shiftId) = CreateContext(database);
+            var cartSnapshot = LoadVariant(database, 1);
+            var changedPrice = checked(cartSnapshot.SalePriceToman + 100);
+            Execute(database, $"UPDATE variants SET sale_price_toman={changedPrice} WHERE id={cartSnapshot.Id};");
+            var sales = new SalesService(database);
+            const string operationKey = "stage61-stale-catalog-price-no-effects";
+            var payments = new[] { new PaymentAllocation("نقدی", cartSnapshot.SalePriceToman, "cash") };
+
+            Assert.Throws<InvalidOperationException>(() => sales.CommitSale(
+                [new CartLine { Variant = cartSnapshot }], 0, payments, operationKey,
+                customerId, shiftId, "qa-stage61"));
+
+            Assert.Equal(0L, Scalar(database, $"SELECT COUNT(*) FROM sales WHERE operation_key='{operationKey}';"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM sale_payments;"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE reference_type='sale';"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='sale.created';"));
+            Assert.Equal(cartSnapshot.StockQuantity, Scalar(database, $"SELECT stock_quantity FROM variants WHERE id={cartSnapshot.Id};"));
+        });
+    }
+
+    [Fact]
+    public void Sales_rejects_inactive_parent_product_and_forged_product_identity_without_side_effects()
+    {
+        WithDatabase(database =>
+        {
+            var (_, customerId, shiftId) = CreateContext(database);
+            var variant = LoadVariant(database, 1);
+            var sales = new SalesService(database);
+            var payments = new[] { new PaymentAllocation("نقدی", variant.SalePriceToman, "cash") };
+
+            var forgedProduct = variant with { ProductId = variant.ProductId + 999 };
+            Assert.Throws<InvalidOperationException>(() => sales.CommitSale(
+                [new CartLine { Variant = forgedProduct }], 0, payments,
+                "stage61-forged-product-identity", customerId, shiftId, "qa-stage61"));
+
+            Execute(database, $"UPDATE products SET is_active=0 WHERE id={variant.ProductId};");
+            Assert.Throws<InvalidOperationException>(() => sales.CommitSale(
+                [new CartLine { Variant = variant }], 0, payments,
+                "stage61-inactive-parent-product", customerId, shiftId, "qa-stage61"));
+
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM sales;"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM sale_payments;"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE reference_type='sale';"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='sale.created';"));
+            Assert.Equal(variant.StockQuantity, Scalar(database, $"SELECT stock_quantity FROM variants WHERE id={variant.Id};"));
+        });
+    }
+
+    [Fact]
     public void Sales_duplicate_cart_lines_cannot_overdraw_one_variant_or_leave_partial_writes()
     {
         WithDatabase(database =>
