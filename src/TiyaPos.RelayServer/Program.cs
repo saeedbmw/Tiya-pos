@@ -78,7 +78,7 @@ app.MapPost("/internal/devices/sync", async (HttpContext ctx, DeviceSyncRequest 
     return Results.Ok(new { status = "applied" });
 });
 
-// Stage 46: central Passkey identity; remote power-on is intentionally disabled.
+// Stage 46: central Passkey identity; power commands are not part of the Relay protocol.
 app.MapPost("/internal/passkeys/sync", async (HttpContext ctx, CentralPasskeySyncRequest request, CentralPasskeyStore store) =>
 {
     if (!identityEnabled || request.ManagerId.Length is < 1 or > 64 || request.Username.Length is < 1 or > 120 || request.CredentialId.Length is < 16 or > 2048 || request.PublicKey.Length is < 16 or > 8192 || request.UserHandle.Length is < 1 or > 256 || request.IssuedAt <= 0 || request.Nonce.Length is < 32 or > 64 || !request.Nonce.All(Uri.IsHexDigit)) return Results.BadRequest();
@@ -130,7 +130,7 @@ app.MapGet("/health", (RelayRegistry registry) => Results.Ok(new
 {
     status = "online", service = "TIYA Relay Server", protocol = "tiya-relay.v1",
     connectedAgents = registry.AgentCount, activeManagerSessions = registry.ManagerCount,
-    remotePowerOn = false, utc = DateTimeOffset.UtcNow
+    utc = DateTimeOffset.UtcNow
 }));
 
 app.Map("/ws/agent", async (HttpContext ctx, RelayRegistry registry, RelayAudit audit) =>
