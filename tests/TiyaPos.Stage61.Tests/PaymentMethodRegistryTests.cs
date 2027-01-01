@@ -23,6 +23,20 @@ public sealed class PaymentMethodRegistryTests
     }
 
     [Fact]
+    public void Resolve_rejects_null_or_malformed_payment_allocations()
+    {
+        WithDatabase(database =>
+        {
+            var service = new PaymentMethodService(database);
+
+            Assert.Throws<ArgumentNullException>(() => service.Resolve(null!));
+            Assert.Throws<InvalidOperationException>(() => service.Resolve(new PaymentAllocation(" ", 100)));
+            Assert.Throws<InvalidOperationException>(() => service.Resolve(new PaymentAllocation("نقدی", 100, " ")));
+            Assert.Throws<InvalidOperationException>(() => service.Resolve(new PaymentAllocation("نقدی", 100, new string('x', 129))));
+        });
+    }
+
+    [Fact]
     public void Manager_can_add_four_provider_methods_without_a_fixed_limit()
     {
         WithDatabase(database =>
