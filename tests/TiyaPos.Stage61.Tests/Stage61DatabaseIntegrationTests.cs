@@ -51,6 +51,7 @@ public sealed class Stage61DatabaseIntegrationTests
             Assert.Equal(customerId, Scalar(database, "SELECT customer_id FROM sales WHERE operation_key='stage61-sales-recovery-restart-commit-once';"));
             Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM sale_payments WHERE sale_id=(SELECT id FROM sales WHERE operation_key='stage61-sales-recovery-restart-commit-once');"));
             Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE reference_type='sale' AND reference_id=(SELECT id FROM sales WHERE operation_key='stage61-sales-recovery-restart-commit-once');"));
+            Assert.Equal("qa-stage61", ScalarText(database, "SELECT created_by FROM stock_movements WHERE reference_type='sale' AND reference_id=(SELECT id FROM sales WHERE operation_key='stage61-sales-recovery-restart-commit-once');"));
             Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='sale.created' AND entity_id=(SELECT id FROM sales WHERE operation_key='stage61-sales-recovery-restart-commit-once');"));
             Assert.Equal(variant.StockQuantity - 1L, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=" + variant.Id + ";"));
         });
