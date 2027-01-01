@@ -80,7 +80,7 @@ public partial class InventoryWindow : Window
     private void RefreshRows()
     {
         var selectedId = _selected?.VariantId;
-        var rows = _service.Search(SearchBox.Text);
+        var rows = _service.Search(SearchBox.Text, ShowInactiveCheck.IsChecked == true);
         InventoryGrid.ItemsSource = rows;
         if (selectedId is long id)
         {
@@ -124,8 +124,69 @@ public partial class InventoryWindow : Window
     {
         _selected = InventoryGrid.SelectedItem as InventoryRow;
         SelectedVariantText.Text = _selected?.VariantLabel + (_selected is null ? "" : " | موجودی: " + _selected.Stock) ?? "ابتدا یک تنوع از فهرست انتخاب کنید.";
+        if (_selected is null)
+        {
+            foreach (var box in new[] { EditProductName, EditCategory, EditBarcode, EditSize, EditColor, EditSalePrice, EditPurchasePrice, EditMinimumStock }) box.Clear();
+            ToggleVariantActiveButton.IsEnabled = false;
+        }
+        else
+        {
+            EditProductName.Text = _selected.ProductName;
+            EditCategory.Text = _selected.Category ?? "";
+            EditBarcode.Text = _selected.Barcode;
+            EditSize.Text = _selected.Size ?? "";
+            EditColor.Text = _selected.Color ?? "";
+            EditSalePrice.Text = _selected.SalePrice.ToString(CultureInfo.InvariantCulture);
+            EditPurchasePrice.Text = _selected.PurchasePrice?.ToString(CultureInfo.InvariantCulture) ?? "";
+            EditMinimumStock.Text = _selected.MinimumStock.ToString(CultureInfo.InvariantCulture);
+            ToggleVariantActiveButton.IsEnabled = true;
+            ToggleVariantActiveButton.Content = _selected.IsActive ? "غیرفعال‌سازی تنوع" : "فعال‌سازی مجدد تنوع";
+        }
         RefreshCardex();
         SaveRecovery();
+    }
+    private void ShowInactive_Changed(object sender, RoutedEventArgs e)
+    {
+        if (IsLoaded) RefreshRows();
+    }
+    private void UpdateProduct_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            if (_selected is null) throw new InvalidOperationException("ابتدا تنوع کالا را انتخاب کنید.");
+            _service.UpdateProductDetails(_selected.ProductId, EditProductName.Text, EditCategory.Text);
+            StatusText.Text = "نام و دسته‌بندی کالا با ثبت سابقه تغییرات به‌روزرسانی شد.";
+            RefreshRows();
+        }
+        catch (Exception ex) { MessageBox.Show(ex.Message, "ویرایش کالا", MessageBoxButton.OK, MessageBoxImage.Warning); }
+    }
+    private void UpdateVariant_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            if (_selected is null) throw new InvalidOperationException("ابتدا تنوع کالا را انتخاب کنید.");
+            var purchase = string.IsNullOrWhiteSpace(EditPurchasePrice.Text) ? (long?)null : Long(EditPurchasePrice, "قیمت خرید");
+            _service.UpdateVariantDetails(_selected.VariantId, EditBarcode.Text, EditSize.Text, EditColor.Text,
+                Long(EditSalePrice, "قیمت فروش"), purchase, Int(EditMinimumStock, "حداقل موجودی"));
+            StatusText.Text = "مشخصات تنوع با ثبت سابقه تغییرات به‌روزرسانی شد.";
+            RefreshRows();
+        }
+        catch (Exception ex) { MessageBox.Show(ex.Message, "ویرایش تنوع", MessageBoxButton.OK, MessageBoxImage.Warning); }
+    }
+    private void ToggleVariantActive_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            if (_selected is null) throw new InvalidOperationException("ابتدا تنوع کالا را انتخاب کنید.");
+            var activate = !_selected.IsActive;
+            var action = activate ? "فعال‌سازی مجدد" : "غیرفعال‌سازی";
+            if (MessageBox.Show($"آیا از {action} تنوع «{_selected.VariantLabel}» مطمئن هستید؟ موجودی و سوابق آن حذف نمی‌شود.",
+                action, MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+            _service.SetVariantActive(_selected.VariantId, activate, activate ? "فعال‌سازی مجدد از پنجره انبار" : "غیرفعال‌سازی از پنجره انبار");
+            StatusText.Text = activate ? "تنوع دوباره فعال شد؛ موجودی و سوابق حفظ شده‌اند." : "تنوع غیرفعال شد؛ موجودی و سوابق حفظ شده‌اند.";
+            RefreshRows();
+        }
+        catch (Exception ex) { MessageBox.Show(ex.Message, "وضعیت تنوع", MessageBoxButton.OK, MessageBoxImage.Warning); }
     }
     private void AddProduct_Click(object sender,RoutedEventArgs e)
     { try { var pp=string.IsNullOrWhiteSpace(PurchasePrice.Text)?(long?)null:Long(PurchasePrice,"قیمت خرید"); _service.AddProduct(ProductName.Text,Category.Text,Barcode.Text,Size.Text,Color.Text,Long(SalePrice,"قیمت فروش"),pp,Int(OpeningStock,"موجودی اولیه"),Int(MinimumStock,"حداقل موجودی")); StatusText.Text="کالا و تنوع با موفقیت ثبت شد."; foreach(var b in new[]{ProductName,Category,Barcode,Size,Color,SalePrice,PurchasePrice})b.Clear(); OpeningStock.Text="0";RefreshRows();SaveRecovery(); } catch(Exception ex){MessageBox.Show(ex.Message,"ثبت کالا",MessageBoxButton.OK,MessageBoxImage.Warning);} }
