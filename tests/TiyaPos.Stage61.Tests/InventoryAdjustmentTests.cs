@@ -28,6 +28,8 @@ public sealed class InventoryAdjustmentTests
             Assert.Equal(2L, Scalar(database, "SELECT COUNT(*) FROM stock_adjustments"));
             Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM stock_adjustments WHERE quantity_delta=3 AND reason='سایر: ورود پیدا شده در شمارش مجدد'"));
             Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM stock_adjustments WHERE quantity_delta=-2 AND reason='کسری انبار: کسری شمارش قفسه'"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM stock_adjustments WHERE reason_category='سایر'"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM stock_adjustments WHERE reason_category='کسری انبار'"));
             Assert.Equal(2L, Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE movement_type='adjustment'"));
             Assert.Equal(2L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='stock_adjusted'"));
             Assert.All(service.GetStockCardex(variantId).Where(x => x.MovementType == "adjustment"),
@@ -66,6 +68,56 @@ public sealed class InventoryAdjustmentTests
             Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE movement_type='adjustment'"));
             Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='stock_adjusted'"));
         });
+    }
+
+    [Fact]
+    public void Existing_stock_adjustments_table_is_migrated_with_reason_category_column()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"tiya-stage61-adjustment-migration-{Guid.NewGuid():N}.db");
+        try
+        {
+            var database = new PosDatabase(path);
+            using (var db = database.OpenConnection())
+            using (var cmd = db.CreateCommand())
+            {
+                cmd.CommandText = """
+                    CREATE TABLE stock_adjustments (
+                        operation_key TEXT PRIMARY KEY,
+                        variant_id INTEGER NOT NULL,
+                        quantity_delta INTEGER NOT NULL,
+                        reason TEXT NOT NULL,
+                        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                        created_by TEXT NOT NULL DEFAULT 'local-operator'
+                    )
+                    """;
+                cmd.ExecuteNonQuery();
+            }
+
+            database.Initialize();
+
+            using var verify = database.OpenConnection();
+            using var columns = verify.CreateCommand();
+            columns.CommandText = "PRAGMA table_info(stock_adjustments)";
+            using var reader = columns.ExecuteReader();
+            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            while (reader.Read()) names.Add(reader.GetString(1));
+            Assert.Contains("reason_category", names);
+        }
+        finally
+        {
+            var connectionString = new SqliteConnectionStringBuilder
+            {
+                DataSource = path,
+                ForeignKeys = true,
+                Mode = SqliteOpenMode.ReadWriteCreate
+            }.ToString();
+            using (var pool = new SqliteConnection(connectionString)) SqliteConnection.ClearPool(pool);
+            foreach (var suffix in new[] { "", "-wal", "-shm" })
+            {
+                var file = path + suffix;
+                if (File.Exists(file)) File.Delete(file);
+            }
+        }
     }
 
     [Fact]
