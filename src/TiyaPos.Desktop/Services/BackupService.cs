@@ -120,8 +120,9 @@ public sealed class BackupService(PosDatabase database)
         return CreateBackup(Path.Combine(folder, uniqueName), actor, automatic: false);
     }
 
-    public IReadOnlyList<BackupInfo> ListBackups(string? directory = null)
+    public IReadOnlyList<BackupInfo> ListBackups(UserSession actor, string? directory = null)
     {
+        _ = RequireManager(actor);
         var folder = directory ?? DefaultBackupDirectory;
         if (!Directory.Exists(folder)) return [];
         return Directory.GetFiles(folder, "*.db").Where(f => !f.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase))
