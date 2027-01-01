@@ -403,6 +403,41 @@ public sealed class OpenCartServiceTests
     }
 
     [Fact]
+    public void Save_rejects_discount_above_cart_subtotal_without_persisting_or_auditing()
+    {
+        WithDatabase(database =>
+        {
+            SeedVariant(database, 1, 101, 5);
+            var service = new OpenCartService(database);
+
+            Assert.Throws<InvalidOperationException>(() => service.Save([Line(1, 5, 2)], 2001));
+
+            Assert.Empty(service.ListOpen());
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='cart.saved'"));
+        });
+    }
+
+    [Fact]
+    public void Save_rejects_cart_subtotal_overflow_without_persisting_or_auditing()
+    {
+        WithDatabase(database =>
+        {
+            var service = new OpenCartService(database);
+            var line = new CartLine
+            {
+                Variant = new ProductVariant(TestVariantId(99), TestProductId(199), "کالای آزمون",
+                    "BAR-OVERFLOW", "XL", "مشکی", long.MaxValue, int.MaxValue),
+                Quantity = int.MaxValue
+            };
+
+            Assert.Throws<InvalidOperationException>(() => service.Save([line], 0));
+
+            Assert.Empty(service.ListOpen());
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='cart.saved'"));
+        });
+    }
+
+    [Fact]
     public void Save_rejects_blank_existing_id_without_writes()
     {
         WithDatabase(database =>
