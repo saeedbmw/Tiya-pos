@@ -11,6 +11,10 @@ public sealed record InventoryRow(long VariantId, long ProductId, string Product
 }
 public sealed record SupplierRow(long Id, string Name, string? Mobile);
 public sealed record PurchaseLineInput(long VariantId, int Quantity, long UnitCostToman);
+public sealed record StockMovementRow(
+    long Id, long VariantId, string ProductName, string Barcode, string? Size, string? Color,
+    string MovementType, int QuantityDelta, string? ReferenceType, long? ReferenceId,
+    string? Note, string CreatedAt, string CreatedBy);
 
 public sealed class InventoryService(PosDatabase database, UserSession actor)
 {
@@ -42,6 +46,51 @@ public sealed class InventoryService(PosDatabase database, UserSession actor)
         return rows;
     }
 
+    public IReadOnlyList<StockMovementRow> GetStockCardex(long variantId, DateOnly? fromDate = null, DateOnly? toDate = null)
+    {
+        if (variantId <= 0) throw new ArgumentOutOfRangeException(nameof(variantId), "شناسه تنوع کالا معتبر نیست.");
+        if (fromDate is not null && toDate is not null && toDate < fromDate)
+            throw new InvalidOperationException("تاریخ پایان نمی‌تواند قبل از تاریخ شروع باشد.");
+
+        var from = fromDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        var toExclusive = toDate?.AddDays(1).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        using var db = _database.OpenConnection();
+        using var tx = db.BeginTransaction();
+        _ = RequireManager(db, tx);
+        using var cmd = db.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = """
+            SELECT m.id,m.variant_id,p.name,v.barcode,v.size,v.color,m.movement_type,m.quantity_delta,
+                   m.reference_type,m.reference_id,m.note,m.created_at,m.created_by
+            FROM stock_movements m
+            JOIN variants v ON v.id=m.variant_id
+            JOIN products p ON p.id=v.product_id
+            WHERE m.variant_id=$variant
+              AND ($from IS NULL OR m.created_at >= $from)
+              AND ($to IS NULL OR m.created_at < $to)
+            ORDER BY m.created_at DESC,m.id DESC
+            LIMIT 2000
+            """;
+        cmd.Parameters.AddWithValue("$variant", variantId);
+        cmd.Parameters.AddWithValue("$from", (object?)from ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("$to", (object?)toExclusive ?? DBNull.Value);
+        using var reader = cmd.ExecuteReader();
+        var rows = new List<StockMovementRow>();
+        while (reader.Read())
+        {
+            rows.Add(new StockMovementRow(
+                reader.GetInt64(0), reader.GetInt64(1), reader.GetString(2), reader.GetString(3),
+                reader.IsDBNull(4) ? null : reader.GetString(4),
+                reader.IsDBNull(5) ? null : reader.GetString(5),
+                reader.GetString(6), reader.GetInt32(7),
+                reader.IsDBNull(8) ? null : reader.GetString(8),
+                reader.IsDBNull(9) ? null : reader.GetInt64(9),
+                reader.IsDBNull(10) ? null : reader.GetString(10),
+                reader.GetString(11), reader.GetString(12)));
+        }
+        return rows;
+    }
+
     public IReadOnlyList<SupplierRow> Suppliers()
     {
         using var db=_database.OpenConnection(); using var tx=db.BeginTransaction(); RequireManager(db,tx); using var cmd=db.CreateCommand(); cmd.Transaction=tx; cmd.CommandText="SELECT id,name,mobile FROM suppliers WHERE is_active=1 ORDER BY name";
@@ -63,7 +112,7 @@ public sealed class InventoryService(PosDatabase database, UserSession actor)
         using var p=db.CreateCommand(); p.Transaction=tx; p.CommandText="INSERT INTO products(name,category) VALUES($n,$c)"; p.Parameters.AddWithValue("$n",name.Trim()); p.Parameters.AddWithValue("$c",(object?)category?.Trim()??DBNull.Value); p.CommandText += "; SELECT last_insert_rowid();"; var productId=(long)p.ExecuteScalar()!;
         using var v=db.CreateCommand(); v.Transaction=tx; v.CommandText="INSERT INTO variants(product_id,barcode,size,color,sale_price_toman,purchase_price_toman,stock_quantity,min_stock_quantity) VALUES($p,$b,$s,$c,$sp,$pp,$st,$min)";
         v.Parameters.AddWithValue("$p",productId); v.Parameters.AddWithValue("$b",barcode.Trim()); v.Parameters.AddWithValue("$s",(object?)size?.Trim()??DBNull.Value); v.Parameters.AddWithValue("$c",(object?)color?.Trim()??DBNull.Value); v.Parameters.AddWithValue("$sp",salePrice); v.Parameters.AddWithValue("$pp",(object?)purchasePrice??DBNull.Value); v.Parameters.AddWithValue("$st",openingStock); v.Parameters.AddWithValue("$min",minimumStock); v.CommandText += "; SELECT last_insert_rowid();"; var variantId=(long)v.ExecuteScalar()!;
-        if(openingStock>0) { using var m=db.CreateCommand(); m.Transaction=tx; m.CommandText="INSERT INTO stock_movements(variant_id,movement_type,quantity_delta,reference_type,reference_id,note) VALUES($v,'opening',$q,'variant',$v,'موجودی افتتاحیه')"; m.Parameters.AddWithValue("$v",variantId); m.Parameters.AddWithValue("$q",openingStock); m.ExecuteNonQuery(); }
+        if(openingStock>0) { using var m=db.CreateCommand(); m.Transaction=tx; m.CommandText="INSERT INTO stock_movements(variant_id,movement_type,quantity_delta,reference_type,reference_id,note,created_by) VALUES($v,'opening',$q,'variant',$v,'موجودی افتتاحیه',$a)"; m.Parameters.AddWithValue("$v",variantId); m.Parameters.AddWithValue("$q",openingStock); m.Parameters.AddWithValue("$a",actorName); m.ExecuteNonQuery(); }
         using(var audit=db.CreateCommand()){audit.Transaction=tx;audit.CommandText="INSERT INTO audit_log(actor,action,entity_type,entity_id,details_json) VALUES($a,'product.created','variant',$v,$d)";audit.Parameters.AddWithValue("$a",actorName);audit.Parameters.AddWithValue("$v",variantId.ToString());audit.Parameters.AddWithValue("$d",System.Text.Json.JsonSerializer.Serialize(new{name=name.Trim(),barcode=barcode.Trim()}));audit.ExecuteNonQuery();}
         tx.Commit(); return variantId;
     }
