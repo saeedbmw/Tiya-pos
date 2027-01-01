@@ -27,7 +27,7 @@ public partial class InventoryWindow : Window
     public InventoryWindow(PosDatabase database)
     {
         InitializeComponent();
-        WindowLayoutService.ApplyFixed(this, 1480, 900); _service=new InventoryService(database,App.CurrentUser); _recovery=new RecoveryCacheService(database); _recoveryKey=$"inventory-draft-user-{App.CurrentUser.UserId}"; PurchaseDraftGrid.ItemsSource=_purchaseLines; LoadSuppliers(); RefreshRows();
+        WindowLayoutService.ApplyFixed(this, 1480, 900); _service=new InventoryService(database,App.CurrentUser); _recovery=new RecoveryCacheService(database); _recoveryKey=$"inventory-draft-user-{App.CurrentUser.UserId}"; PurchaseDraftGrid.ItemsSource=_purchaseLines; LoadSuppliers(); RefreshRows(); RefreshStockAlerts();
         foreach(var box in new[]{ProductName,Category,Barcode,Size,Color,SalePrice,PurchasePrice,OpeningStock,MinimumStock,SupplierName,SupplierMobile,SupplierNote,PurchaseQuantity,PurchaseUnitCost,SupplierInvoice,AdjustmentDelta,AdjustmentReason,CountedQuantity,StocktakeNote,DefectiveQuantity,DefectiveReason,SupplierPaymentAmount,SupplierCashPercent,SupplierPaymentReference,SupplierCheckDueDate,SupplierCheckImagePath}) box.TextChanged += DraftField_Changed;
         _purchaseLines.CollectionChanged += (_,_) => SaveRecovery();
         SupplierCombo.SelectionChanged += (_,_)=>SaveRecovery();
@@ -119,15 +119,17 @@ public partial class InventoryWindow : Window
             CardexVariantText.Text = "بارگذاری کاردکس ناموفق بود: " + ex.Message;
         }
     }
-    private void RefreshStockAlerts_Click(object sender, RoutedEventArgs e)
+    private void RefreshStockAlerts_Click(object sender, RoutedEventArgs e) => RefreshStockAlerts();
+
+    private void RefreshStockAlerts()
     {
         try
         {
             var rows = _service.GetStockAlerts();
             StockAlertsGrid.ItemsSource = rows;
             StatusText.Text = rows.Count == 0
-                ? "\u0647\u0634\u062f\u0627\u0631\u0020\u0645\u0648\u062c\u0648\u062f\u06cc\u0020\u06cc\u0627\u0020\u06a9\u0627\u0644\u0627\u06cc\u0020\u0645\u0639\u06cc\u0648\u0628\u06cc\u0020\u062b\u0628\u062a\u0020\u0646\u0634\u062f\u0647\u0020\u0627\u0633\u062a\u002e"
-                : string.Format(CultureInfo.InvariantCulture, "{0} {1}", rows.Count.ToString("N0"), "\u062a\u0646\u0648\u0639\u0020\u0646\u06cc\u0627\u0632\u0645\u0646\u062f\u0020\u0628\u0631\u0631\u0633\u06cc\u0020\u0627\u0633\u062a\u002e");
+                ? "\u0647\u0634\u062f\u0627\u0631\u0020\u0645\u0648\u062c\u0648\u062f\u06cc\u0020\u06cc\u0627\u0020\u06a9\u0627\u0644\u0627\u06cc\u0020\u0645\u0639\u06cc\u0648\u0628\u06cc\u0020\u062b\u0628\u062a\u0020\u0646\u0634\u062f\u0647\u0020\u0627\u0633\u062a."
+                : string.Format(CultureInfo.InvariantCulture, "{0} {1}", rows.Count.ToString("N0"), "\u062a\u0646\u0648\u0639\u0020\u0646\u06cc\u0627\u0632\u0645\u0646\u062f\u0020\u0628\u0631\u0631\u0633\u06cc\u0020\u0627\u0633\u062a.");
         }
         catch (Exception ex)
         {
