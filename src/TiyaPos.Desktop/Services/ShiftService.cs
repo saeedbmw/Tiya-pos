@@ -29,9 +29,9 @@ public sealed class ShiftService(PosDatabase database)
         using (var existing = db.CreateCommand())
         {
             existing.Transaction = tx;
-            existing.CommandText = "SELECT COUNT(*) FROM shift_sessions WHERE user_id=$u AND status='open'";
-            existing.Parameters.AddWithValue("$u", actor.UserId);
-            if (Convert.ToInt32(existing.ExecuteScalar()) > 0) throw new InvalidOperationException("برای این کاربر شیفت باز وجود دارد.");
+            existing.CommandText = "SELECT COUNT(*) FROM shift_sessions WHERE status='open'";
+            if (Convert.ToInt32(existing.ExecuteScalar()) > 0)
+                throw new InvalidOperationException("برای فروشگاه یک شیفت باز وجود دارد؛ ابتدا همان شیفت را ببندید.");
         }
         using var cmd = db.CreateCommand();
         cmd.Transaction = tx;

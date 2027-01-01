@@ -129,6 +129,27 @@ public sealed class ShiftServiceAuthorizationTests
     }
 
     [Fact]
+    public void OpenShift_rejects_a_second_store_shift_for_a_different_user_without_writes()
+    {
+        WithDatabase(database =>
+        {
+            var firstSeller = SeedUser(database, "shift-first-seller", "seller");
+            var secondSeller = SeedUser(database, "shift-second-seller", "seller");
+            var service = new ShiftService(database);
+            var firstShiftId = service.OpenShift(firstSeller, 25000, "شیفت فروشگاه");
+
+            var error = Assert.Throws<InvalidOperationException>(() =>
+                service.OpenShift(secondSeller, 10000, "شیفت هم‌زمان"));
+
+            Assert.Contains("یک شیفت باز", error.Message);
+            Assert.Equal(firstShiftId, service.GetOpenShiftId(firstSeller));
+            Assert.Null(service.GetOpenShiftId(secondSeller));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM shift_sessions WHERE status='open';"));
+            Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='shift.opened';"));
+        });
+    }
+
+    [Fact]
     public void Cash_movements_update_shift_snapshot_and_write_one_audit_per_movement()
     {
         WithDatabase(database =>
