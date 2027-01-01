@@ -11,6 +11,7 @@ on:
   push:
     branches:
       - test/stage61-backup-restore-coverage
+      - feature/stage61-inventory-standardization
     paths:
       - 'src/**'
       - 'tests/TiyaPos.Stage61.Tests/**'
