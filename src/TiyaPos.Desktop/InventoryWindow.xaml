@@ -11,7 +11,27 @@
      <DataGrid x:Name="PurchaseDraftGrid" AutoGenerateColumns="False" IsReadOnly="True" Height="145" CanUserAddRows="False" HeadersVisibility="Column" Margin="0,3"><DataGrid.Columns><DataGridTextColumn Header="تنوع کالا" Binding="{Binding Label}" Width="*"/><DataGridTextColumn Header="تعداد" Binding="{Binding Quantity}" Width="55"/><DataGridTextColumn Header="قیمت واحد" Binding="{Binding UnitCostToman,StringFormat=N0}" Width="90"/><DataGridTextColumn Header="جمع" Binding="{Binding LineTotal,StringFormat=N0}" Width="90"/></DataGrid.Columns></DataGrid>
      <Button Content="حذف قلم انتخاب‌شده" Click="RemovePurchaseLine_Click" Margin="0,4"/>
      <Button Content="ثبت نهایی رسید چندقلمی" Click="ReceivePurchase_Click" Background="{StaticResource Success}" Foreground="White" Margin="0,5,0,0"/></StackPanel></Border>
-    <Border Background="White" CornerRadius="14" Padding="14" BorderBrush="{StaticResource Line}" BorderThickness="1"><StackPanel><TextBlock Text="اصلاح موجودی" FontSize="17" FontWeight="SemiBold" Margin="0,0,0,10"/><TextBlock Text="برای افزایش عدد مثبت و برای کسری/مفقودی عدد منفی وارد کنید. علت الزامی است." FontSize="11" Foreground="{StaticResource Muted}" TextWrapping="Wrap"/><TextBox x:Name="AdjustmentDelta" Margin="0,6,0,3" ToolTip="مثلاً 3 یا 2-"/><TextBox x:Name="AdjustmentReason" Margin="0,3" ToolTip="علت اصلاح: انبارگردانی، معیوب، مفقودی و..."/><Button Content="ثبت اصلاح موجودی" Click="AdjustStock_Click" Margin="0,8,0,0"/></StackPanel></Border>
+    <Border Background="White" CornerRadius="14" Padding="14" BorderBrush="{StaticResource Line}" BorderThickness="1">
+     <StackPanel>
+      <TextBlock Text="افزایش و کاهش موجودی" FontSize="17" FontWeight="SemiBold" Margin="0,0,0,8"/>
+      <TextBlock Text="تعداد را همیشه مثبت وارد کنید و نوع عملیات و علت را جداگانه مشخص کنید." FontSize="11" Foreground="{StaticResource Muted}" TextWrapping="Wrap"/>
+      <ComboBox x:Name="AdjustmentDirection" Height="38" Margin="0,6,0,3" SelectedIndex="0">
+       <ComboBoxItem Content="افزایش موجودی"/>
+       <ComboBoxItem Content="کاهش موجودی"/>
+      </ComboBox>
+      <TextBox x:Name="AdjustmentDelta" Margin="0,3" ToolTip="تعداد مثبت"/>
+      <ComboBox x:Name="AdjustmentReasonCategory" Height="38" Margin="0,3" SelectedIndex="0">
+       <ComboBoxItem Content="کسری انبار"/>
+       <ComboBoxItem Content="مفقودی"/>
+       <ComboBoxItem Content="آسیب/معیوب"/>
+       <ComboBoxItem Content="اصلاح ثبت قبلی"/>
+       <ComboBoxItem Content="مصرف داخلی"/>
+       <ComboBoxItem Content="سایر"/>
+      </ComboBox>
+      <TextBox x:Name="AdjustmentReason" Margin="0,3" ToolTip="توضیح تکمیلی؛ برای علت سایر الزامی است"/>
+      <Button Content="ثبت افزایش/کاهش موجودی" Click="AdjustStock_Click" Margin="0,8,0,0"/>
+     </StackPanel>
+    </Border>
 
     <Border Background="White" CornerRadius="14" Padding="14" BorderBrush="{StaticResource Line}" BorderThickness="1" Margin="0,0,0,12"><StackPanel>
      <TextBlock Text="حساب تأمین‌کننده و پرداخت" FontSize="17" FontWeight="SemiBold" Margin="0,0,0,8"/>
