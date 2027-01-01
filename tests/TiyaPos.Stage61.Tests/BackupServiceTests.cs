@@ -157,6 +157,61 @@ public sealed class BackupServiceTests
     }
 
     [Fact]
+    public void Create_backup_rejects_seller_even_when_automatic_flag_is_requested()
+    {
+        WithDatabase((database, root) =>
+        {
+            var backupPath = Path.Combine(root, "denied-automatic", "stage61.db");
+            var service = new BackupService(database);
+
+            Assert.Throws<UnauthorizedAccessException>(() =>
+                service.CreateBackup(backupPath, Seller(), automatic: true));
+
+            Assert.False(File.Exists(backupPath));
+            Assert.False(File.Exists(backupPath + ".json"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action LIKE 'backup.%'"));
+        });
+    }
+
+    [Fact]
+    public void Create_backup_rejects_forged_manager_identity()
+    {
+        WithDatabase((database, root) =>
+        {
+            var backupPath = Path.Combine(root, "denied-forged", "stage61.db");
+            var forged = Manager() with { Username = "not-the-manager" };
+
+            Assert.Throws<UnauthorizedAccessException>(() =>
+                new BackupService(database).CreateBackup(backupPath, forged));
+
+            Assert.False(File.Exists(backupPath));
+            Assert.False(File.Exists(backupPath + ".json"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action LIKE 'backup.%'"));
+        });
+    }
+
+    [Fact]
+    public void Restore_rejects_forged_manager_identity_without_modifying_live_database()
+    {
+        WithDatabase((database, root) =>
+        {
+            var backupPath = Path.Combine(root, "external", "known-good.db");
+            var service = new BackupService(database);
+            service.CreateBackup(backupPath, Manager());
+            Execute(database, "UPDATE products SET name='FORGED-MUST-NOT-RESTORE' WHERE id=(SELECT MIN(id) FROM products)");
+            var forged = Manager() with { Username = "not-the-manager" };
+
+            Assert.Throws<UnauthorizedAccessException>(() => service.Restore(backupPath, forged));
+
+            Assert.Equal("FORGED-MUST-NOT-RESTORE", ScalarText(database, "SELECT name FROM products ORDER BY id LIMIT 1"));
+            Assert.Empty(Directory.Exists(service.DefaultBackupDirectory)
+                ? Directory.GetFiles(service.DefaultBackupDirectory, "TIYA_BEFORE_RESTORE_*.db")
+                : []);
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='backup.restore'"));
+        });
+    }
+
+    [Fact]
     public void Restore_replaces_live_database_and_creates_emergency_backup_first()
     {
         WithDatabase((database, root) =>
