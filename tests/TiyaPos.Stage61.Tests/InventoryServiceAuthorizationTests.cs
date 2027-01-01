@@ -1678,6 +1678,27 @@ public sealed class InventoryServiceAuthorizationTests
     }
 
     [Fact]
+    public void Defective_operations_reject_invalid_ids_and_oversized_reasons_without_writes()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            Execute(database, "UPDATE variants SET defective_quantity=1 WHERE id=1");
+            var service = new InventoryService(database, manager);
+            var beforeStock = Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1");
+            var longReason = new string('x', 501);
+            Assert.Throws<InvalidOperationException>(() => service.MoveToDefective(0, 1, "valid reason"));
+            Assert.Throws<InvalidOperationException>(() => service.MoveToDefective(1, 1, longReason));
+            Assert.Throws<InvalidOperationException>(() => service.DisposeDefective(0, 1, "valid reason"));
+            Assert.Throws<InvalidOperationException>(() => service.DisposeDefective(1, 1, longReason));
+            Assert.Equal(beforeStock, Scalar(database, "SELECT stock_quantity FROM variants WHERE id=1"));
+            Assert.Equal(1L, Scalar(database, "SELECT defective_quantity FROM variants WHERE id=1"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM defective_movements"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE movement_type='defective_out'"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action IN ('stock_moved_to_defective','defective_disposed')"));
+        });
+    }
+
+    [Fact]
     public void MoveToDefective_rejects_blank_reason_without_writes()
     {
         WithDatabase((database, _, manager) =>
@@ -1807,6 +1828,26 @@ public sealed class InventoryServiceAuthorizationTests
     }
 
     [Fact]
+    public void AddProduct_rejects_oversized_text_fields_without_writes()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+            var beforeProducts = Scalar(database, "SELECT COUNT(*) FROM products");
+            var beforeVariants = Scalar(database, "SELECT COUNT(*) FROM variants");
+            Assert.Throws<InvalidOperationException>(() => service.AddProduct(new string('x', 201), null, "MAX-NAME", null, null, 100, 50, 0, 0));
+            Assert.Throws<InvalidOperationException>(() => service.AddProduct("Valid", new string('x', 101), "MAX-CATEGORY", null, null, 100, 50, 0, 0));
+            Assert.Throws<InvalidOperationException>(() => service.AddProduct("Valid", null, new string('x', 101), null, null, 100, 50, 0, 0));
+            Assert.Throws<InvalidOperationException>(() => service.AddProduct("Valid", null, "MAX-SIZE", new string('x', 51), null, 100, 50, 0, 0));
+            Assert.Throws<InvalidOperationException>(() => service.AddProduct("Valid", null, "MAX-COLOR", null, new string('x', 51), 100, 50, 0, 0));
+            Assert.Equal(beforeProducts, Scalar(database, "SELECT COUNT(*) FROM products"));
+            Assert.Equal(beforeVariants, Scalar(database, "SELECT COUNT(*) FROM variants"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='product.created'"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM stock_movements WHERE movement_type='opening'"));
+        });
+    }
+
+    [Fact]
     public void AddProduct_rejects_blank_name_without_writes()
     {
         WithDatabase((database, _, manager) =>
@@ -1887,6 +1928,21 @@ public sealed class InventoryServiceAuthorizationTests
             Assert.Equal("تأمین‌کننده آزمون", reader.GetString(0));
             Assert.Equal("09120000000", reader.GetString(1));
             Assert.Equal("یادداشت آزمون", reader.GetString(2));
+        });
+    }
+
+    [Fact]
+    public void AddSupplier_rejects_oversized_text_fields_without_writes()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            var service = new InventoryService(database, manager);
+            var beforeSuppliers = Scalar(database, "SELECT COUNT(*) FROM suppliers");
+            Assert.Throws<InvalidOperationException>(() => service.AddSupplier(new string('x', 201), null, null));
+            Assert.Throws<InvalidOperationException>(() => service.AddSupplier("Valid supplier", new string('1', 51), null));
+            Assert.Throws<InvalidOperationException>(() => service.AddSupplier("Valid supplier", null, new string('x', 501)));
+            Assert.Equal(beforeSuppliers, Scalar(database, "SELECT COUNT(*) FROM suppliers"));
+            Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='supplier.created'"));
         });
     }
 

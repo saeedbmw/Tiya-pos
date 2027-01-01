@@ -116,26 +116,104 @@ public sealed class InventoryService(PosDatabase database, UserSession actor)
         using var r=cmd.ExecuteReader(); var list=new List<SupplierRow>(); while(r.Read()) list.Add(new(r.GetInt64(0),r.GetString(1),r.IsDBNull(2)?null:r.GetString(2))); return list;
     }
 
-    public long AddSupplier(string name,string? mobile,string? note)
+    public long AddSupplier(string name, string? mobile, string? note)
     {
-        if(string.IsNullOrWhiteSpace(name)) throw new InvalidOperationException("نام تأمین‌کننده الزامی است.");
-        using var db=_database.OpenConnection(); using var tx=db.BeginTransaction(); var actorName=RequireManager(db,tx); using var cmd=db.CreateCommand(); cmd.Transaction=tx; cmd.CommandText="INSERT INTO suppliers(name,mobile,note) VALUES($n,$m,$note)";
-        cmd.Parameters.AddWithValue("$n",name.Trim()); cmd.Parameters.AddWithValue("$m",(object?)mobile?.Trim()??DBNull.Value); cmd.Parameters.AddWithValue("$note",(object?)note?.Trim()??DBNull.Value); cmd.CommandText += "; SELECT last_insert_rowid();"; var id=(long)cmd.ExecuteScalar()!; using(var audit=db.CreateCommand()){audit.Transaction=tx;audit.CommandText="INSERT INTO audit_log(actor,action,entity_type,entity_id,details_json) VALUES($a,'supplier.created','supplier',$id,$d)";audit.Parameters.AddWithValue("$a",actorName);audit.Parameters.AddWithValue("$id",id.ToString());audit.Parameters.AddWithValue("$d",System.Text.Json.JsonSerializer.Serialize(new{name=name.Trim()}));audit.ExecuteNonQuery();} tx.Commit(); return id;
+        var normalizedName = name?.Trim() ?? "";
+        var normalizedMobile = string.IsNullOrWhiteSpace(mobile) ? null : mobile.Trim();
+        var normalizedNote = string.IsNullOrWhiteSpace(note) ? null : note.Trim();
+        if (normalizedName.Length == 0 || normalizedName.Length > 200)
+            throw new InvalidOperationException("نام تأمین‌کننده باید بین ۱ تا ۲۰۰ نویسه باشد.");
+        if (normalizedMobile?.Length > 50)
+            throw new InvalidOperationException("شماره تماس تأمین‌کننده نباید بیش از ۵۰ نویسه باشد.");
+        if (normalizedNote?.Length > 500)
+            throw new InvalidOperationException("توضیحات تأمین‌کننده نباید بیش از ۵۰۰ نویسه باشد.");
+
+        using var db = _database.OpenConnection();
+        using var tx = db.BeginTransaction();
+        var actorName = RequireManager(db, tx);
+        using var cmd = db.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = "INSERT INTO suppliers(name,mobile,note) VALUES($n,$m,$note)";
+        cmd.Parameters.AddWithValue("$n", normalizedName);
+        cmd.Parameters.AddWithValue("$m", (object?)normalizedMobile ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("$note", (object?)normalizedNote ?? DBNull.Value);
+        cmd.CommandText += "; SELECT last_insert_rowid();";
+        var id = (long)cmd.ExecuteScalar()!;
+        using (var audit = db.CreateCommand())
+        {
+            audit.Transaction = tx;
+            audit.CommandText = "INSERT INTO audit_log(actor,action,entity_type,entity_id,details_json) VALUES($a,'supplier.created','supplier',$id,$d)";
+            audit.Parameters.AddWithValue("$a", actorName);
+            audit.Parameters.AddWithValue("$id", id.ToString());
+            audit.Parameters.AddWithValue("$d", System.Text.Json.JsonSerializer.Serialize(new { name = normalizedName }));
+            audit.ExecuteNonQuery();
+        }
+        tx.Commit();
+        return id;
     }
 
-    public long AddProduct(string name,string? category,string barcode,string? size,string? color,long salePrice,long? purchasePrice,int openingStock,int minimumStock)
+    public long AddProduct(string name, string? category, string barcode, string? size, string? color,
+        long salePrice, long? purchasePrice, int openingStock, int minimumStock)
     {
-        if(string.IsNullOrWhiteSpace(name)||string.IsNullOrWhiteSpace(barcode)) throw new InvalidOperationException("نام کالا و بارکد الزامی است.");
-        if(salePrice<0 || purchasePrice<0 || openingStock<0 || minimumStock<0) throw new InvalidOperationException("مقادیر قیمت و موجودی نمی‌توانند منفی باشند.");
-        using var db=_database.OpenConnection(); using var tx=db.BeginTransaction(); var actorName=RequireManager(db,tx);
-        using var p=db.CreateCommand(); p.Transaction=tx; p.CommandText="INSERT INTO products(name,category) VALUES($n,$c)"; p.Parameters.AddWithValue("$n",name.Trim()); p.Parameters.AddWithValue("$c",(object?)category?.Trim()??DBNull.Value); p.CommandText += "; SELECT last_insert_rowid();"; var productId=(long)p.ExecuteScalar()!;
-        using var v=db.CreateCommand(); v.Transaction=tx; v.CommandText="INSERT INTO variants(product_id,barcode,size,color,sale_price_toman,purchase_price_toman,stock_quantity,min_stock_quantity) VALUES($p,$b,$s,$c,$sp,$pp,$st,$min)";
-        v.Parameters.AddWithValue("$p",productId); v.Parameters.AddWithValue("$b",barcode.Trim()); v.Parameters.AddWithValue("$s",(object?)size?.Trim()??DBNull.Value); v.Parameters.AddWithValue("$c",(object?)color?.Trim()??DBNull.Value); v.Parameters.AddWithValue("$sp",salePrice); v.Parameters.AddWithValue("$pp",(object?)purchasePrice??DBNull.Value); v.Parameters.AddWithValue("$st",openingStock); v.Parameters.AddWithValue("$min",minimumStock); v.CommandText += "; SELECT last_insert_rowid();"; var variantId=(long)v.ExecuteScalar()!;
-        if(openingStock>0) { using var m=db.CreateCommand(); m.Transaction=tx; m.CommandText="INSERT INTO stock_movements(variant_id,movement_type,quantity_delta,reference_type,reference_id,note,created_by) VALUES($v,'opening',$q,'variant',$v,'موجودی افتتاحیه',$a)"; m.Parameters.AddWithValue("$v",variantId); m.Parameters.AddWithValue("$q",openingStock); m.Parameters.AddWithValue("$a",actorName); m.ExecuteNonQuery(); }
-        using(var audit=db.CreateCommand()){audit.Transaction=tx;audit.CommandText="INSERT INTO audit_log(actor,action,entity_type,entity_id,details_json) VALUES($a,'product.created','variant',$v,$d)";audit.Parameters.AddWithValue("$a",actorName);audit.Parameters.AddWithValue("$v",variantId.ToString());audit.Parameters.AddWithValue("$d",System.Text.Json.JsonSerializer.Serialize(new{name=name.Trim(),barcode=barcode.Trim()}));audit.ExecuteNonQuery();}
-        tx.Commit(); return variantId;
-    }
+        var normalizedName = name?.Trim() ?? "";
+        var normalizedCategory = string.IsNullOrWhiteSpace(category) ? null : category.Trim();
+        var normalizedBarcode = barcode?.Trim() ?? "";
+        var normalizedSize = string.IsNullOrWhiteSpace(size) ? null : size.Trim();
+        var normalizedColor = string.IsNullOrWhiteSpace(color) ? null : color.Trim();
+        if (normalizedName.Length == 0 || normalizedName.Length > 200 || normalizedBarcode.Length == 0 || normalizedBarcode.Length > 100)
+            throw new InvalidOperationException("نام کالا باید حداکثر ۲۰۰ و بارکد حداکثر ۱۰۰ نویسه باشد.");
+        if (normalizedCategory?.Length > 100)
+            throw new InvalidOperationException("دسته‌بندی کالا نباید بیش از ۱۰۰ نویسه باشد.");
+        if (normalizedSize?.Length > 50 || normalizedColor?.Length > 50)
+            throw new InvalidOperationException("سایز و رنگ نباید بیش از ۵۰ نویسه باشند.");
+        if (salePrice < 0 || purchasePrice < 0 || openingStock < 0 || minimumStock < 0)
+            throw new InvalidOperationException("قیمت و موجودی نمی‌توانند منفی باشند.");
 
+        using var db = _database.OpenConnection();
+        using var tx = db.BeginTransaction();
+        var actorName = RequireManager(db, tx);
+        using var p = db.CreateCommand();
+        p.Transaction = tx;
+        p.CommandText = "INSERT INTO products(name,category) VALUES($n,$c)";
+        p.Parameters.AddWithValue("$n", normalizedName);
+        p.Parameters.AddWithValue("$c", (object?)normalizedCategory ?? DBNull.Value);
+        p.CommandText += "; SELECT last_insert_rowid();";
+        var productId = (long)p.ExecuteScalar()!;
+        using var v = db.CreateCommand();
+        v.Transaction = tx;
+        v.CommandText = "INSERT INTO variants(product_id,barcode,size,color,sale_price_toman,purchase_price_toman,stock_quantity,min_stock_quantity) VALUES($p,$b,$s,$c,$sp,$pp,$st,$min)";
+        v.Parameters.AddWithValue("$p", productId);
+        v.Parameters.AddWithValue("$b", normalizedBarcode);
+        v.Parameters.AddWithValue("$s", (object?)normalizedSize ?? DBNull.Value);
+        v.Parameters.AddWithValue("$c", (object?)normalizedColor ?? DBNull.Value);
+        v.Parameters.AddWithValue("$sp", salePrice);
+        v.Parameters.AddWithValue("$pp", (object?)purchasePrice ?? DBNull.Value);
+        v.Parameters.AddWithValue("$st", openingStock);
+        v.Parameters.AddWithValue("$min", minimumStock);
+        v.CommandText += "; SELECT last_insert_rowid();";
+        var variantId = (long)v.ExecuteScalar()!;
+        if (openingStock > 0)
+        {
+            using var movement = db.CreateCommand();
+            movement.Transaction = tx;
+            movement.CommandText = "INSERT INTO stock_movements(variant_id,movement_type,quantity_delta,reference_type,reference_id,note,created_by) VALUES($v,'opening',$q,'variant',$v,'موجودی افتتاحیه',$a)";
+            movement.Parameters.AddWithValue("$v", variantId);
+            movement.Parameters.AddWithValue("$q", openingStock);
+            movement.Parameters.AddWithValue("$a", actorName);
+            movement.ExecuteNonQuery();
+        }
+        using (var audit = db.CreateCommand())
+        {
+            audit.Transaction = tx;
+            audit.CommandText = "INSERT INTO audit_log(actor,action,entity_type,entity_id,details_json) VALUES($a,'product.created','variant',$v,$d)";
+            audit.Parameters.AddWithValue("$a", actorName);
+            audit.Parameters.AddWithValue("$v", variantId.ToString());
+            audit.Parameters.AddWithValue("$d", System.Text.Json.JsonSerializer.Serialize(new { name = normalizedName, barcode = normalizedBarcode }));
+            audit.ExecuteNonQuery();
+        }
+        tx.Commit();
+        return variantId;
+    }
     public void UpdateProductDetails(long productId, string name, string? category)
     {
         if (productId <= 0) throw new InvalidOperationException("شناسه کالا معتبر نیست.");
@@ -785,24 +863,93 @@ public sealed class InventoryService(PosDatabase database, UserSession actor)
         tx.Commit(); return sessionId;
     }
 
-    public void MoveToDefective(long variantId,int quantity,string reason)
+    public void MoveToDefective(long variantId, int quantity, string reason)
     {
-        if(quantity<=0||string.IsNullOrWhiteSpace(reason))throw new InvalidOperationException("تعداد و علت انتقال به معیوب الزامی است.");
-        using var db=_database.OpenConnection();using var tx=db.BeginTransaction();var actorName=RequireManager(db,tx);
-        using(var update=db.CreateCommand()){update.Transaction=tx;update.CommandText="UPDATE variants SET stock_quantity=stock_quantity-$q,defective_quantity=defective_quantity+$q WHERE id=$v AND is_active=1 AND stock_quantity >= $q AND defective_quantity <= 2147483647-$q";update.Parameters.AddWithValue("$q",quantity);update.Parameters.AddWithValue("$v",variantId);if(update.ExecuteNonQuery()!=1)throw new InvalidOperationException("موجودی سالم کافی نیست.");}
-        using(var defect=db.CreateCommand()){defect.Transaction=tx;defect.CommandText="INSERT INTO defective_movements(variant_id,quantity,movement_type,note,created_by) VALUES($v,$q,'to_defective',$n,$a)";defect.Parameters.AddWithValue("$v",variantId);defect.Parameters.AddWithValue("$q",quantity);defect.Parameters.AddWithValue("$n",reason.Trim());defect.Parameters.AddWithValue("$a",actorName);defect.ExecuteNonQuery();}
-        using(var move=db.CreateCommand()){move.Transaction=tx;move.CommandText="INSERT INTO stock_movements(variant_id,movement_type,quantity_delta,reference_type,note,created_by) VALUES($v,'defective_out',-$q,'defect',$n,$a)";move.Parameters.AddWithValue("$v",variantId);move.Parameters.AddWithValue("$q",quantity);move.Parameters.AddWithValue("$n",reason.Trim());move.Parameters.AddWithValue("$a",actorName);move.ExecuteNonQuery();}
-        using(var audit=db.CreateCommand()){audit.Transaction=tx;audit.CommandText="INSERT INTO audit_log(actor,action,entity_type,entity_id,details_json) VALUES($a,'stock_moved_to_defective','variant',$v,$d)";audit.Parameters.AddWithValue("$a",actorName);audit.Parameters.AddWithValue("$v",variantId.ToString());audit.Parameters.AddWithValue("$d",System.Text.Json.JsonSerializer.Serialize(new{quantity,reason}));audit.ExecuteNonQuery();}
+        var normalizedReason = reason?.Trim() ?? "";
+        if (variantId <= 0 || quantity <= 0 || normalizedReason.Length == 0 || normalizedReason.Length > 500)
+            throw new InvalidOperationException("شناسه کالا، تعداد یا شرح کالای معیوب معتبر نیست؛ شرح حداکثر ۵۰۰ نویسه است.");
+
+        using var db = _database.OpenConnection();
+        using var tx = db.BeginTransaction();
+        var actorName = RequireManager(db, tx);
+        using (var update = db.CreateCommand())
+        {
+            update.Transaction = tx;
+            update.CommandText = "UPDATE variants SET stock_quantity=stock_quantity-$q,defective_quantity=defective_quantity+$q WHERE id=$v AND is_active=1 AND stock_quantity >= $q AND defective_quantity <= 2147483647-$q";
+            update.Parameters.AddWithValue("$q", quantity);
+            update.Parameters.AddWithValue("$v", variantId);
+            if (update.ExecuteNonQuery() != 1)
+                throw new InvalidOperationException("موجودی سالم کافی نیست یا کالا فعال و معتبر نیست.");
+        }
+        using (var defect = db.CreateCommand())
+        {
+            defect.Transaction = tx;
+            defect.CommandText = "INSERT INTO defective_movements(variant_id,quantity,movement_type,note,created_by) VALUES($v,$q,'to_defective',$n,$a)";
+            defect.Parameters.AddWithValue("$v", variantId);
+            defect.Parameters.AddWithValue("$q", quantity);
+            defect.Parameters.AddWithValue("$n", normalizedReason);
+            defect.Parameters.AddWithValue("$a", actorName);
+            defect.ExecuteNonQuery();
+        }
+        using (var movement = db.CreateCommand())
+        {
+            movement.Transaction = tx;
+            movement.CommandText = "INSERT INTO stock_movements(variant_id,movement_type,quantity_delta,reference_type,note,created_by) VALUES($v,'defective_out',-$q,'defect',$n,$a)";
+            movement.Parameters.AddWithValue("$v", variantId);
+            movement.Parameters.AddWithValue("$q", quantity);
+            movement.Parameters.AddWithValue("$n", normalizedReason);
+            movement.Parameters.AddWithValue("$a", actorName);
+            movement.ExecuteNonQuery();
+        }
+        using (var audit = db.CreateCommand())
+        {
+            audit.Transaction = tx;
+            audit.CommandText = "INSERT INTO audit_log(actor,action,entity_type,entity_id,details_json) VALUES($a,'stock_moved_to_defective','variant',$v,$d)";
+            audit.Parameters.AddWithValue("$a", actorName);
+            audit.Parameters.AddWithValue("$v", variantId.ToString());
+            audit.Parameters.AddWithValue("$d", System.Text.Json.JsonSerializer.Serialize(new { quantity, reason = normalizedReason }));
+            audit.ExecuteNonQuery();
+        }
         tx.Commit();
     }
 
-    public void DisposeDefective(long variantId,int quantity,string reason)
+    public void DisposeDefective(long variantId, int quantity, string reason)
     {
-        if(quantity<=0||string.IsNullOrWhiteSpace(reason))throw new InvalidOperationException("تعداد و علت خروج کالای معیوب الزامی است.");
-        using var db=_database.OpenConnection();using var tx=db.BeginTransaction();var actorName=RequireManager(db,tx);
-        using(var update=db.CreateCommand()){update.Transaction=tx;update.CommandText="UPDATE variants SET defective_quantity=defective_quantity-$q WHERE id=$v AND defective_quantity >= $q";update.Parameters.AddWithValue("$q",quantity);update.Parameters.AddWithValue("$v",variantId);if(update.ExecuteNonQuery()!=1)throw new InvalidOperationException("موجودی معیوب کافی نیست.");}
-        using(var record=db.CreateCommand()){record.Transaction=tx;record.CommandText="INSERT INTO defective_movements(variant_id,quantity,movement_type,note,created_by) VALUES($v,$q,'disposed',$n,$a)";record.Parameters.AddWithValue("$v",variantId);record.Parameters.AddWithValue("$q",quantity);record.Parameters.AddWithValue("$n",reason.Trim());record.Parameters.AddWithValue("$a",actorName);record.ExecuteNonQuery();}
-        using(var audit=db.CreateCommand()){audit.Transaction=tx;audit.CommandText="INSERT INTO audit_log(actor,action,entity_type,entity_id,details_json) VALUES($a,'defective_disposed','variant',$v,$d)";audit.Parameters.AddWithValue("$a",actorName);audit.Parameters.AddWithValue("$v",variantId.ToString());audit.Parameters.AddWithValue("$d",System.Text.Json.JsonSerializer.Serialize(new{quantity,reason}));audit.ExecuteNonQuery();}
+        var normalizedReason = reason?.Trim() ?? "";
+        if (variantId <= 0 || quantity <= 0 || normalizedReason.Length == 0 || normalizedReason.Length > 500)
+            throw new InvalidOperationException("شناسه کالا، تعداد یا شرح امحای کالای معیوب معتبر نیست؛ شرح حداکثر ۵۰۰ نویسه است.");
+
+        using var db = _database.OpenConnection();
+        using var tx = db.BeginTransaction();
+        var actorName = RequireManager(db, tx);
+        using (var update = db.CreateCommand())
+        {
+            update.Transaction = tx;
+            update.CommandText = "UPDATE variants SET defective_quantity=defective_quantity-$q WHERE id=$v AND defective_quantity >= $q";
+            update.Parameters.AddWithValue("$q", quantity);
+            update.Parameters.AddWithValue("$v", variantId);
+            if (update.ExecuteNonQuery() != 1)
+                throw new InvalidOperationException("موجودی کالای معیوب کافی نیست یا کالا معتبر نیست.");
+        }
+        using (var record = db.CreateCommand())
+        {
+            record.Transaction = tx;
+            record.CommandText = "INSERT INTO defective_movements(variant_id,quantity,movement_type,note,created_by) VALUES($v,$q,'disposed',$n,$a)";
+            record.Parameters.AddWithValue("$v", variantId);
+            record.Parameters.AddWithValue("$q", quantity);
+            record.Parameters.AddWithValue("$n", normalizedReason);
+            record.Parameters.AddWithValue("$a", actorName);
+            record.ExecuteNonQuery();
+        }
+        using (var audit = db.CreateCommand())
+        {
+            audit.Transaction = tx;
+            audit.CommandText = "INSERT INTO audit_log(actor,action,entity_type,entity_id,details_json) VALUES($a,'defective_disposed','variant',$v,$d)";
+            audit.Parameters.AddWithValue("$a", actorName);
+            audit.Parameters.AddWithValue("$v", variantId.ToString());
+            audit.Parameters.AddWithValue("$d", System.Text.Json.JsonSerializer.Serialize(new { quantity, reason = normalizedReason }));
+            audit.ExecuteNonQuery();
+        }
         tx.Commit();
     }
 
