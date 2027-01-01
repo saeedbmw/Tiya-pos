@@ -11,6 +11,10 @@ public sealed record InventoryRow(long VariantId, long ProductId, string Product
     public bool IsLowStock => Stock <= MinimumStock;
 }
 public sealed record SupplierRow(long Id, string Name, string? Mobile);
+public sealed record InventoryAlertRow(long VariantId, string ProductName, string Barcode, string? Size, string? Color, int Stock, int MinimumStock, int DefectiveStock, int SuggestedPurchaseQuantity, string StatusLabel)
+{
+    public string VariantLabel => string.Join(" | ", ProductName, Color ?? "-", Size ?? "-");
+}
 public sealed record PurchaseLineInput(long VariantId, int Quantity, long UnitCostToman);
 public enum StockAdjustmentDirection { Increase, Decrease }
 public sealed record StockMovementRow(
@@ -65,6 +69,39 @@ public sealed class InventoryService(PosDatabase database, UserSession actor)
         return rows;
     }
 
+    public IReadOnlyList<InventoryAlertRow> GetStockAlerts()
+    {
+        using var db = _database.OpenConnection();
+        using var tx = db.BeginTransaction();
+        _ = RequireManager(db, tx);
+        using var cmd = db.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = """
+            SELECT v.id,p.name,v.barcode,v.size,v.color,v.stock_quantity,v.min_stock_quantity,v.defective_quantity
+            FROM variants v JOIN products p ON p.id=v.product_id
+            WHERE p.is_active=1 AND v.is_active=1
+              AND (v.stock_quantity=0 OR v.stock_quantity < v.min_stock_quantity OR v.defective_quantity > 0)
+            ORDER BY CASE WHEN v.stock_quantity=0 THEN 0 ELSE 1 END,
+                     (v.min_stock_quantity-v.stock_quantity) DESC,p.name,v.color,v.size
+            """;
+        using var reader = cmd.ExecuteReader();
+        var rows = new List<InventoryAlertRow>();
+        while (reader.Read())
+        {
+            var stock = reader.GetInt32(5);
+            var minimum = reader.GetInt32(6);
+            var defective = reader.GetInt32(7);
+            var status = stock == 0
+                ? (minimum == 0 ? "\u0627\u062a\u0645\u0627\u0645\u0020\u0645\u0648\u062c\u0648\u062f\u06cc\u061b\u0020\u062d\u062f\u0627\u0642\u0644\u0020\u062a\u0639\u06cc\u06cc\u0646\u0020\u0646\u0634\u062f\u0647" : "\u0627\u062a\u0645\u0627\u0645\u0020\u0645\u0648\u062c\u0648\u062f\u06cc")
+                : stock < minimum ? "\u0632\u06cc\u0631\u0020\u062d\u062f\u0627\u0642\u0644\u0020\u0645\u0648\u062c\u0648\u062f\u06cc" : "\u062f\u0627\u0631\u0627\u06cc\u0020\u06a9\u0627\u0644\u0627\u06cc\u0020\u0645\u0639\u06cc\u0648\u0628";
+            if (defective > 0 && stock > 0 && stock >= minimum) status = "\u062f\u0627\u0631\u0627\u06cc\u0020\u06a9\u0627\u0644\u0627\u06cc\u0020\u0645\u0639\u06cc\u0648\u0628";
+            else if (defective > 0) status += "\u0020\u0648\u0020\u06a9\u0627\u0644\u0627\u06cc\u0020\u0645\u0639\u06cc\u0648\u0628";
+            rows.Add(new InventoryAlertRow(reader.GetInt64(0), reader.GetString(1), reader.GetString(2),
+                reader.IsDBNull(3) ? null : reader.GetString(3), reader.IsDBNull(4) ? null : reader.GetString(4),
+                stock, minimum, defective, Math.Max(0, minimum - stock), status));
+        }
+        return rows;
+    }
     public IReadOnlyList<StockMovementRow> GetStockCardex(long variantId, DateOnly? fromDate = null, DateOnly? toDate = null)
     {
         if (variantId <= 0) throw new ArgumentOutOfRangeException(nameof(variantId), "شناسه تنوع کالا معتبر نیست.");

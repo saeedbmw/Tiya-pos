@@ -26,6 +26,37 @@ public sealed class InventoryServiceAuthorizationTests
     }
 
     [Fact]
+    public void Stock_alert_report_includes_zero_stock_below_minimum_and_defective_and_calculates_replenishment()
+    {
+        WithDatabase((database, _, manager) =>
+        {
+            Execute(database, "UPDATE variants SET stock_quantity=2,min_stock_quantity=5,defective_quantity=1 WHERE id=1");
+            Execute(database, "UPDATE variants SET stock_quantity=0,min_stock_quantity=0,defective_quantity=0 WHERE id=2");
+            var rows = new InventoryService(database, manager).GetStockAlerts();
+            var belowMinimum = Assert.Single(rows, row => row.VariantId == 1);
+            Assert.Equal(2, belowMinimum.Stock);
+            Assert.Equal(5, belowMinimum.MinimumStock);
+            Assert.Equal(1, belowMinimum.DefectiveStock);
+            Assert.Equal(3, belowMinimum.SuggestedPurchaseQuantity);
+            Assert.Contains("\u0632\u06cc\u0631\u0020\u062d\u062f\u0627\u0642\u0644", belowMinimum.StatusLabel);
+            Assert.Contains("\u0645\u0639\u06cc\u0648\u0628", belowMinimum.StatusLabel);
+            var zeroStock = Assert.Single(rows, row => row.VariantId == 2);
+            Assert.Equal(0, zeroStock.SuggestedPurchaseQuantity);
+            Assert.Contains("\u0627\u062a\u0645\u0627\u0645\u0020\u0645\u0648\u062c\u0648\u062f\u06cc", zeroStock.StatusLabel);
+        });
+    }
+
+    [Fact]
+    public void Seller_cannot_read_stock_alert_report()
+    {
+        WithDatabase((database, seller, _) =>
+        {
+            var service = new InventoryService(database, seller);
+            Assert.Throws<UnauthorizedAccessException>(() => service.GetStockAlerts());
+        });
+    }
+
+    [Fact]
     public void Seller_cannot_create_products_or_suppliers()
     {
         WithDatabase((database, seller, _) =>
