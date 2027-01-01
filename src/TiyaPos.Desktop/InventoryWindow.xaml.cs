@@ -51,6 +51,29 @@ public partial class InventoryWindow : Window
     { if(!int.TryParse(NormalizeDigits(box.Text),NumberStyles.Integer,CultureInfo.InvariantCulture,out var value)) throw new InvalidOperationException($"{label} باید عدد صحیح باشد."); return value; }
     private static string NormalizeDigits(string value)
     { var chars=value.Trim().Replace(",","").Replace("٬","").ToCharArray(); for(int i=0;i<chars.Length;i++){if(chars[i]>='۰'&&chars[i]<='۹')chars[i]=(char)('0'+chars[i]-'۰');else if(chars[i]>='٠'&&chars[i]<='٩')chars[i]=(char)('0'+chars[i]-'٠');} return new string(chars); }
+    private static DateOnly? ParseCardexDate(string value, string label)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return null;
+        var normalized = NormalizeDigits(value).Replace('-', '/');
+        var parts = normalized.Split('/');
+        if (parts.Length != 3 ||
+            !int.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out var year) ||
+            !int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var month) ||
+            !int.TryParse(parts[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out var day))
+            throw new InvalidOperationException($"{label} را به شکل سال/ماه/روز وارد کنید.");
+
+        try
+        {
+            var date = year >= 1700
+                ? new DateTime(year, month, day)
+                : new PersianCalendar().ToDateTime(year, month, day, 0, 0, 0, 0);
+            return DateOnly.FromDateTime(date);
+        }
+        catch (ArgumentOutOfRangeException)
+        {
+            throw new InvalidOperationException($"{label} معتبر نیست.");
+        }
+    }
     private void LoadSuppliers(){SupplierCombo.ItemsSource=_service.Suppliers();}
     private void RefreshRows()
     {
@@ -80,7 +103,9 @@ public partial class InventoryWindow : Window
         CardexVariantText.Text = $"{_selected.VariantLabel} | بارکد: {_selected.Barcode}";
         try
         {
-            var movements = _service.GetStockCardex(_selected.VariantId);
+            var fromDate = ParseCardexDate(CardexFromDate.Text, "تاریخ شروع");
+            var toDate = ParseCardexDate(CardexToDate.Text, "تاریخ پایان");
+            var movements = _service.GetStockCardex(_selected.VariantId, fromDate, toDate);
             CardexGrid.ItemsSource = movements;
             if (movements.Count == 0) CardexVariantText.Text += " | هنوز گردش ثبت‌شده‌ای وجود ندارد.";
         }
