@@ -12,6 +12,7 @@ on:
   push:
     branches:
       - feature/stage61-inventory-standardization
+      - integration/stage61-shared
     paths:
       - 'src/**'
       - 'tests/TiyaPos.Stage61.Tests/**'

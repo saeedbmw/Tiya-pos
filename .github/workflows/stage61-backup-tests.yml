@@ -12,6 +12,7 @@ on:
     branches:
       - test/stage61-backup-restore-coverage
       - feature/stage61-inventory-standardization
+      - integration/stage61-shared
     paths:
       - 'src/**'
       - 'tests/TiyaPos.Stage61.Tests/**'
@@ -23,7 +24,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   backup-restore-tests:
-    if: github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request' || contains(github.event.head_commit.message, '[full-ci]')
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request' || github.ref == 'refs/heads/integration/stage61-shared' || contains(github.event.head_commit.message, '[full-ci]')
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
