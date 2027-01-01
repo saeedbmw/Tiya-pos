@@ -11,6 +11,7 @@ public sealed record InventoryRow(long VariantId, long ProductId, string Product
 }
 public sealed record SupplierRow(long Id, string Name, string? Mobile);
 public sealed record PurchaseLineInput(long VariantId, int Quantity, long UnitCostToman);
+public enum StockAdjustmentDirection { Increase, Decrease }
 public sealed record StockMovementRow(
     long Id, long VariantId, string ProductName, string Barcode, string? Size, string? Color,
     string MovementType, int QuantityDelta, string? ReferenceType, long? ReferenceId,
@@ -290,6 +291,30 @@ public sealed class InventoryService(PosDatabase database, UserSession actor)
 
         tx.Commit();
         return receiptId;
+    }
+
+    public void AdjustStock(long variantId, int quantity, StockAdjustmentDirection direction,
+        string reasonCategory, string? note, string operationKey)
+    {
+        if (quantity <= 0) throw new InvalidOperationException("تعداد اصلاح باید عددی مثبت و بزرگ‌تر از صفر باشد.");
+        if (direction is not (StockAdjustmentDirection.Increase or StockAdjustmentDirection.Decrease))
+            throw new InvalidOperationException("نوع عملیات افزایش یا کاهش موجودی معتبر نیست.");
+        var category = reasonCategory?.Trim();
+        var allowedCategories = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "کسری انبار", "مفقودی", "آسیب/معیوب", "اصلاح ثبت قبلی", "مصرف داخلی", "سایر"
+        };
+        if (string.IsNullOrWhiteSpace(category) || !allowedCategories.Contains(category))
+            throw new InvalidOperationException("علت اصلاح موجودی را از فهرست معتبر انتخاب کنید.");
+        var detail = string.IsNullOrWhiteSpace(note) ? null : note.Trim();
+        if (category == "سایر" && detail is null)
+            throw new InvalidOperationException("برای علت «سایر»، توضیح تکمیلی الزامی است.");
+        if (detail is not null && detail.Length > 500)
+            throw new InvalidOperationException("توضیح اصلاح موجودی نباید بیشتر از ۵۰۰ نویسه باشد.");
+
+        var delta = direction == StockAdjustmentDirection.Increase ? quantity : -quantity;
+        var reason = detail is null ? category : $"{category}: {detail}";
+        AdjustStock(variantId, delta, reason, operationKey);
     }
 
     public void AdjustStock(long variantId,int delta,string reason)
