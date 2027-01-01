@@ -2,7 +2,7 @@ name: Stage61 WPF Windows Smoke
 # Stage61 current-head WPF verification trigger 2026-12-31
 on:
   push:
-    branches: [feature/stage61-credit-return-ledger, test/stage61-backup-restore-coverage]
+    branches: [feature/stage61-credit-return-ledger, test/stage61-backup-restore-coverage, feature/stage61-inventory-standardization]
     paths:
       - 'src/TiyaPos.Desktop/**'
       - 'tests/Stage61.WpfSmoke/**'
