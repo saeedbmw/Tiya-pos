@@ -65,21 +65,64 @@ public sealed class ShiftService(PosDatabase database)
 
     public void AddCashMovement(UserSession actor, long shiftId, string type, long amount, string reason)
     {
+        if (shiftId <= 0) throw new ArgumentOutOfRangeException(nameof(shiftId));
         if (type is not ("cash_in" or "cash_out")) throw new ArgumentException("نوع گردش وجه نامعتبر است.");
         if (amount <= 0) throw new ArgumentOutOfRangeException(nameof(amount));
-        if (string.IsNullOrWhiteSpace(reason)) throw new ArgumentException("شرح گردش وجه الزامی است.");
+        if (string.IsNullOrWhiteSpace(reason) || reason.Trim().Length > 500)
+            throw new ArgumentException("شرح گردش وجه الزامی است و نباید بیشتر از ۵۰۰ نویسه باشد.");
         using var db = database.OpenConnection();
         using var tx = db.BeginTransaction();
         var actorName = RequireActiveUser(db, tx, actor);
-        using (var verify = db.CreateCommand())
+
+        long expectedCash;
+        using (var state = db.CreateCommand())
         {
-            verify.Transaction = tx;
-            verify.CommandText = "SELECT COUNT(*) FROM shift_sessions WHERE id=$id AND user_id=$u AND status='open'";
-            verify.Parameters.AddWithValue("$id", shiftId);
-            verify.Parameters.AddWithValue("$u", actor.UserId);
-            if (Convert.ToInt32(verify.ExecuteScalar()) != 1)
+            state.Transaction = tx;
+            state.CommandText = """
+                SELECT s.opening_cash_toman,
+                  COALESCE((
+                    SELECT SUM(p.amount_toman)
+                    FROM sales x
+                    JOIN sale_payments p ON p.sale_id=x.id
+                    LEFT JOIN payment_methods pm ON pm.method_id=p.method_id
+                    WHERE x.shift_id=s.id AND x.cancelled_at IS NULL
+                      AND COALESCE(pm.method_group, CASE p.method
+                        WHEN 'نقدی' THEN 'cash' WHEN 'کارتخوان' THEN 'card'
+                        WHEN 'نسیه' THEN 'store_credit' ELSE 'other' END)='cash'
+                  ),0),
+                  COALESCE((
+                    SELECT SUM(CASE WHEN movement_type='cash_in' THEN amount_toman ELSE -amount_toman END)
+                    FROM shift_cash_movements WHERE shift_id=s.id
+                  ),0)
+                FROM shift_sessions s
+                WHERE s.id=$id AND s.user_id=$u AND s.status='open'
+                """;
+            state.Parameters.AddWithValue("$id", shiftId);
+            state.Parameters.AddWithValue("$u", actor.UserId);
+            using var reader = state.ExecuteReader();
+            if (!reader.Read())
                 throw new InvalidOperationException("شیفت باز معتبر برای این کاربر پیدا نشد.");
+            try { expectedCash = checked(checked(reader.GetInt64(0) + reader.GetInt64(1)) + reader.GetInt64(2)); }
+            catch (OverflowException)
+            {
+                throw new InvalidOperationException("موجودی قابل محاسبه صندوق از محدوده مجاز خارج شده است؛ گردش وجه ثبت نشد.");
+            }
         }
+
+        if (type == "cash_out")
+        {
+            if (expectedCash < 0 || amount > expectedCash)
+                throw new InvalidOperationException("مبلغ خروجی از وجه نقد موجود در صندوق بیشتر است؛ فقط موجودی نقدی قابل برداشت است.");
+        }
+        else
+        {
+            try { _ = checked(expectedCash + amount); }
+            catch (OverflowException)
+            {
+                throw new InvalidOperationException("موجودی صندوق پس از این ورود از محدوده مجاز خارج می‌شود.");
+            }
+        }
+
         using (var cmd = db.CreateCommand())
         {
             cmd.Transaction = tx;
@@ -91,7 +134,7 @@ public sealed class ShiftService(PosDatabase database)
             cmd.Parameters.AddWithValue("$u", actorName);
             cmd.ExecuteNonQuery();
         }
-        Audit(db, tx, actorName, "shift.cash_movement", shiftId, new { type, amount, reason });
+        Audit(db, tx, actorName, "shift.cash_movement", shiftId, new { type, amount, reason = reason.Trim() });
         tx.Commit();
     }
 
@@ -139,7 +182,7 @@ public sealed class ShiftService(PosDatabase database)
             net = Convert.ToInt64(movement.ExecuteScalar());
         }
         var expected = checked(opening + cash + net);
-        var difference = actualCashToman - expected;
+        var difference = checked(actualCashToman - expected);
         using (var close = db.CreateCommand())
         {
             close.Transaction = tx;
@@ -213,7 +256,7 @@ public sealed class ShiftService(PosDatabase database)
         var net = mr.GetInt64(0);
         var cashIn = mr.GetInt64(1);
         var cashOut = mr.GetInt64(2);
-        return new ShiftSnapshot(shiftId, opening, cash, card, credit, cashIn, cashOut, opening + cash + net, opened);
+        return new ShiftSnapshot(shiftId, opening, cash, card, credit, cashIn, cashOut, checked(checked(opening + cash) + net), opened);
     }
 
     private static string RequireActiveUser(SqliteConnection db, SqliteTransaction? tx, UserSession actor, bool requireManager = false)
