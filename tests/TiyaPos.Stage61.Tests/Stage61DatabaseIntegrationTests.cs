@@ -2197,8 +2197,10 @@ public sealed class Stage61DatabaseIntegrationTests
             var service = new CustomerService(database);
             var firstId = service.Save(" 090-0000-0063 ", "  مشتری اول  ", "یادداشت اول");
             var secondId = service.Save("09000000063", "مشتری به‌روزشده", "یادداشت جدید");
+            var persianDigitId = service.Save("۰۹۰۰۰۰۰۰۰۶۳", "مشتری با ارقام فارسی", "یادداشت فارسی");
 
             Assert.Equal(firstId, secondId);
+            Assert.Equal(firstId, persianDigitId);
             Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM customers;"));
             Assert.Equal("09000000063", ScalarText(database,
                 "SELECT mobile FROM customers WHERE id=" + firstId + ";"));
@@ -2217,6 +2219,9 @@ public sealed class Stage61DatabaseIntegrationTests
             var service = new CustomerService(database);
             Assert.Throws<InvalidOperationException>(() => service.Save("090123", "نام معتبر"));
             Assert.Throws<InvalidOperationException>(() => service.Save("mobile-invalid", "نام معتبر"));
+            Assert.Throws<InvalidOperationException>(() => service.Save("++09000000063", "نام معتبر"));
+            Assert.Throws<InvalidOperationException>(() => service.Save("090000000+63", "نام معتبر"));
+            Assert.Throws<InvalidOperationException>(() => service.Save("abc09000000063", "نام معتبر"));
             Assert.Throws<InvalidOperationException>(() => service.Save("09000000064", "   "));
 
             Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM customers;"));
