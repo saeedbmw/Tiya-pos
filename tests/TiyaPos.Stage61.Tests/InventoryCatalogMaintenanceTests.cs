@@ -22,8 +22,8 @@ public sealed class InventoryCatalogMaintenanceTests
             Assert.Equal("بلوز جدید", updated.ProductName);
             Assert.Equal("۵ سال", updated.Size);
             Assert.Equal("سرمه‌ای", updated.Color);
-            Assert.Equal(290000, updated.SalePrice);
-            Assert.Equal(140000, updated.PurchasePrice);
+            Assert.Equal(290000L, updated.SalePrice);
+            Assert.Equal((long?)140000L, updated.PurchasePrice);
             Assert.Equal(7, updated.Stock);
             Assert.Equal(3, updated.MinimumStock);
             Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM audit_log WHERE action='product.updated'"));
