@@ -20,7 +20,7 @@
        <ComboBoxItem Content="کاهش موجودی"/>
       </ComboBox>
       <TextBox x:Name="AdjustmentDelta" Margin="0,3" ToolTip="تعداد مثبت"/>
-      <ComboBox x:Name="AdjustmentReasonCategory" Height="38" Margin="0,3" SelectedIndex="0">
+      <ComboBox x:Name="AdjustmentReasonCategory" Height="38" Margin="0,3" SelectedIndex="3">
        <ComboBoxItem Content="کسری انبار"/>
        <ComboBoxItem Content="مفقودی"/>
        <ComboBoxItem Content="آسیب/معیوب"/>
