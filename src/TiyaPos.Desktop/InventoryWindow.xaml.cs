@@ -52,10 +52,49 @@ public partial class InventoryWindow : Window
     private static string NormalizeDigits(string value)
     { var chars=value.Trim().Replace(",","").Replace("٬","").ToCharArray(); for(int i=0;i<chars.Length;i++){if(chars[i]>='۰'&&chars[i]<='۹')chars[i]=(char)('0'+chars[i]-'۰');else if(chars[i]>='٠'&&chars[i]<='٩')chars[i]=(char)('0'+chars[i]-'٠');} return new string(chars); }
     private void LoadSuppliers(){SupplierCombo.ItemsSource=_service.Suppliers();}
-    private void RefreshRows(){InventoryGrid.ItemsSource=_service.Search(SearchBox.Text);}
+    private void RefreshRows()
+    {
+        var selectedId = _selected?.VariantId;
+        var rows = _service.Search(SearchBox.Text);
+        InventoryGrid.ItemsSource = rows;
+        if (selectedId is long id)
+        {
+            var selected = rows.FirstOrDefault(x => x.VariantId == id);
+            if (selected is not null) InventoryGrid.SelectedItem = selected;
+            else { _selected = null; RefreshCardex(); }
+        }
+        else
+        {
+            _selected = null;
+            RefreshCardex();
+        }
+    }
+    private void RefreshCardex()
+    {
+        if (_selected is null)
+        {
+            CardexVariantText.Text = "برای مشاهده گردش، یک تنوع از فهرست انتخاب کنید.";
+            CardexGrid.ItemsSource = Array.Empty<StockMovementRow>();
+            return;
+        }
+        CardexVariantText.Text = $"{_selected.VariantLabel} | بارکد: {_selected.Barcode}";
+        try { CardexGrid.ItemsSource = _service.GetStockCardex(_selected.VariantId); }
+        catch (Exception ex)
+        {
+            CardexGrid.ItemsSource = Array.Empty<StockMovementRow>();
+            CardexVariantText.Text = "بارگذاری کاردکس ناموفق بود: " + ex.Message;
+        }
+    }
+    private void RefreshCardex_Click(object sender,RoutedEventArgs e) => RefreshCardex();
     private void Refresh_Click(object sender,RoutedEventArgs e){RefreshRows();LoadSuppliers();}
     private void Search_Changed(object sender,TextChangedEventArgs e){if(IsLoaded)RefreshRows();}
-    private void Grid_SelectionChanged(object sender,SelectionChangedEventArgs e){_selected=InventoryGrid.SelectedItem as InventoryRow;SelectedVariantText.Text=_selected?.VariantLabel+(_selected is null?"":" | موجودی: "+_selected.Stock) ?? "ابتدا یک تنوع از فهرست انتخاب کنید.";SaveRecovery();}
+    private void Grid_SelectionChanged(object sender,SelectionChangedEventArgs e)
+    {
+        _selected = InventoryGrid.SelectedItem as InventoryRow;
+        SelectedVariantText.Text = _selected?.VariantLabel + (_selected is null ? "" : " | موجودی: " + _selected.Stock) ?? "ابتدا یک تنوع از فهرست انتخاب کنید.";
+        RefreshCardex();
+        SaveRecovery();
+    }
     private void AddProduct_Click(object sender,RoutedEventArgs e)
     { try { var pp=string.IsNullOrWhiteSpace(PurchasePrice.Text)?(long?)null:Long(PurchasePrice,"قیمت خرید"); _service.AddProduct(ProductName.Text,Category.Text,Barcode.Text,Size.Text,Color.Text,Long(SalePrice,"قیمت فروش"),pp,Int(OpeningStock,"موجودی اولیه"),Int(MinimumStock,"حداقل موجودی")); StatusText.Text="کالا و تنوع با موفقیت ثبت شد."; foreach(var b in new[]{ProductName,Category,Barcode,Size,Color,SalePrice,PurchasePrice})b.Clear(); OpeningStock.Text="0";RefreshRows();SaveRecovery(); } catch(Exception ex){MessageBox.Show(ex.Message,"ثبت کالا",MessageBoxButton.OK,MessageBoxImage.Warning);} }
     private void AddSupplier_Click(object sender,RoutedEventArgs e)
