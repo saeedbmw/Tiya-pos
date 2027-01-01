@@ -26,12 +26,21 @@ public sealed class BackupService(PosDatabase database)
         // Serialize checkpoint, snapshot, publication, and audit across service instances.
         // SQLite checkpoint BUSY is a safety signal, not a transient error to ignore.
         lock (BackupOperationLock)
-            return CreateBackupCore(destinationPath, actor, automatic);
+            return CreateBackupCore(destinationPath, actor, automatic, systemActor: false);
     }
 
-    private string CreateBackupCore(string destinationPath, UserSession actor, bool automatic)
+    private string CreateBackupCore(string destinationPath, UserSession actor, bool automatic, bool systemActor)
     {
-        if (!automatic && !actor.IsManager) throw new UnauthorizedAccessException("تهیه نسخه پشتیبان فقط برای مدیر مجاز است.");
+        if (systemActor)
+        {
+            if (!automatic || actor is null || actor.UserId != 0 ||
+                actor.Username != "system" || actor.Role != "manager")
+                throw new UnauthorizedAccessException("هویت سرویس پشتیبان‌گیری خودکار معتبر نیست.");
+        }
+        else
+        {
+            actor = actor with { Username = RequireManager(actor) };
+        }
         if (string.IsNullOrWhiteSpace(destinationPath)) throw new ArgumentException("مسیر فایل پشتیبان مشخص نشده است.");
         var fullPath = Path.GetFullPath(destinationPath);
         if (string.Equals(fullPath, database.DatabasePath, StringComparison.OrdinalIgnoreCase))
@@ -96,7 +105,7 @@ public sealed class BackupService(PosDatabase database)
         foreach (var candidate in Directory.GetFiles(folder, prefix + "_*.db").OrderByDescending(File.GetLastWriteTimeUtc))
             if (IsValidBackup(candidate)) return candidate;
         var path = Path.Combine(folder, $"{prefix}_{now:HHmmss}_{Guid.NewGuid():N}.db");
-        CreateBackup(path, new UserSession(0, "system", "System", "manager"), automatic: true);
+        CreateBackupCore(path, new UserSession(0, "system", "System", "manager"), automatic: true, systemActor: true);
         PruneAutomaticBackups(folder);
         return path;
     }
@@ -120,7 +129,7 @@ public sealed class BackupService(PosDatabase database)
 
     public void Restore(string backupPath, UserSession actor)
     {
-        if (!actor.IsManager) throw new UnauthorizedAccessException("بازیابی نسخه پشتیبان فقط برای مدیر مجاز است.");
+        actor = actor with { Username = RequireManager(actor) };
         var fullPath = Path.GetFullPath(backupPath);
         if (!File.Exists(fullPath)) throw new FileNotFoundException("فایل پشتیبان پیدا نشد.", fullPath);
         if (string.Equals(fullPath, database.DatabasePath, StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException("فایل انتخاب‌شده پایگاه داده فعال است، نه نسخه پشتیبان.");
@@ -133,7 +142,7 @@ public sealed class BackupService(PosDatabase database)
         // Always create an emergency snapshot of the current database before restore.
         var restoreTime = DateTime.Now;
         var emergency = Path.Combine(DefaultBackupDirectory, $"TIYA_BEFORE_RESTORE_{PersianDateStamp(restoreTime)}_{restoreTime:HHmmss}_{Guid.NewGuid():N}.db");
-        CreateBackup(emergency, actor, automatic: true);
+        CreateBackupCore(emergency, actor, automatic: true, systemActor: false);
         using var backup = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = fullPath, Mode = SqliteOpenMode.ReadOnly, Pooling = false }.ToString());
         backup.Open();
         using var live = database.OpenConnection();
@@ -308,6 +317,21 @@ public sealed class BackupService(PosDatabase database)
         {
             try { File.Delete(old); var manifest = old + ".json"; if (File.Exists(manifest)) File.Delete(manifest); } catch { /* retain if in use */ }
         }
+    }
+
+    private string RequireManager(UserSession actor)
+    {
+        if (actor is null || actor.UserId <= 0 || !actor.IsManager ||
+            string.IsNullOrWhiteSpace(actor.Username))
+            throw new UnauthorizedAccessException("تهیه یا بازیابی نسخه پشتیبان فقط برای مدیر فعال مجاز است.");
+
+        using var db = database.OpenConnection();
+        using var cmd = db.CreateCommand();
+        cmd.CommandText = "SELECT username FROM app_users WHERE id=$id AND username=$username COLLATE NOCASE AND role='manager' AND is_active=1";
+        cmd.Parameters.AddWithValue("$id", actor.UserId);
+        cmd.Parameters.AddWithValue("$username", actor.Username);
+        return cmd.ExecuteScalar() as string
+            ?? throw new UnauthorizedAccessException("نشست مدیر معتبر یا فعال نیست.");
     }
 
     private void WriteAudit(string actor, string action, string path)
