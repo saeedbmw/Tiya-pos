@@ -27,6 +27,18 @@ public sealed class OpenCartService(PosDatabase database)
         ArgumentNullException.ThrowIfNull(lines);
         if (lines.Count == 0) throw new InvalidOperationException("سبد خالی را نمی‌توان به‌عنوان فاکتور باز ذخیره کرد.");
         if (discountToman < 0) throw new ArgumentOutOfRangeException(nameof(discountToman), "تخفیف نمی‌تواند منفی باشد.");
+        long subtotal = 0;
+        foreach (var line in lines)
+        {
+            if (line is null || line.Variant is null)
+                throw new ArgumentException("هر ردیف سبد باید محصول مشخص داشته باشد.", nameof(lines));
+            if (line.Variant.SalePriceToman < 0)
+                throw new InvalidOperationException("قیمت کالا نمی‌تواند منفی باشد.");
+            try { subtotal = checked(subtotal + checked(line.Variant.SalePriceToman * (long)line.Quantity)); }
+            catch (OverflowException ex) { throw new InvalidOperationException("جمع مبلغ سبد از محدوده عددی قابل پشتیبانی بیشتر است.", ex); }
+        }
+        if (discountToman > subtotal)
+            throw new InvalidOperationException("تخفیف نمی‌تواند از جمع مبلغ اقلام سبد بیشتر باشد.");
         if (existingId is not null && string.IsNullOrWhiteSpace(existingId))
             throw new ArgumentException("شناسه سبد باز نمی‌تواند خالی باشد.", nameof(existingId));
         var savedLines = new List<SavedLine>(lines.Count);
