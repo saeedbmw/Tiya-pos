@@ -31,7 +31,7 @@
         <Border Grid.Row="1" Background="#FFF9FB" BorderBrush="#EBCBD8" BorderThickness="1"
                 CornerRadius="12" Padding="12" Margin="0,0,0,14">
             <TextBlock x:Name="StatusText" Text="در انتظار دریافت اطلاعات..." FlowDirection="RightToLeft"
-                       TextAlignment="Right" Foreground="#6D4254" FontSize="12"/>
+                       TextAlignment="Left" Foreground="#6D4254" FontSize="12"/>
         </Border>
 
         <TabControl Grid.Row="2" FlowDirection="LeftToRight" Background="White"
@@ -43,6 +43,21 @@
                           HeadersVisibility="Column" RowHeight="34" FontSize="12"
                           FlowDirection="LeftToRight" Background="White" BorderThickness="0"
                           AlternatingRowBackground="#FAF8F9">
+                    <DataGrid.Resources>
+                        <Style TargetType="{x:Type DataGridColumnHeader}">
+                            <Setter Property="HorizontalContentAlignment" Value="Center"/>
+                            <Setter Property="HorizontalAlignment" Value="Stretch"/>
+                        </Style>
+                        <Style TargetType="{x:Type DataGridCell}">
+                            <Setter Property="HorizontalContentAlignment" Value="Center"/>
+                        </Style>
+                        <Style TargetType="{x:Type TextBlock}">
+                            <Setter Property="HorizontalAlignment" Value="Center"/>
+                            <Setter Property="TextAlignment" Value="Center"/>
+                            <Setter Property="VerticalAlignment" Value="Center"/>
+                        </Style>
+                    </DataGrid.Resources>
+
                     <DataGrid.Columns>
                         <DataGridTextColumn Header="شناسه سایت" Binding="{Binding Id}" Width="85"/>
                         <DataGridTextColumn Header="نام محصول" Binding="{Binding Name}" Width="2*"/>
@@ -62,6 +77,21 @@
                           HeadersVisibility="Column" RowHeight="34" FontSize="12"
                           FlowDirection="LeftToRight" Background="White" BorderThickness="0"
                           AlternatingRowBackground="#FAF8F9">
+                    <DataGrid.Resources>
+                        <Style TargetType="{x:Type DataGridColumnHeader}">
+                            <Setter Property="HorizontalContentAlignment" Value="Center"/>
+                            <Setter Property="HorizontalAlignment" Value="Stretch"/>
+                        </Style>
+                        <Style TargetType="{x:Type DataGridCell}">
+                            <Setter Property="HorizontalContentAlignment" Value="Center"/>
+                        </Style>
+                        <Style TargetType="{x:Type TextBlock}">
+                            <Setter Property="HorizontalAlignment" Value="Center"/>
+                            <Setter Property="TextAlignment" Value="Center"/>
+                            <Setter Property="VerticalAlignment" Value="Center"/>
+                        </Style>
+                    </DataGrid.Resources>
+
                     <DataGrid.Columns>
                         <DataGridTextColumn Header="شناسه سایت" Binding="{Binding Id}" Width="110"/>
                         <DataGridTextColumn Header="نام دسته‌بندی" Binding="{Binding Name}" Width="2*"/>
@@ -75,6 +105,6 @@
 
         <TextBlock Grid.Row="3" Margin="2,12,2,0"
                    Text="این صفحه فقط اطلاعات سایت را می‌خواند؛ هیچ محصول، قیمت، موجودی یا تنظیمی در WooCommerce تغییر نمی‌کند."
-                   FlowDirection="RightToLeft" TextAlignment="Right" FontSize="11" Foreground="#7C747A"/>
+                   FlowDirection="LeftToRight" TextAlignment="Left" FontSize="11" Foreground="#7C747A"/>
     </Grid>
 </Window>

@@ -164,7 +164,7 @@
           </Grid>
           <Button x:Name="SalesNavButton" Style="{StaticResource NavAction}" Width="88" Height="68" Margin="0,2,0,4" Tag="&#xE80F;" Content="فروش" FontSize="12" FontWeight="Bold"><Button.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#D95384"/><GradientStop Color="#B33966" Offset="1"/></LinearGradientBrush></Button.Background><Button.Effect><DropShadowEffect Color="#772D4E" Opacity="0.28" BlurRadius="20" ShadowDepth="8"/></Button.Effect></Button>
           <Button Style="{StaticResource NavAction}" Tag="&#xE7B8;" Content="کالا و انبار" x:Name="InventoryButton" Click="Inventory_Click" AutomationProperties.AutomationId="InventoryButton"/>
-          <Button Style="{StaticResource NavAction}" Tag="&#xE774;" Content="&#x0648;&#x0648;&#x06A9;&#x0627;&#x0645;&#x0631;&#x0633;" x:Name="WooCommerceButton" Click="WooCommerce_Click" AutomationProperties.AutomationId="WooCommerceButton"/>
+          <Button Style="{StaticResource NavAction}" Tag="&#xE774;" Content="&#x0648;&#x0628;&#x0633;&#x0627;&#x06CC;&#x062A;" x:Name="WooCommerceButton" Click="WooCommerce_Click" AutomationProperties.AutomationId="WooCommerceButton"/>
           <Button x:Name="ShiftButton" Style="{StaticResource NavAction}" Tag="&#xE8C7;" Content="صندوق و شیفت" Click="Shift_Click"/>
           <Button Style="{StaticResource NavAction}" Tag="&#xE9D2;" Content="گزارش‌ها" x:Name="ReportsButton" Click="Reports_Click" AutomationProperties.AutomationId="ReportsButton"/>
           <Button Style="{StaticResource NavAction}" Tag="&#xE8A5;" Content="فاکتورها" x:Name="InvoicesButton" Click="Invoices_Click" AutomationProperties.AutomationId="InvoicesButton"/>
