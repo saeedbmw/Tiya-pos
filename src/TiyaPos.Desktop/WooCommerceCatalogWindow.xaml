@@ -1,0 +1,80 @@
+<Window x:Class="TiyaPos.WooCommerceCatalogWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="TIYA POS | WooCommerce"
+        Width="1180" Height="760" MinWidth="960" MinHeight="620"
+        WindowStartupLocation="CenterOwner" Background="#F7F4F2"
+        FlowDirection="LeftToRight"
+        FontFamily="pack://application:,,,/TiyaPos.Desktop;component/Assets/Fonts/#Vazirmatn">
+    <Grid Margin="22">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <Grid Grid.Row="0" Margin="0,0,0,16">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <StackPanel Grid.Column="0" FlowDirection="RightToLeft">
+                <TextBlock Text="اتصال به فروشگاه اینترنتی" FontSize="23" FontWeight="Bold" Foreground="#29242A"/>
+                <TextBlock Text="دریافت محصولات و دسته‌بندی‌های WooCommerce" Margin="0,4,0,0" FontSize="12" Foreground="#756D73"/>
+            </StackPanel>
+            <Button x:Name="RefreshButton" Grid.Column="1" Content="دریافت اطلاعات" Width="150" Height="42"
+                    Background="#A23B65" Foreground="White" BorderThickness="0" FontWeight="SemiBold"
+                    Click="Refresh_Click"/>
+        </Grid>
+
+        <Border Grid.Row="1" Background="#FFF9FB" BorderBrush="#EBCBD8" BorderThickness="1"
+                CornerRadius="12" Padding="12" Margin="0,0,0,14">
+            <TextBlock x:Name="StatusText" Text="در انتظار دریافت اطلاعات..." FlowDirection="RightToLeft"
+                       TextAlignment="Right" Foreground="#6D4254" FontSize="12"/>
+        </Border>
+
+        <TabControl Grid.Row="2" FlowDirection="LeftToRight" Background="White"
+                    BorderBrush="#E8E1E5" BorderThickness="1">
+            <TabItem Header="محصولات">
+                <DataGrid x:Name="ProductsGrid" AutoGenerateColumns="False" IsReadOnly="True"
+                          CanUserAddRows="False" CanUserDeleteRows="False" CanUserReorderColumns="True"
+                          SelectionMode="Single" GridLinesVisibility="Horizontal"
+                          HeadersVisibility="Column" RowHeight="34" FontSize="12"
+                          FlowDirection="LeftToRight" Background="White" BorderThickness="0"
+                          AlternatingRowBackground="#FAF8F9">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="شناسه سایت" Binding="{Binding Id}" Width="85"/>
+                        <DataGridTextColumn Header="نام محصول" Binding="{Binding Name}" Width="2*"/>
+                        <DataGridTextColumn Header="SKU" Binding="{Binding Sku}" Width="120"/>
+                        <DataGridTextColumn Header="نوع" Binding="{Binding Type}" Width="90"/>
+                        <DataGridTextColumn Header="وضعیت" Binding="{Binding Status}" Width="95"/>
+                        <DataGridTextColumn Header="قیمت عادی" Binding="{Binding RegularPrice}" Width="110"/>
+                        <DataGridTextColumn Header="قیمت حراج" Binding="{Binding SalePrice}" Width="110"/>
+                        <DataGridTextColumn Header="شناسه دسته‌ها" Binding="{Binding Categories}" Width="130"/>
+                        <DataGridTextColumn Header="تعداد تنوع" Binding="{Binding VariationCount}" Width="90"/>
+                    </DataGrid.Columns>
+                </DataGrid>
+            </TabItem>
+            <TabItem Header="دسته‌بندی‌ها">
+                <DataGrid x:Name="CategoriesGrid" AutoGenerateColumns="False" IsReadOnly="True"
+                          CanUserAddRows="False" CanUserDeleteRows="False" GridLinesVisibility="Horizontal"
+                          HeadersVisibility="Column" RowHeight="34" FontSize="12"
+                          FlowDirection="LeftToRight" Background="White" BorderThickness="0"
+                          AlternatingRowBackground="#FAF8F9">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="شناسه سایت" Binding="{Binding Id}" Width="110"/>
+                        <DataGridTextColumn Header="نام دسته‌بندی" Binding="{Binding Name}" Width="2*"/>
+                        <DataGridTextColumn Header="نامک" Binding="{Binding Slug}" Width="*"/>
+                        <DataGridTextColumn Header="دسته والد" Binding="{Binding ParentName}" Width="*"/>
+                        <DataGridTextColumn Header="تعداد محصول" Binding="{Binding ProductCount}" Width="120"/>
+                    </DataGrid.Columns>
+                </DataGrid>
+            </TabItem>
+        </TabControl>
+
+        <TextBlock Grid.Row="3" Margin="2,12,2,0"
+                   Text="این صفحه فقط اطلاعات سایت را می‌خواند؛ هیچ محصول، قیمت، موجودی یا تنظیمی در WooCommerce تغییر نمی‌کند."
+                   FlowDirection="RightToLeft" TextAlignment="Right" FontSize="11" Foreground="#7C747A"/>
+    </Grid>
+</Window>

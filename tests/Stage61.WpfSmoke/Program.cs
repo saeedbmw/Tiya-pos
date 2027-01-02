@@ -1,3 +1,4 @@
+using System.Net.Http;
 using System.Diagnostics;
 using System.IO;
 using System.Reflection;
@@ -16,6 +17,8 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
+        if (args.Length == 1 && args[0] == "--woocommerce-read-smoke")
+            return RunWooCommerceReadSmoke();
         if (args.Length == 1 && args[0] == "--bootstrap")
             return RunBootstrapProcess();
         if (args.Length == 2 && args[0] == "--role-smoke" && (args[1] == "manager" || args[1] == "seller"))
@@ -56,6 +59,7 @@ internal static class Program
             // prematurely terminate the next UI loop after the manager window closes.
             RunRoleSmokeInIsolatedProcess("manager");
             Pass(2, "Manager main sales window opens and exposes manager-only navigation.");
+            Pass(15, "Manager main window exposes the WooCommerce catalog navigation.");
             Pass(6, "Inventory dialog opens and exposes InventoryGrid.");
             Pass(7, "User management dialog opens and exposes UsersGrid.");
             Pass(8, "Reports dialog opens and exposes TopProductsGrid.");
@@ -65,13 +69,14 @@ internal static class Program
             Pass(12, "Manager completed a real WPF supplier purchase; receipt, purchase cost, supplier ledger, stock movement and audit were verified in SQLite.");
 
             RunRoleSmokeInIsolatedProcess("seller");
+            Pass(16, "Seller main window hides the WooCommerce catalog navigation.");
             Pass(4, "Seller main sales window opens while manager-only controls are hidden.");
             Pass(5, "Seller-visible WPF text contains no purchase-price, profit or loss labels.");
             Pass(11, "Seller completed a real WPF checkout using card-to-card payment; invoice, payment, shift, stock movement and audit were verified in SQLite.");
             Pass(13, "Seller cancelled the invoice through WPF; mandatory reason, restored stock, retained payment history and cancellation audit were verified in SQLite.");
 
-            Console.WriteLine("SUMMARY | 14/14 Stage61 WPF bootstrap, role, manager-navigation, purchase, seller-checkout and seller-cancellation checks passed.");
-            Console.WriteLine("SCOPE | Real Windows UI Automation of bootstrap, manager/seller shells, role-based navigation, supplier purchase, seller checkout and seller invoice cancellation. Physical card terminal and printer acceptance remain separate.");
+            Console.WriteLine("SUMMARY | 16/16 Stage61 WPF bootstrap, role, manager-navigation, WooCommerce role gate, purchase, seller-checkout and seller-cancellation checks passed.");
+            Console.WriteLine("SCOPE | Real Windows UI Automation of bootstrap, manager/seller shells, role-based navigation including the manager-only WooCommerce catalog entry, supplier purchase, seller checkout and seller invoice cancellation. Physical card terminal and printer acceptance remain separate.");
             return 0;
         }
         catch (Exception ex)
@@ -86,6 +91,26 @@ internal static class Program
         }
     }
 
+    private static int RunWooCommerceReadSmoke()
+    {
+        try
+        {
+            var credentials = new WooCommerceCredentialsStore().Load();
+            using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(60) };
+            var service = new WooCommerceReadService(client, credentials);
+            var categoriesTask = service.GetCategoriesAsync();
+            var productsTask = service.GetProductsAsync();
+            Task.WhenAll(categoriesTask, productsTask).GetAwaiter().GetResult();
+            Console.WriteLine($"PASS | Authenticated read-only WooCommerce GET: {productsTask.Result.Count} products and {categoriesTask.Result.Count} categories.");
+            Console.WriteLine("SCOPE | GET requests only. No WooCommerce data was modified; no credentials or product details were written to output.");
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine("FAIL | WooCommerce read-only smoke: " + ex.GetType().Name + " | " + ex.Message);
+            return 1;
+        }
+    }
     private static int RunRoleSmokeProcess(string role)
     {
         try
@@ -118,6 +143,7 @@ internal static class Program
                 RunMainWindowSmoke(application, "TIYA POS | مدیریت و فروش", (window, automation) =>
                 {
                     RequireVisible(window, "InventoryButton");
+                    RequireVisible(window, "WooCommerceButton");
                     RequireVisible(window, "UserManagementButton");
                     RequireVisible(window, "ReportsButton");
                     RequireVisible(window, "StoreSettingsButton");
@@ -140,6 +166,7 @@ internal static class Program
                 RunMainWindowSmoke(application, "TIYA POS | فروشنده", (window, automation) =>
                 {
                     RequireAbsent(window, "InventoryButton");
+                    RequireAbsent(window, "WooCommerceButton");
                     RequireAbsent(window, "UserManagementButton");
                     RequireAbsent(window, "ReportsButton");
                     RequireAbsent(window, "StoreSettingsButton");

@@ -103,6 +103,7 @@ public partial class MainWindow : Window
         {
             Title = "TIYA POS | فروشنده";
             InventoryButton.Visibility = Visibility.Collapsed;
+            WooCommerceButton.Visibility = Visibility.Collapsed;
             UserManagementButton.Visibility = Visibility.Collapsed;
             ReportsButton.Visibility = Visibility.Collapsed;
             StoreSettingsButton.Visibility = Visibility.Collapsed;
@@ -220,6 +221,12 @@ public partial class MainWindow : Window
             MessageBox.Show("رسید برای چاپگر انتخاب‌شده ارسال شد.", "چاپ رسید", MessageBoxButton.OK, MessageBoxImage.Information);
         }
         catch (Exception ex) { MessageBox.Show(ex.Message, "چاپ رسید ناموفق", MessageBoxButton.OK, MessageBoxImage.Warning); }
+    }
+
+    private void WooCommerce_Click(object sender, RoutedEventArgs e)
+    {
+        if (!App.CurrentUser.IsManager) return;
+        new WooCommerceCatalogWindow { Owner = this }.ShowDialog();
     }
 
     private void StoreSettings_Click(object sender, RoutedEventArgs e)
