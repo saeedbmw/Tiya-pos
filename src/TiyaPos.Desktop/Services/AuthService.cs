@@ -134,6 +134,26 @@ public sealed class AuthService
         return new(LoginStatus.Success,new UserSession(id,user,display,role));
     }
 
+#if DEBUG
+    internal UserSession CreateDevelopmentBypassSession()
+    {
+        using var db = _database.OpenConnection();
+        using var tx = db.BeginTransaction();
+        using var cmd = db.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = "SELECT id,username,display_name FROM app_users WHERE role='manager' AND is_active=1 ORDER BY id LIMIT 1";
+        using var reader = cmd.ExecuteReader();
+        if (!reader.Read())
+            throw new InvalidOperationException("برای اجرای توسعه‌ای، ابتدا باید یک حساب مدیر فعال ساخته شود.");
+        var id = reader.GetInt64(0);
+        var username = reader.GetString(1);
+        var displayName = reader.GetString(2);
+        reader.Close();
+        Audit(db, tx, username, "development_login_bypass", "app_user", id.ToString(), "ورود موقت توسعه‌ای؛ فقط در نسخه Debug");
+        tx.Commit();
+        return new UserSession(id, username, displayName, "manager");
+    }
+#endif
     public IReadOnlyList<(string Username,string DisplayName,string Role,bool Active)> ListUsers(UserSession actor)
     {
         var rows=new List<(string,string,string,bool)>(); using var db=_database.OpenConnection(); using var tx=db.BeginTransaction();
